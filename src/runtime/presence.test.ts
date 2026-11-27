@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { buildViewerSpatialSamples } from "./viewer-spatial.js";
 
 const simfile = parseSimfileSource(`
 simfile_version: "0.1"
@@ -152,13 +153,24 @@ it("uses the selected commute between shared places", () => {
   const source = {
     simfile_version: "0.1", name: "commute", clock: { seed: "commute", tick: "1m" },
     places: { home: {}, office: {} }, presence: { ada: "home", lou: "home" },
-    routes: { bus: { from: "home", to: "office", travel_ticks: 3 }, bike: { from: "home", to: "office", travel_ticks: 2 } },
+    routes: { bus: { from: "home", to: "office", travel_ticks: 3, mode: "bus" }, bike: { from: "home", to: "office", travel_ticks: 2, mode: "bicycle" } },
     rules: { commute: { fire: "once", when: { event: "presence.arrived", actor: "ada", target: "home" },
       do: [{ action: "move", agent: "ada", to: "office", route: "bus" }, { action: "move", agent: "lou", to: "office", route: "bike" }] } }
   };
   const run = (doc: typeof source) => runSimfileTrace(parseSimfileSource(JSON.stringify(doc), { path: "Simfile" }).simfile,
     { runId: "commute", seed: "commute", ticks: 4 });
   assert.deepEqual(run(source).samples.map(s => s.occupancy.office), [[], [], ["lou"], ["ada", "lou"]]);
+  source.routes.bus.travel_ticks = 2;
+  const trace = run(source);
+  assert.deepEqual(trace.samples[0]?.transit.map(t => [t.agent, t.route, t.mode, t.ticksRemaining]), [
+    ["ada", "bus", "bus", 2], ["lou", "bike", "bicycle", 2]
+  ]);
+  const simfile = parseSimfileSource(JSON.stringify(source), { path: "Simfile" }).simfile;
+  assert.deepEqual(buildViewerSpatialSamples(simfile, trace)[0]?.transit.map(t => t.path_id), ["bus", "bike"]);
+  assert.deepEqual(trace.events.filter(e => e.kind === "presence.left").map(e => e.payload), [
+    { agent: "ada", place: "home", tick: 0, route: "bus", mode: "bus" },
+    { agent: "lou", place: "home", tick: 0, route: "bike", mode: "bicycle" }
+  ]);
   source.rules.commute.do[0].route = "missing";
   assert.throws(() => run(source), /cannot reach office on route missing/);
 });

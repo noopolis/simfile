@@ -69,14 +69,13 @@ export interface TransitSample {
   agent: string;
   from: string;
   to: string;
+  route?: string;
+  mode?: string;
   ticksRemaining: number;
 }
 
 /** Mutable runtime form; arrivalTick makes replay timing explicit. */
-export interface TransitState {
-  agent: string;
-  from: string;
-  to: string;
+export interface TransitState extends Omit<TransitSample, "ticksRemaining"> {
   arrivalTick: number;
 }
 

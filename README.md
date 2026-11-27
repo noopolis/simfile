@@ -228,6 +228,10 @@ A move can select a declared route by name. For example,
 `{action: move, agent: kit, to: press, route: bus}` uses the bus travel time
 even if a footpath serves the same places. A named route must reach the
 destination from the actor's current place in its declared direction.
+Routes can declare a transport mode such as `mode: bicycle`. Transit samples
+and departure events identify the chosen route and its declared mode in both
+browser and local runs. An explicitly named route also records its ID without
+a mode. Existing unnamed moves on untyped routes keep their recording format.
 
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 

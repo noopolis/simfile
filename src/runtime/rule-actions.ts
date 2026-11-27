@@ -1,7 +1,7 @@
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
-import { routeKey } from "./trace-compile.js";
+import { routeKey, type TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
 const WORLD_ACTOR = "@world";
@@ -83,7 +83,7 @@ const variablesExtra = (variableIds: readonly string[]): { variables?: string[] 
 export interface SpatialActionContext {
   presence: Record<string, string>;
   transit: Map<string, TransitState>;
-  travelTicksByRoute: ReadonlyMap<string, number>;
+  travelRoutes: ReadonlyMap<string, TravelRoute>;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -113,23 +113,29 @@ const emitRuleActionEvents = (
       return seq;
     }
     const from = spatial.presence[action.agent];
-    const travelTicks = from === undefined
+    const travel = from === undefined
       ? undefined
-      : spatial.travelTicksByRoute.get(routeKey(from, action.to, action.route));
-    if (from === undefined || travelTicks === undefined) {
+      : spatial.travelRoutes.get(routeKey(from, action.to, action.route));
+    if (from === undefined || !travel) {
       return seq;
     }
+    const chosen = {
+      ...(action.route || travel.mode ? { route: travel.id } : {}),
+      ...(travel.mode ? { mode: travel.mode } : {})
+    };
     delete spatial.presence[action.agent];
     spatial.transit.set(action.agent, {
       agent: action.agent,
       from,
       to: action.to,
-      arrivalTick: tick + travelTicks
+      ...chosen,
+      arrivalTick: tick + travel.ticks
     });
     emit(createActionEvent(runId, seq, "presence.left", simTime, action.agent, from, from, {
       agent: action.agent,
       place: from,
-      tick
+      tick,
+      ...chosen
     }, causeEventIds));
     return seq + 1;
   }

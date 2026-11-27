@@ -5,7 +5,7 @@ import { resolveClockState } from "./clock.js";
 import type { ConditionEventMatch } from "./condition.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
 import { runRuleActions } from "./rule-actions.js";
-import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime } from "./trace-compile.js";
+import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelRoute } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
@@ -116,7 +116,7 @@ const runRule = (
   clockSyncEventId: string,
   presence: Record<string, string>,
   transit: Map<string, TransitState>,
-  travelTicksByRoute: ReadonlyMap<string, number>
+  travelRoutes: ReadonlyMap<string, TravelRoute>
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, {
     tick,
@@ -164,7 +164,7 @@ const runRule = (
     {
       presence,
       transit,
-      travelTicksByRoute
+      travelRoutes
     },
     emitTickEvent
   );
@@ -215,12 +215,7 @@ const transitFor = (
   transit: ReadonlyMap<string, TransitState>
 ): TransitSample[] => [...transit.values()]
   .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-  .map((state) => ({
-    agent: state.agent,
-    from: state.from,
-    to: state.to,
-    ticksRemaining: state.arrivalTick - tick
-  }));
+  .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
 
 /**
  * Advances the world by exactly one tick: resolve the clock, apply any
@@ -326,7 +321,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travelTicksByRoute
+      ctx.runtime.travelRoutes
     );
   }
 

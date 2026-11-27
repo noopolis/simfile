@@ -145,10 +145,10 @@ export const simfilePlaceSchema = z.object({
   label: z.string().min(1).optional(),
   kind: z.enum(["room", "square"]).default("room")
 }).strict();
-
 export const simfileRouteSchema = z.object({
   from: simfileIdentifierSchema,
   to: simfileIdentifierSchema,
+  mode: z.string().trim().min(1).optional(),
   travel_ticks: z.number().int().positive(),
   direction: z.enum(["bidirectional", "one_way"]).default("bidirectional")
 }).strict();
