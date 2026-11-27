@@ -60,6 +60,7 @@ export interface RuntimeVariableSample {
   occupancy: Record<string, string[]>;
   transit: TransitSample[];
   bodies?: BodySample[];
+  closedSections?: string[];
   phase: string | undefined;
   sim_time: number;
   tick: number;
@@ -67,6 +68,7 @@ export interface RuntimeVariableSample {
 }
 
 export interface BodySample {
+  navigation?: "blocked" | "detour";
   id: string;
   at: BodyPose;
   place?: string;

@@ -21,11 +21,25 @@ const course = z.array(station).min(2).refine(points =>
   points[0]?.[0] === 0 && points.at(-1)?.[0] === 1 &&
   points.every((point, i) => !i || point[0] > points[i - 1]![0]),
 { message: "path progress must increase from zero to one" });
+const node = z.number().int().nonnegative();
+const key = z.string().min(1);
+const gate = z.tuple([finite.min(0).max(1), node]);
+const via = z.array(gate).min(2).refine(points => points.every((p, i) => !i || p[0] > points[i - 1][0]),
+  { message: "navigation gate progress must increase" });
+export const navigationChangeSchema = z.object({ tick: node, section: key, closed: z.boolean() }).strict();
+export const navigationSchema = z.object({
+  nodes: z.array(bodyPoseSchema).min(2),
+  links: z.array(z.union([z.tuple([node, node]), z.tuple([node, node, key])])).min(1),
+  changes: z.array(navigationChangeSchema).optional()
+}).strict();
+export type NavigationSpec = z.infer<typeof navigationSchema>;
+export type NavigationChange = z.infer<typeof navigationChangeSchema>;
+export type NavigationGates = z.infer<typeof via>;
 const ticks = z.number().int().positive();
 const stopKey = z.string().min(1);
 export const simfileServiceSchema = z.object({
   mode: z.string().trim().min(1),
-  stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course }).strict()).min(2)
+  stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course, via: via.optional() }).strict()).min(2)
 }).strict();
 const ride = z.union([z.object({ blocked: z.literal(true) }).strict(), z.object({
   line: stopKey, board: stopKey, alight: stopKey,
@@ -35,7 +49,7 @@ export type ServiceSpec = z.infer<typeof simfileServiceSchema>;
 export type RideBinding = z.infer<typeof ride>;
 export type RideSpec = Exclude<RideBinding, { blocked: true }>;
 const clearance = z.union([z.object({ blocked: z.literal(true) }).strict(), z.object({
-  body: z.string().min(1), path: course, reverse_path: course.optional()
+  body: z.string().min(1), path: course, reverse_path: course.optional(), via: via.optional(), reverse_via: via.optional()
 }).strict()]);
 export type BodyPose = z.infer<typeof bodyPoseSchema>;
 export type BodySpec = z.infer<typeof simfileBodySchema>;

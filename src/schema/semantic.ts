@@ -1,3 +1,4 @@
+import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -131,6 +132,7 @@ const matchingServicePose = (a: number[], b: number[]): boolean =>
   Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012 && Math.cos(a[3] - b[3]) > .999928;
 
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
+  validateNavigation(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
   const lines = simfile.services ?? {};

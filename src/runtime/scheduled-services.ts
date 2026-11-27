@@ -1,4 +1,4 @@
-import type { BodySpec, ClearanceCourse, RideSpec, ServiceSpec } from "../schema/movement.js";
+import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
 import type { BodySample, TransitState } from "./types.js";
 
 interface Line {
@@ -133,7 +133,7 @@ export class ScheduledServices {
 
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
-    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number) => boolean): void {
+    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates) => boolean): void {
     for (const run of this.runs.values()) {
       delete run.motion;
       if (!run.moving) continue;
@@ -152,7 +152,7 @@ export class ScheduledServices {
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
       if (tick - run.since < stop.dwell_ticks) continue;
       const next = stops[(run.index + 1) % stops.length];
-      run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks);
+      run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via);
     }
   }
 

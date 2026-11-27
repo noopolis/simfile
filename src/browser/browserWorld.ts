@@ -1,3 +1,4 @@
+import type { NavigationChange } from "../schema/movement.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { createSimfileTraceSession } from "../runtime/trace-session.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
@@ -36,6 +37,8 @@ export interface BrowserWorldSession {
   readonly done: boolean;
   /** Non-fatal semantic warnings from native Simfile validation. */
   readonly warnings: readonly string[];
+  /** Validates the batch, then returns the next boundary's closed sections without advancing the clock. */
+  scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
   step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
@@ -134,6 +137,10 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     },
     warnings: Object.freeze([...warnings]),
     step,
+    scheduleNavigation(changes) {
+      if (faulted) throw new Error("browser world session faulted on an earlier call; create a fresh session");
+      return session.scheduleNavigation(changes);
+    },
     finish: () => {
       if (session.nextTick < session.ticks) {
         throw new Error(`run still open: ${session.ticks - session.nextTick} ticks have not been stepped`);

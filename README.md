@@ -238,6 +238,18 @@ A move can take companions, for example
 Everyone boards together from the same place. If a rider is elsewhere or
 already travelling, the whole group stays on its current course.
 
+An optional `navigation` network connects physical body poses for detours.
+Each `nodes` row is `[x, y, z, heading]`. Each directed `links` row is
+`[fromNode, toNode]` with an optional third value naming a shared section.
+A clearance path or service stop can mark its network portion with
+`via: [[pathProgress, nodeIndex], ...]`. A return path can use `reverse_via`.
+The first and last markers leave the authored approach and arrival intact.
+A declaration such as `changes: [{tick: 3, section: east, closed: true}]`
+under `navigation` closes all links in that section. At the next forward
+junction, affected bodies take the shortest available directed route to their
+original exit, or wait until there is a way through. A body already inside a
+section can finish crossing it. Passengers stay aboard through a detour.
+
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 
 ```ts
@@ -256,6 +268,7 @@ const markerEvents = world.finish();
 - `createBrowserWorld(source, { runId, seed?, ticks })` parses and validates the YAML with the native schema and returns a fresh session. `seed` defaults to the Simfile's `clock.seed`. Nothing carries over between sessions.
 - `step(acts?)` advances exactly one tick and returns that tick's `sample` (clock, phase, variables, occupancy, transit), its native `events`, and one `actResults` entry per act submitted in that call.
 - Acts go through the native `world.act` rules: `duplicate`, `run_closed`, `unknown_variable`, `not_authorized`, `not_finite`, `out_of_range`. An `act_id` stays a duplicate for the whole session, on any tick, whatever its first outcome was. An act for a later tick is queued and applied on that tick; an act for a tick already stepped is `run_closed`. A malformed act throws and leaves the session untouched.
+- `scheduleNavigation([{ tick, section, closed }])` replaces a section change at an unstepped tick and returns the sorted sections that will be closed at the next tick. An empty array reads that projection while paused. The clock records actual changes as `navigation.closed` or `navigation.opened`. Samples report `closedSections` and bodies can report `navigation` as `detour` or `blocked`.
 - `finish()` returns the run's `marker.seen` events once every tick is stepped. Markers are scanned over the whole run, so they are not part of any single step.
 - Stepping every tick and then calling `finish()` yields the same events, samples, and act results as `runSimfileTrace` for the same source, run id, seed, ticks, and act submission order.
 

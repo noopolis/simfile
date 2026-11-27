@@ -22,6 +22,12 @@ A body with `service: {line, start}` starts at that stop's pose. A route
 can bind a `ride: {line, board, alight, access_ticks, exit_ticks}` to this
 service, or mark its ride blocked when neither endpoint is connected.
 
+An optional `navigation` declares posed nodes, directed links with optional
+section ids, and tick-indexed section changes. A body's clearance course or a
+scheduled service leg can join the network with `via` progress/node pairs.
+`navigation.ts` checks that these markers lie on the authored path and follow
+real directed links. The public README specifies live closure updates.
+
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

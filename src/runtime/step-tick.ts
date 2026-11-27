@@ -10,7 +10,7 @@ import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRun
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
-export type SimfileEventKind = "clock.sync" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
 
 export const WORLD_ACTOR = "@world";
 
@@ -256,6 +256,12 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     }
   };
 
+  const navigation = ctx.runtime.clearance?.navigation;
+  for (const change of navigation?.advance(tick) ?? []) {
+    const kind = change.closed ? "navigation.closed" : "navigation.opened";
+    emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, WORLD_ACTOR, change.section, change.section,
+      { ...change }, [clockSync.event_id]));
+  }
   ctx.runtime.clearance?.advance(tick, transit);
   if (transitions?.length) emitServiceTransitions();
   for (const state of [...transit.values()]
@@ -350,6 +356,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   return {
     events: tickEvents,
     sample: {
+      ...(navigation && { closedSections: [...navigation.closed].sort() }),
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
       transit: transitFor(tick, transit),
       ...(ctx.runtime.clearance && { bodies: ctx.runtime.clearance.sample() }),

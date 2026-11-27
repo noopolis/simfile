@@ -1,4 +1,5 @@
 import { scanMarkers } from "../ledger/markers.js";
+import type { NavigationChange } from "../schema/movement.js";
 import type { Simfile } from "../schema/model.js";
 import { parseClockSpec } from "./clock.js";
 import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
@@ -43,6 +44,8 @@ export interface SimfileTraceSession {
   readonly variables: Record<string, number>;
   /** Validates and queues acts through the native world.act rules. */
   ingestWorldActs(acts: readonly QueuedWorldAct[]): WorldActResult[];
+  /** Upserts future changes and projects the closed set at the next boundary without stepping. */
+  scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick. Throws once every tick has been stepped. */
   step(): SimfileTraceSessionStep;
   /** Post-hoc marker scan over the whole stepped run; mints `marker.seen`
@@ -154,6 +157,12 @@ export const createSimfileTraceSession = (
     },
     actResults: worldActs.results,
     variables: state,
+    scheduleNavigation(changes) {
+      const navigation = runtime.clearance?.navigation;
+      if (navigation) return navigation.schedule(changes, nextTick, options.ticks);
+      if (Array.isArray(changes) && changes.length === 0) return [];
+      throw new Error("this Simfile declares no navigation network");
+    },
     ingestWorldActs: (acts) => worldActs.ingest(acts, nextTick),
     step,
     finish

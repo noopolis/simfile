@@ -16,3 +16,4 @@ export type {
   WorldActRejectionCode,
   WorldActResult,
 } from "../runtime/types.js";
+export type { NavigationChange } from "../schema/movement.js";

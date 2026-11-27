@@ -256,7 +256,7 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
   }
   return {
     initialPresence: { ...simfile.presence },
-    ...(simfile.bodies && { clearance: new ClearanceWorld(simfile.bodies, simfile.services) }),
+    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation) }),
     transit: new Map(),
     travelRoutes,
     initialState,
