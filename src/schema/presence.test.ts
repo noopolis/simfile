@@ -136,3 +136,14 @@ rules:
     ]);
   });
 });
+
+it("validates a return trip from a later location", () => {
+  const source = {
+    simfile_version: "0.1", name: "day", clock: { tick: "1m", seed: "day" },
+    places: { home: {}, office: {} }, presence: { kit: "home" },
+    routes: { road: { from: "home", to: "office", travel_ticks: 2 } },
+    rules: { back: { when: { event: "presence.arrived", actor: "kit", target: "office" },
+      do: [{ action: "move", agent: "kit", to: "home", route: "road" }] } }
+  };
+  assert.deepEqual(parseSimfileSource(JSON.stringify(source)).warnings, []);
+});

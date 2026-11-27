@@ -100,9 +100,33 @@ const validateExpressionDependencies = (
   });
 };
 
+// A later move may start at a place reached earlier in the session.
+function possibleTravel(routes: Simfile["routes"]) {
+  const outgoing = new Map<string, string[]>(), incoming = new Map<string, { from: string; id: string }[]>();
+  const origins = new Map<string, Set<string>>();
+  function edge(from: string, to: string, id: string) {
+    outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
+    incoming.set(to, [...(incoming.get(to) ?? []), { from, id }]);
+  }
+  for (const [id, route] of Object.entries(routes)) {
+    edge(route.from, route.to, id);
+    if (route.direction === "bidirectional") edge(route.to, route.from, id);
+  }
+  return (start: string, to: string, route?: string): boolean => {
+    let seen = origins.get(start);
+    if (!seen) {
+      seen = new Set([start]);
+      for (const place of seen) for (const next of outgoing.get(place) ?? []) seen.add(next);
+      origins.set(start, seen);
+    }
+    return (incoming.get(to) ?? []).some(link => (!route || link.id === route) && seen.has(link.from));
+  };
+}
+
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  const canTravel = possibleTravel(simfile.routes);
   const variableIds = new Set(Object.keys(simfile.variables));
   const phaseIds = new Set(Object.keys(simfile.clock.phases));
   const fedVariableIds = new Set(
@@ -170,11 +194,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
           warnings.push(`rule "${ruleId}" action move references unknown place ${action.to}`);
         }
         if (from !== undefined && placeIds.has(from) && placeIds.has(action.to)) {
-          const connected = Object.values(simfile.routes).some((route) =>
-            (route.from === from && route.to === action.to)
-            || (route.direction === "bidirectional" && route.from === action.to && route.to === from)
-          );
-          if (!connected) {
+          if (!canTravel(from, action.to, action.route)) {
             warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
           }
         }
