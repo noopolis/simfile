@@ -300,7 +300,6 @@ export const simfileRuleActionSchema = z.union([
     to: simfileIdentifierSchema
   }).strict()
 ]);
-
 export const simfileRuleSchema = z.object({
   fire: z.enum(["once", "per_crossing"]).default("per_crossing"),
   when: simfileWhenSchema,

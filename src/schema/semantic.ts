@@ -105,8 +105,12 @@ function possibleTravel(routes: Simfile["routes"]) {
   const outgoing = new Map<string, string[]>(), incoming = new Map<string, { from: string; id: string }[]>();
   const origins = new Map<string, Set<string>>();
   function edge(from: string, to: string, id: string) {
-    outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
-    incoming.set(to, [...(incoming.get(to) ?? []), { from, id }]);
+    const departures = outgoing.get(from) ?? [];
+    const arrivals = incoming.get(to) ?? [];
+    departures.push(to);
+    arrivals.push({ from, id });
+    outgoing.set(from, departures);
+    incoming.set(to, arrivals);
   }
   for (const [id, route] of Object.entries(routes)) {
     edge(route.from, route.to, id);
