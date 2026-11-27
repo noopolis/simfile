@@ -7,7 +7,13 @@ export interface Envelope {
   minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number;
 }
 
-const angle = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+// Published headings must have the same bytes in a browser and in the native CLI.
+const turn = 2 * Math.PI;
+const angle = (a: number, b: number): number => {
+  const delta = (b - a) % turn;
+  if (delta > Math.PI) return delta - turn;
+  return delta < -Math.PI ? delta + turn : delta;
+};
 const fromStation = ([, x, y, z, heading]: ClearanceCourse[number]): BodyPose => [x, y, z, heading];
 
 function upperBound(path: ClearanceCourse, progress: number): number {

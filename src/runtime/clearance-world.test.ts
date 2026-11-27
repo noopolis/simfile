@@ -3,7 +3,7 @@ import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
 import type { BodyPose, BodySpec } from "../schema/movement.js";
 import type { BodySample } from "./types.js";
-import { overlaps, sweptEnvelope } from "./clearance-geometry.js";
+import { overlaps, poseOnCourse, sweptEnvelope } from "./clearance-geometry.js";
 
 type Path = [number, number, number, number, number][];
 const size: BodySpec["size"] = [2.4, 1.15, .95];
@@ -112,4 +112,11 @@ test("the stationary access portion of a trip leaves its future crossing availab
   assert.equal(arrival(steps, "crossing"), 2);
   assert.equal(arrival(steps, "early"), 4);
   for (const { sample } of steps) separated(sample.bodies!);
+});
+
+test("recorded headings interpolate the shortest arc with portable arithmetic", () => {
+  const turning = (a: number, b: number): Path => [[0, 0, 0, 0, a], [1, 1, 0, 0, b]];
+  assert.equal(poseOnCourse(turning(0, .294), .375)[3], .375 * .294);
+  const start = Math.PI - .2, end = -Math.PI + .2;
+  assert.equal(poseOnCourse(turning(start, end), .5)[3], Math.PI);
 });
