@@ -38,7 +38,13 @@ This folder contains deterministic Simfile runtime helpers.
   `applyWorldActsAtTick` applies a tick's accepted acts (last write wins on a
   shared var/tick) and mints each as a canonical `world.act` ledger event with
   `provenance: "agentic"`. Live agent tool binding is a later item — this
-  module is the mechanics only.
+  module is the mechanics only. `createWorldActIngestor` is the same
+  validation with a dedup set and queue that outlive one submission (an
+  `act_id` stays idempotent across ticks); `ingestWorldActs` is one ingestor
+  fed once. A live caller passes `openTick`, and an act addressed to an
+  already stepped tick is refused as `run_closed`. A refused duplicate never
+  displaces the first submission's result, so the applied `event_id` lands on
+  the accepted act.
 - `step-tick.ts` is the per-tick engine extracted out of `trace-run.ts`
   (memetics increment (a)): `stepSimfileTick(tick, ctx)` resolves the clock,
   applies that tick's queued world.acts, runs generators, recomputes derived
@@ -51,8 +57,19 @@ This folder contains deterministic Simfile runtime helpers.
   it. `runRule` also
   stamps `variables: rule.variableIds` onto that rule's own `rule.fired`
   payload (when non-empty) and threads the same list into `runRuleActions`.
-- `trace-run.ts` loops `stepSimfileTick` once per tick over the whole bounded
-  run, then does the one thing a live per-tick call can't: a post-hoc
+- `trace-session.ts` owns one bounded run's mutable world
+  (`createSimfileTraceSession`): compile, initial state, presence, transit,
+  rule latches, the act ledger, event seq, the event fuse, and the post-hoc
+  marker scan. `step()` advances exactly one tick through `stepSimfileTick`;
+  `ingestWorldActs()` validates acts against the run's one dedup set;
+  `finish()` mints `marker.seen` after the last tick. It is the single
+  implementation behind both `runSimfileTrace` and the `simfile/browser`
+  entry (`../browser/`), so it and everything it imports must stay free of
+  Node builtins. Do not import `run-record.ts`, `causalRecording.ts`, or the
+  `trace.ts` barrel from it.
+- `trace-run.ts` is the batch loop over that session: ingest every queued act
+  up front, step each tick, then `finish()`. The session's `finish()` does the
+  one thing a live per-tick call can't: a post-hoc
   `scanMarkers` pass over the whole run's events, minting `marker.seen`
   events causing from the marker hit's own source event. Every event's
   causal envelope (`run_id`, `emitter{system:"simfile", stream_id:"world",

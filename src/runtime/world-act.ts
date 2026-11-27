@@ -50,12 +50,16 @@ export interface WorldActValidationContext {
   ranges: ReadonlyMap<string, RangeSpec>;
   variableFedBy: ReadonlyMap<string, string>;
   seenActIds: Set<string>;
+  /** Live sessions only: the first tick not yet stepped. An act addressed to
+   * an already sealed tick is `run_closed`, exactly like one past the run's
+   * end. Omitted by batch ingestion, where no tick has been stepped yet. */
+  openTick?: number;
 }
 
 /**
  * Ingestion order (exact, per B58 protocol):
  * 1. dedup (act_id registers on first ingestion regardless of outcome)
- * 2. run_closed (batch: at_tick >= options.ticks)
+ * 2. run_closed (at_tick >= options.ticks, or a live at_tick already sealed)
  * 3. unknown_variable
  * 4. not_authorized (no fed_by, or fed_by !== actor)
  * 5. not_finite / out_of_range (reject, never clamp)
@@ -69,7 +73,7 @@ export const validateWorldAct = (
   }
   ctx.seenActIds.add(act.act_id);
 
-  if (act.at_tick >= ctx.ticks) {
+  if (act.at_tick >= ctx.ticks || act.at_tick < (ctx.openTick ?? 0)) {
     return "run_closed";
   }
 
@@ -102,6 +106,65 @@ export interface WorldActIngestion {
   queueByTick: Map<number, QueuedWorldAct[]>;
 }
 
+export interface WorldActIngestContext {
+  ticks: number;
+  ranges: ReadonlyMap<string, RangeSpec>;
+  variableFedBy: ReadonlyMap<string, string>;
+}
+
+/** One run's act ledger: a single dedup set and queue that outlive any one
+ * submission, so an `act_id` stays idempotent across ticks. */
+export interface WorldActIngestor extends WorldActIngestion {
+  /** Validates one submission in ingress order and returns its results (the
+   * same shared objects appended to `results`). `openTick` is the first tick
+   * a live session has not stepped yet. */
+  ingest(acts: readonly QueuedWorldAct[], openTick?: number): WorldActResult[];
+}
+
+export const createWorldActIngestor = (ctx: WorldActIngestContext): WorldActIngestor => {
+  const seenActIds = new Set<string>();
+  const results: WorldActResult[] = [];
+  const resultsByActId = new Map<string, WorldActResult>();
+  const queueByTick = new Map<number, QueuedWorldAct[]>();
+
+  const ingest = (acts: readonly QueuedWorldAct[], openTick?: number): WorldActResult[] => {
+    for (const act of acts) {
+      assertWellFormedQueuedWorldAct(act);
+    }
+    const submitted: WorldActResult[] = [];
+    for (const act of acts) {
+      const code = validateWorldAct(act, {
+        ticks: ctx.ticks,
+        ranges: ctx.ranges,
+        variableFedBy: ctx.variableFedBy,
+        seenActIds,
+        openTick
+      });
+
+      const result: WorldActResult = code
+        ? { accepted: false, act_id: act.act_id, code }
+        : { accepted: true, act_id: act.act_id, apply_tick: act.at_tick };
+
+      results.push(result);
+      submitted.push(result);
+      // A refused duplicate must not displace the first submission's result:
+      // the accepted act still has to receive its event_id when it applies.
+      if (code !== "duplicate") {
+        resultsByActId.set(act.act_id, result);
+      }
+
+      if (!code) {
+        const queued = queueByTick.get(act.at_tick) ?? [];
+        queued.push(act);
+        queueByTick.set(act.at_tick, queued);
+      }
+    }
+    return submitted;
+  };
+
+  return { results, resultsByActId, queueByTick, ingest };
+};
+
 /**
  * Validates every queued act up front (all inputs the checks depend on —
  * declared ranges, declared fed_by, total tick count — are static for a run),
@@ -110,37 +173,11 @@ export interface WorldActIngestion {
  */
 export const ingestWorldActs = (
   acts: readonly QueuedWorldAct[],
-  ctx: { ticks: number; ranges: ReadonlyMap<string, RangeSpec>; variableFedBy: ReadonlyMap<string, string> }
+  ctx: WorldActIngestContext
 ): WorldActIngestion => {
-  const seenActIds = new Set<string>();
-  const results: WorldActResult[] = [];
-  const resultsByActId = new Map<string, WorldActResult>();
-  const queueByTick = new Map<number, QueuedWorldAct[]>();
-
-  for (const act of acts) {
-    assertWellFormedQueuedWorldAct(act);
-    const code = validateWorldAct(act, {
-      ticks: ctx.ticks,
-      ranges: ctx.ranges,
-      variableFedBy: ctx.variableFedBy,
-      seenActIds
-    });
-
-    const result: WorldActResult = code
-      ? { accepted: false, act_id: act.act_id, code }
-      : { accepted: true, act_id: act.act_id, apply_tick: act.at_tick };
-
-    results.push(result);
-    resultsByActId.set(act.act_id, result);
-
-    if (!code) {
-      const queued = queueByTick.get(act.at_tick) ?? [];
-      queued.push(act);
-      queueByTick.set(act.at_tick, queued);
-    }
-  }
-
-  return { results, resultsByActId, queueByTick };
+  const ingestor = createWorldActIngestor(ctx);
+  ingestor.ingest(acts);
+  return { results: ingestor.results, resultsByActId: ingestor.resultsByActId, queueByTick: ingestor.queueByTick };
 };
 
 export interface ApplyWorldActsContext {
