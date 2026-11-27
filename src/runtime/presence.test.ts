@@ -147,3 +147,18 @@ rules:
       && (event.payload as Record<string, unknown>).rule === "retry-while-moving"), true);
   });
 });
+
+it("uses the selected commute between shared places", () => {
+  const source = {
+    simfile_version: "0.1", name: "commute", clock: { seed: "commute", tick: "1m" },
+    places: { home: {}, office: {} }, presence: { ada: "home", lou: "home" },
+    routes: { bus: { from: "home", to: "office", travel_ticks: 3 }, bike: { from: "home", to: "office", travel_ticks: 2 } },
+    rules: { commute: { fire: "once", when: { event: "presence.arrived", actor: "ada", target: "home" },
+      do: [{ action: "move", agent: "ada", to: "office", route: "bus" }, { action: "move", agent: "lou", to: "office", route: "bike" }] } }
+  };
+  const run = (doc: typeof source) => runSimfileTrace(parseSimfileSource(JSON.stringify(doc), { path: "Simfile" }).simfile,
+    { runId: "commute", seed: "commute", ticks: 4 });
+  assert.deepEqual(run(source).samples.map(s => s.occupancy.office), [[], [], ["lou"], ["ada", "lou"]]);
+  source.rules.commute.do[0].route = "missing";
+  assert.throws(() => run(source), /cannot reach office on route missing/);
+});

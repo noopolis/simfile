@@ -156,6 +156,12 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
     validateWhenNode(rule.when, `rule ${ruleId} when`, variableIds, phaseIds);
     for (const action of rule.do) {
       if (action.action === "move") {
+        if (action.route) {
+          const route = simfile.routes[action.route];
+          if (!route || !(route.to === action.to || (route.direction === "bidirectional" && route.from === action.to))) {
+            throw new Error(`rule ${ruleId} cannot reach ${action.to} on route ${action.route}`);
+          }
+        }
         const from = simfile.presence[action.agent];
         if (from === undefined) {
           warnings.push(`rule "${ruleId}" action move references unknown agent ${action.agent}`);

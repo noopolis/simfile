@@ -62,7 +62,7 @@ export interface CompiledTraceRuntime {
   variableScopes: Map<string, string>;
 }
 
-export const routeKey = (from: string, to: string): string => `${from}\u0000${to}`;
+export const routeKey = (from: string, to: string, route = ""): string => [from, to, route].join("\u0000");
 
 export const parseVariableSpecs = (
   simfile: Simfile,
@@ -230,12 +230,14 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
 
   const { order, specs: derivedExpressions } = parseDerivedSpecs(variables);
   const travelTicksByRoute = new Map<string, number>();
-  for (const [, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
+  for (const [id, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
+    travelTicksByRoute.set(routeKey(route.from, route.to, id), route.travel_ticks);
     const forward = routeKey(route.from, route.to);
     if (!travelTicksByRoute.has(forward)) {
       travelTicksByRoute.set(forward, route.travel_ticks);
     }
     if (route.direction === "bidirectional") {
+      travelTicksByRoute.set(routeKey(route.to, route.from, id), route.travel_ticks);
       const reverse = routeKey(route.to, route.from);
       if (!travelTicksByRoute.has(reverse)) {
         travelTicksByRoute.set(reverse, route.travel_ticks);

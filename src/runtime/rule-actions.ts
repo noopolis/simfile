@@ -115,7 +115,7 @@ const emitRuleActionEvents = (
     const from = spatial.presence[action.agent];
     const travelTicks = from === undefined
       ? undefined
-      : spatial.travelTicksByRoute.get(routeKey(from, action.to));
+      : spatial.travelTicksByRoute.get(routeKey(from, action.to, action.route));
     if (from === undefined || travelTicks === undefined) {
       return seq;
     }

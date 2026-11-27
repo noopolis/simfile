@@ -295,6 +295,7 @@ export const simfileRuleActionSchema = z.union([
   }).strict(),
   z.object({
     action: z.literal("move"),
+    route: simfileIdentifierSchema.optional(),
     agent: z.string().min(1),
     to: simfileIdentifierSchema
   }).strict()
