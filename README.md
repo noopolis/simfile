@@ -224,6 +224,11 @@ the example README explains the story, evidence boundary, and exact commands.
 
 ## Browser runtime
 
+A move can select a declared route by name. For example,
+`{action: move, agent: kit, to: press, route: bus}` uses the bus travel time
+even if a footpath serves the same places. A named route must reach the
+destination from the actor's current place in its declared direction.
+
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 
 ```ts
