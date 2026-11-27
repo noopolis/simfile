@@ -77,6 +77,7 @@ export interface BodySample {
   service?: string;
   mode?: string;
   stop?: string;
+  layoverUntil?: number;
   nextStop?: string;
   progress?: number;
   lap?: number;

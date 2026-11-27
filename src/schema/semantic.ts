@@ -137,7 +137,9 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const placeIds = new Set(Object.keys(simfile.places));
   const lines = simfile.services ?? {};
   for (const [line, spec] of Object.entries(lines)) {
-    if (new Set(spec.stops.map(stop => stop.id)).size !== spec.stops.length) throw Error("duplicate stop on service " + line);
+    const stops = new Set(spec.stops.map(stop => stop.id));
+    if (stops.size !== spec.stops.length) throw Error("duplicate stop on service " + line);
+    if (spec.terminal && !stops.has(spec.terminal)) throw Error("unknown terminal stop on service " + line);
     for (const [i, stop] of spec.stops.entries()) {
       const end = stop.path.at(-1)!, next = spec.stops[(i + 1) % spec.stops.length].path[0];
       if (!matchingServicePose(end.slice(1), next.slice(1))) throw Error("disconnected course at stop " + stop.id + " on service " + line);

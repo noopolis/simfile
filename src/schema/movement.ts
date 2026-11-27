@@ -42,6 +42,7 @@ const ticks = z.number().int().positive();
 const stopKey = z.string().min(1);
 export const simfileServiceSchema = z.object({
   mode: z.string().trim().min(1),
+  terminal: stopKey.optional(),
   stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course, via: via.optional() }).strict()).min(2)
 }).strict();
 const ride = z.union([unavailable, z.object({

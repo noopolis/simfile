@@ -238,6 +238,13 @@ A move can take companions, for example
 Everyone boards together from the same place. If a rider is elsewhere or
 already travelling, the whole group stays on its current course.
 
+A circulating service can name one of its stops as its `terminal`. Its
+`dwell_ticks` sets the layover before the next departure. While a body
+is there its sample includes `layoverUntil`, the earliest departure tick.
+The body completes a lap when it returns after leaving the terminal. A body
+starting elsewhere must visit the terminal before its first full lap begins.
+Services without a terminal count laps from each body's starting stop.
+
 An optional `navigation` network connects physical body poses for detours.
 Each `nodes` row is `[x, y, z, heading]`. Each directed `links` row is
 `[fromNode, toNode]` with an optional third value naming a shared section.

@@ -128,9 +128,38 @@ test("invalid circular geometry and unreachable boarding contracts are refused",
     (f: ReturnType<typeof fixture>) => { f.services.ring.stops[0].path[4][1] += 3; },
     (f: ReturnType<typeof fixture>) => { Reflect.deleteProperty(f.bodies, "coach"); },
     (f: ReturnType<typeof fixture>) => { f.services.ring.stops[1].id = "north"; },
+    (f: ReturnType<typeof fixture>) => { Object.assign(f.services.ring, { terminal: "missing" }); },
   ];
   for (const change of cases) {
     const f = fixture(); change(f);
     assert.throws(() => createBrowserWorld(JSON.stringify(f), { runId: "invalid", ticks: 1 }), /stop|circulating/);
   }
+});
+
+test("a circulating body lays over at its terminal and counts full terminal-to-terminal circuits", () => {
+  const source = fixture(), station = source.services.ring.stops[1];
+  Object.assign(source.services.ring, { terminal: station.id });
+  station.dwell_ticks = 3;
+  const bodies = run(source, 37).map(step => step.sample.bodies![0]);
+  const arrivals = bodies.map((body, tick) => body.stop === station.id && bodies[tick - 1]?.stop !== station.id ? tick : -1)
+    .filter(tick => tick >= 0);
+  assert.equal(arrivals.length, 3);
+  for (const [lap, tick] of arrivals.entries()) {
+    for (const body of bodies.slice(tick, tick + 3)) {
+      assert.equal(body.id, "coach");
+      assert.equal(body.lap, lap);
+      assert.equal(body.layoverUntil, tick + 3);
+      assert.deepEqual(body.at, bodies[tick].at);
+    }
+    assert.equal(bodies[tick + 3].stop, undefined);
+    assert.equal(bodies[tick + 3].layoverUntil, undefined);
+    assert.notDeepEqual(bodies[tick + 4].at, bodies[tick].at);
+  }
+  assert.ok(bodies.filter(b => b.stop && b.stop !== station.id).every(b => b.layoverUntil === undefined));
+  const terminalStart = fixture();
+  Object.assign(terminalStart.services.ring, { terminal: "north" });
+  terminalStart.services.ring.stops[0].dwell_ticks = 3;
+  const home = run(terminalStart, 19);
+  assert.equal(home[0].sample.bodies![0].layoverUntil, 3);
+  assert.equal(home.find(s => s.sample.bodies![0].lap === 1)?.sample.bodies![0].stop, "north");
 });

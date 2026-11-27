@@ -18,6 +18,8 @@ A bidirectional route can supply a separate `reverse_path`. A binding of
 Optional `services` declare circulating bodies. A line has a `mode` and an
 ordered list of stops. Each stop names its `id`, `dwell_ticks`, `travel_ticks`
 and a physical `path` to the next stop. The final path returns to the first.
+A line can name a stop as its `terminal`. Its dwell determines the layover
+and a return visit marks a completed lap.
 A body with `service: {line, start}` starts at that stop's pose. A route
 can bind a `ride: {line, board, alight, access_ticks, exit_ticks}` to this
 service, or mark its ride blocked when neither endpoint is connected.

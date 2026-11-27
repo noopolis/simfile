@@ -12,7 +12,8 @@ interface Line {
 interface Run {
   id: string;
   line: string;
-  start: number;
+  lapStop: number;
+  visitedLapStop: boolean;
   index: number;
   lap: number;
   since: number;
@@ -58,8 +59,10 @@ export class ScheduledServices {
     for (const id of Object.keys(bodies).sort()) {
       const assignment = bodies[id].service;
       if (!assignment) continue;
-      const start = this.lines.get(assignment.line)!.index.get(assignment.start)!;
-      this.runs.set(id, { id, line: assignment.line, start, index: start, lap: 0, since: 0,
+      const line = this.lines.get(assignment.line)!;
+      const start = line.index.get(assignment.start)!;
+      const lapStop = line.spec.terminal ? line.index.get(line.spec.terminal)! : start;
+      this.runs.set(id, { id, line: assignment.line, lapStop, visitedLapStop: start === lapStop, index: start, lap: 0, since: 0,
         moving: false, fraction: 0, passengers: new Set() });
     }
   }
@@ -172,7 +175,10 @@ export class ScheduledServices {
       run.fraction = steps[steps.length - 1];
       if (run.fraction < 1) continue;
       run.index = (run.index + 1) % this.lines.get(run.line)!.spec.stops.length;
-      if (run.index === run.start) run.lap++;
+      if (run.index === run.lapStop) {
+        if (run.visitedLapStop) run.lap++;
+        run.visitedLapStop = true;
+      }
       run.since = tick; run.moving = false; run.fraction = 0;
     }
     for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick);
@@ -188,8 +194,10 @@ export class ScheduledServices {
   sample(id: string): Partial<BodySample> | undefined {
     const run = this.runs.get(id);
     if (!run) return;
-    const { mode, stops } = this.lines.get(run.line)!.spec;
-    return { service: run.line, mode, ...(!run.moving && { stop: stops[run.index].id }),
+    const { mode, stops, terminal } = this.lines.get(run.line)!.spec;
+    const stop = stops[run.index];
+    return { service: run.line, mode, ...(!run.moving && { stop: stop.id }),
+      ...(!run.moving && stop.id === terminal && { layoverUntil: run.since + stop.dwell_ticks }),
       nextStop: stops[(run.index + 1) % stops.length].id, lap: run.lap,
       passengers: [...run.passengers].sort(), progress: run.fraction };
   }
