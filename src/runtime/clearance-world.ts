@@ -1,4 +1,4 @@
-import { reverseCourse, reverseGates } from "../kernel/course.js";
+import { fromStation, reverseCourse, reverseGates } from "../kernel/course.js";
 import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js";
 import { PrivateFoot } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
@@ -228,11 +228,16 @@ export class ClearanceWorld {
         const before = trip.progressSteps;
         const progress = before / trip.totalSteps;
         const limit = trip.foot?.drivingLimit(trip) ?? trip.totalSteps;
-        const step = Math.min(trip.stopAt ?? trip.totalSteps, limit, before + budget), next = step / trip.totalSteps;
-        const to = poseOnCourse(trip.path, next);
+        const boundary = Math.min(trip.stopAt ?? trip.totalSteps, limit);
+        const step = trip.foot && before + budget >= boundary - 1e-10 ? boundary : Math.min(boundary, before + budget);
+        const next = step / trip.totalSteps;
+        // The exact dock pose survives fractional timestamps and becomes the next departure.
+        const docking = !!trip.foot && step === limit;
+        const to = docking ? fromStation(trip.path.at(-1)!) : poseOnCourse(trip.path, next);
         const poses = courseSweep(trip.path, progress, next, body.at, to);
         body.waiting = yieldToTraffic.has(body) || (trip.stopAt !== undefined && step <= trip.progressSteps);
-        if (!body.waiting && (poses.length > 2 || !samePose(body.at, to))) {
+        const exactDock = docking && to.some((value, axis) => value !== body.at[axis]);
+        if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
           const swept = sweptEnvelope(body.size, poses);
           for (const [other, space] of occupied) {
             if (other !== body.id && overlaps(swept, space)) { body.waiting = true; break; }

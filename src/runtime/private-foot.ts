@@ -72,7 +72,7 @@ export class PrivateFoot {
   }
 
   dock(trip: GuidedTrip, slice: number, advanced: number): void {
-    if (!this.exitBinding || this.exit || trip.progressSteps < this.drivingLimit(trip) - tolerance) return;
+    if (!this.exitBinding || this.exit || trip.progressSteps < this.drivingLimit(trip)) return;
     this.exit = new FootJourney(this.network, this.exitBinding, this.reverse, this.exitTicks);
     const from = Math.min(1, (Math.max(slice, this.driveFrom) + advanced) / footSlices);
     if (from < 1) this.walk(this.exit, "egress", from);

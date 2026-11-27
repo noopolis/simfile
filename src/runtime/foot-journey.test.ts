@@ -164,3 +164,13 @@ test("a parked body is released for another driver while its former party walks 
   assert.deepEqual(frames[6].sample.occupancy.home, ["c"]);
   assert.equal(arrived(frames), 9);
 });
+
+test("a fractional driving interval docks in the exact authored bay and records that exact pose in its trail", () => {
+  const fractional = structuredClone(drive);
+  fractional.clearance.a.path[2][0] = .7;
+  const extra = { bodies: { car: { place: "home", size: [1, 1, 1], at: nodes[2] } } };
+  const frames = run(source([close(0, "direct5"), close(0, "other5")], fractional, extra), 6);
+  const parked = frames.find(f => f.sample.bodies![0].place === "work")!.sample.bodies![0];
+  assert.deepEqual(parked.at, nodes[5]);
+  assert.deepEqual(parked.trail!.at(-1), nodes[5]);
+});
