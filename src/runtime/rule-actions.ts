@@ -1,3 +1,4 @@
+import { transitFootFields } from "./foot-journey.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
@@ -120,6 +121,9 @@ const emitRuleActionEvents = (
     if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) {
       return seq;
     }
+    if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return seq;
+    const walk = travel.walk && !("blocked" in travel.walk)
+      ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
     const binding = travel.clearance?.[action.agent];
     if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, action.to, tick, travel.ticks, riders)) return seq;
     const body = binding && "body" in binding ? { body: binding.body, driver: action.agent } : undefined;
@@ -132,12 +136,15 @@ const emitRuleActionEvents = (
     for (const agent of riders) {
       delete spatial.presence[agent];
       spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks,
-        ...(body && { departedAt: tick, progress: 0 }) });
-      emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
-        agent, place: from, tick, ...chosen
-      }, causeEventIds));
+        ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.pose) });
+      if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(agent)!, tick);
     }
     if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, riders, tick, spatial.transit, causeEventIds);
+    for (const agent of riders) {
+      emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
+        agent, place: from, tick, ...chosen, ...transitFootFields(spatial.transit.get(agent)!)
+      }, causeEventIds));
+    }
     return seq;
   }
 

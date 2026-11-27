@@ -34,3 +34,16 @@ export function reverseCourse(path: ClearanceCourse): ClearanceCourse {
 export function reverseGates(gates: NavigationGates | undefined): NavigationGates | undefined {
   return gates && [...gates].reverse().map(([p, node]) => [1 - p, node]);
 }
+
+export function stationaryShare(path: ClearanceCourse, end: boolean): number {
+  const points = end ? [...path].reverse() : path;
+  const origin = points[0];
+  let last = origin[0];
+  for (let i = 1; i < points.length; i++) {
+    const point = points[i];
+    if (Math.abs(point[1] - origin[1]) > 1e-9 || Math.abs(point[2] - origin[2]) > 1e-9 ||
+        Math.abs(point[3] - origin[3]) > 1e-9 || Math.abs(angle(point[4], origin[4])) > 1e-9) break;
+    last = point[0];
+  }
+  return end ? 1 - last : last;
+}

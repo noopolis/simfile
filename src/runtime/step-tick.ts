@@ -1,6 +1,7 @@
 import { drawUniform } from "../kernel/stochastic.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
 import type { ClockRuntime } from "./clock.js";
+import { transitFootFields } from "./foot-journey.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 import { resolveClockState } from "./clock.js";
 import type { ConditionEventMatch } from "./condition.js";
@@ -272,7 +273,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick, ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
+      tick, ...transitFootFields(state), ...(state.at && state.motion && { motion: state.motion }),
+      ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id]));
     seq += 1;

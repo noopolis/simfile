@@ -1,6 +1,6 @@
-import { angle, poseOnCourse, reverseCourse, reverseGates } from "../kernel/course.js";
+import { angle, poseOnCourse, reverseCourse, reverseGates, stationaryShare } from "../kernel/course.js";
 import type { Simfile } from "./model.js";
-import type { ClearanceCourse, NavigationGates } from "./movement.js";
+import type { ClearanceCourse, NavigationGates, WalkingCourse } from "./movement.js";
 
 export function validateNavigation(world: Simfile): void {
   const network = world.navigation;
@@ -22,13 +22,18 @@ export function validateNavigation(world: Simfile): void {
     }
   }
 
-  function validate(gates: NavigationGates | undefined, path: ClearanceCourse, label: string): void {
+  function meets(node: number, pose: number[] | undefined): boolean {
+    const at = network?.nodes[node];
+    return !!at && !!pose && Math.hypot(at[0] - pose[0], at[1] - pose[1], at[2] - pose[2]) <= .03;
+  }
+
+  function validate(gates: NavigationGates | undefined, path: ClearanceCourse | undefined, label: string): void {
     if (!gates) return;
     let previous: number | undefined;
     for (const [progress, id] of gates) {
-      const at = network?.nodes[id], expected = poseOnCourse(path, progress);
-      if (!at || Math.hypot(at[0] - expected[0], at[1] - expected[1], at[2] - expected[2]) > .03 ||
-          Math.abs(angle(at[3], expected[3])) > .03) {
+      const at = network?.nodes[id], expected = path && poseOnCourse(path, progress);
+      if (!at || (expected && (Math.hypot(at[0] - expected[0], at[1] - expected[1], at[2] - expected[2]) > .03 ||
+          Math.abs(angle(at[3], expected[3])) > .03))) {
         throw new Error("navigation gate does not meet its course on " + label + " at " + id);
       }
       if (previous !== undefined && !links.get(previous)?.has(id)) {
@@ -42,8 +47,43 @@ export function validateNavigation(world: Simfile): void {
     for (const stop of line.stops) validate(stop.via, stop.path, id + "/" + stop.id);
   }
   for (const [id, route] of Object.entries(world.routes)) {
+    function walk(binding?: WalkingCourse): void {
+      if (!binding) return;
+      validate(binding.via, undefined, id);
+      const reverse = binding.reverse_via;
+      if (reverse && (!meets(reverse[0][1], network?.nodes[binding.via.at(-1)![1]]) ||
+          !meets(reverse.at(-1)![1], network?.nodes[binding.via[0][1]])))
+        throw new Error("a return foot course must meet the original endpoints on " + id);
+      if (route.direction === "bidirectional")
+        validate(binding.reverse_via ?? reverseGates(binding.via), undefined, id + " reversed");
+    }
+    if (route.walk && (route.ride || route.clearance)) throw new Error("route " + id + " declares competing movement bindings");
+    if (route.walk && !("blocked" in route.walk)) walk(route.walk);
+    if (route.ride && !("blocked" in route.ride)) {
+      walk(route.ride.access);
+      walk(route.ride.exit);
+      if ((route.ride.access && !route.ride.access_ticks) || (route.ride.exit && !route.ride.exit_ticks))
+        throw new Error("a physical service transfer requires a positive duration on " + id);
+    }
     for (const binding of Object.values(route.clearance ?? {})) {
       if ("blocked" in binding) continue;
+      walk(binding.access);
+      walk(binding.exit);
+      function parking(path: ClearanceCourse, reverse: boolean, access?: WalkingCourse, exit?: WalkingCourse): void {
+        const first = access ? stationaryShare(path, false) : 0, last = exit ? stationaryShare(path, true) : 0;
+        if ((access && !first) || (exit && !last) || first + last >= 1)
+          throw new Error("physical parking transfers require stationary ends around a moving course on " + id);
+        const approach = reverse && access ? access.reverse_via ?? reverseGates(access.via) : access?.via;
+        const departure = reverse && exit ? exit.reverse_via ?? reverseGates(exit.via) : exit?.via;
+        if ((approach && !meets(approach.at(-1)![1], path[0].slice(1))) ||
+            (departure && !meets(departure[0][1], path.at(-1)!.slice(1))))
+          throw new Error("a private walking transfer must meet its parked body on " + id);
+      }
+      if (binding.access || binding.exit) {
+        parking(binding.path, false, binding.access, binding.exit);
+        if (route.direction === "bidirectional")
+          parking(binding.reverse_path ?? reverseCourse(binding.path), true, binding.exit, binding.access);
+      }
       validate(binding.via, binding.path, id);
       if (route.direction !== "bidirectional" || (!binding.via && !binding.reverse_via)) continue;
       const path = binding.reverse_path ?? reverseCourse(binding.path);

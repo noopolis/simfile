@@ -250,6 +250,22 @@ junction, affected bodies take the shortest available directed route to their
 original exit, or wait until there is a way through. A body already inside a
 section can finish crossing it. Passengers stay aboard through a detour.
 
+A route can assign `walk: {via, reverse_via?}` using the same node indices
+and section closures. A blocked walker waits at a reachable boundary. For
+scheduled rides, optional `ride.access` and `ride.exit` use this walking
+format and the declared transfer durations. For a private body, optional
+`access` and `exit` in its clearance binding use the stationary portions
+at either end of the car course. The car waits in its bay for the party and
+can park at the destination before the party finishes walking. A reverse
+trip swaps the physical transfers. Without explicit return markers the
+walker follows the forward markers in reverse.
+
+A walking transit sample carries `at` and, for motion, a `trail` of physical
+poses with matching `trailTimes` in the interval from zero to one. Turns and
+holds have their own timestamps. Arrival and boarding events retain the last
+foot interval. A private trip's `footSegments` gives the access and egress
+windows within a tick, including ticks shared with driving.
+
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 
 ```ts

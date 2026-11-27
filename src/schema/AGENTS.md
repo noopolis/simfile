@@ -26,7 +26,9 @@ An optional `navigation` declares posed nodes, directed links with optional
 section ids, and tick-indexed section changes. A body's clearance course or a
 scheduled service leg can join the network with `via` progress/node pairs.
 `navigation.ts` checks that these markers lie on the authored path and follow
-real directed links. The public README specifies live closure updates.
+real directed links. A route's optional walking course, a scheduled ride's
+access and exit, and the two stationary ends of a private path can use this
+same graph. The public README specifies live changes and pedestrian samples.
 
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.

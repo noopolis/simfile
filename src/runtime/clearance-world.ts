@@ -1,13 +1,16 @@
 import { reverseCourse, reverseGates } from "../kernel/course.js";
+import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js";
+import { PrivateFoot } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
 import { guidance, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
 import { ScheduledServices } from "./scheduled-services.js";
-import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec } from "../schema/movement.js";
+import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { BodySample, TransitState } from "./types.js";
 
-const slicesPerTick = 48;
+const slicesPerTick = footSlices;
 interface Journey extends GuidedTrip {
+  foot?: PrivateFoot;
   riders: readonly string[];
   departed: number;
   destination: string;
@@ -31,6 +34,7 @@ interface Body {
 
 function approaching(body: Body): Forecast {
   const trip = body.journey!;
+  if (trip.foot?.approaching || trip.foot?.docked) return { step: trip.progressSteps, segments: [] };
   if (trip.forecast?.step === trip.progressSteps) return trip.forecast;
   const segments: Passage[] = [];
   const span = Math.max(body.size[0], body.size[1]), start = trip.progressSteps / trip.totalSteps;
@@ -59,10 +63,11 @@ function approaching(body: Body): Forecast {
   return trip.forecast;
 }
 
-function yieldingBodies(active: readonly Body[]): Set<Body> {
+function yieldingBodies(active: readonly Body[], slice: number): Set<Body> {
   const held = new Set<Body>();
   if (active.length < 2) return held;
-  const passages = active.map(approaching);
+  const passages = active.map(body => body.journey!.foot?.drivingBudget(slice) === 0
+    ? { step: body.journey!.progressSteps, segments: [], next: undefined } : approaching(body));
   for (let i = 0; i < active.length; i++) {
     const first = active[i], a = passages[i].segments;
     if (held.has(first) || !a.length) continue;
@@ -89,6 +94,8 @@ function yieldingBodies(active: readonly Body[]): Set<Body> {
 }
 
 export class ClearanceWorld {
+  private readonly exiting = new Set<Journey>();
+  private readonly walks = new Map<FootJourney, readonly string[]>();
   private readonly bodies = new Map<string, Body>();
   private readonly reversed = new WeakMap<ClearanceCourse, ClearanceCourse>();
 
@@ -97,7 +104,7 @@ export class ClearanceWorld {
 
   constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec) {
     if (navigation) this.navigation = new NavigationWorld(navigation);
-    if (lines) this.services = new ScheduledServices(lines, specs);
+    if (lines) this.services = new ScheduledServices(lines, specs, this.navigation);
     for (const [id, spec] of Object.entries(specs)) {
       const footprint = sweptEnvelope(spec.size, [spec.at]);
       for (const existing of this.bodies.values())
@@ -126,9 +133,11 @@ export class ClearanceWorld {
     if (!samePose(body.at, poseOnCourse(path, 0), .012)) return false;
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
       totalSteps: slicesPerTick * duration, motion: [0] };
+    if (this.navigation && (binding.access || binding.exit))
+      trip.foot = new PrivateFoot(this.navigation, binding, reverse, path, duration);
     if (via && this.navigation) {
       trip.navigation = guidance(path, via, trip.totalSteps);
-      refreshNavigation(trip, this.navigation, body.at);
+      if (!trip.foot?.approaching) refreshNavigation(trip, this.navigation, body.at);
       if (!riders.length && trip.stopAt === 0) {
         body.heldAtStop = true;
         body.waiting = true;
@@ -137,14 +146,48 @@ export class ClearanceWorld {
     }
     delete body.heldAtStop;
     body.journey = trip;
-    delete body.place;
+    if (!trip.foot?.approaching) delete body.place;
     body.waiting = trip.stopAt === 0;
     return true;
+  }
+
+  privateDeparture(body: string, state: TransitState, tick: number): void {
+    this.bodies.get(body)?.journey?.foot?.observe(state, tick);
+  }
+
+  startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): FootJourney {
+    const trip = new FootJourney(this.navigation!, binding, reverse, ticks);
+    this.walks.set(trip, riders);
+    return trip;
   }
 
   // Reserve swept space for one slice at a time. Each later mover sees the space
   // occupied at the start plus everything already traversed in this slice.
   advance(tick: number, transit: Map<string, TransitState>): void {
+    for (const trip of this.exiting) {
+      const foot = trip.foot!;
+      foot.beginTick();
+      const motion = footMotion({ progressAt: fraction => foot.progress(trip, fraction) });
+      for (const id of trip.riders) {
+        const state = transit.get(id)!;
+        state.motion = motion;
+        state.progress = motion.at(-1)!;
+        foot.observe(state, tick);
+      }
+      if (foot.finished) this.exiting.delete(trip);
+    }
+    for (const [walk, riders] of this.walks) {
+      const interval = walk.advance(footSlices);
+      const motion = footMotion(interval);
+      for (const actor of riders) {
+        const state = transit.get(actor)!;
+        state.motion = motion;
+        state.progress = walk.progress;
+        state.arrivalTick = tick + Math.ceil(walk.remaining);
+        setFoot(state, interval.pose);
+      }
+      if (walk.done) this.walks.delete(walk);
+    }
     this.advanceBodies(tick, transit);
     this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
       (id, from, to, path, duration, via) => this.depart({ body: id, path, via }, false, from, to, tick, duration, []));
@@ -157,25 +200,35 @@ export class ClearanceWorld {
       delete body.motion;
       body.waiting = false;
       if (!body.journey) continue;
+      const previous = body.journey.foot?.progress(body.journey, 1) ?? reported(body.journey);
+      body.journey.foot?.beginTick(body.journey);
       const guidance = body.journey.navigation;
-      if (guidance && this.navigation && guidance.version !== this.navigation.version) {
+      if (!body.journey.foot?.approaching && guidance && this.navigation && guidance.version !== this.navigation.version) {
         delete body.journey.forecast;
         refreshNavigation(body.journey, this.navigation, body.at);
       }
       active.push(body);
       body.trail = [body.at];
-      body.journey.motion = [reported(body.journey)];
+      body.journey.motion = [previous];
     }
     if (!active.length) return;
     active.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
     const occupied = new Map<string, Envelope>();
     for (let slice = 0; slice < slicesPerTick; slice++) {
       for (const body of this.bodies.values()) occupied.set(body.id, body.footprint);
-      const yieldToTraffic = yieldingBodies(active);
+      const yieldToTraffic = yieldingBodies(active, slice);
       for (const body of active) {
         const trip = body.journey!;
-        const progress = trip.progressSteps / trip.totalSteps;
-        const step = Math.min(trip.stopAt ?? trip.totalSteps, trip.progressSteps + 1), next = step / trip.totalSteps;
+        const budget = trip.foot?.drivingBudget(slice) ?? 1;
+        if (budget <= 0) {
+          trip.motion.push(trip.foot!.progress(trip, (slice + 1) / slicesPerTick));
+          body.trail!.push(body.at);
+          continue;
+        }
+        const before = trip.progressSteps;
+        const progress = before / trip.totalSteps;
+        const limit = trip.foot?.drivingLimit(trip) ?? trip.totalSteps;
+        const step = Math.min(trip.stopAt ?? trip.totalSteps, limit, before + budget), next = step / trip.totalSteps;
         const to = poseOnCourse(trip.path, next);
         const poses = courseSweep(trip.path, progress, next, body.at, to);
         body.waiting = yieldToTraffic.has(body) || (trip.stopAt !== undefined && step <= trip.progressSteps);
@@ -185,13 +238,17 @@ export class ClearanceWorld {
             if (other !== body.id && overlaps(swept, space)) { body.waiting = true; break; }
           }
           if (!body.waiting) {
+            delete body.place;
             body.at = to;
             body.footprint = sweptEnvelope(body.size, [to]);
             occupied.set(body.id, swept);
           }
         }
-        if (!body.waiting) trip.progressSteps = step;
-        trip.motion.push(reported(trip));
+        if (!body.waiting) {
+          trip.progressSteps = step;
+          trip.foot?.dock(trip, slice, step - before);
+        }
+        trip.motion.push(trip.foot?.progress(trip, (slice + 1) / slicesPerTick) ?? reported(trip));
         body.trail!.push(body.at);
       }
     }
@@ -201,12 +258,17 @@ export class ClearanceWorld {
       for (const id of trip.riders) {
         const travel = transit.get(id);
         if (travel) {
-          travel.progress = reported(trip);
+          travel.progress = trip.motion.at(-1)!;
           travel.motion = trip.motion;
           travel.arrivalTick = tick + Math.ceil(remaining / slicesPerTick);
+          trip.foot?.observe(travel, tick);
         }
       }
-      if (!remaining) { body.place = trip.destination; delete body.journey; }
+      if (!remaining) {
+        body.place = trip.destination;
+        delete body.journey;
+        if (trip.foot?.docked && !trip.foot.finished) this.exiting.add(trip);
+      }
       if (body.trail!.every(at => at === body.trail![0])) delete body.trail;
     }
   }

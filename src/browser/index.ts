@@ -9,6 +9,8 @@ export type {
   BrowserWorldStep,
 } from "./browserWorld.js";
 export type {
+  FootPose,
+  FootSegment,
   QueuedWorldAct,
   RuntimeTraceEvent,
   RuntimeVariableSample,

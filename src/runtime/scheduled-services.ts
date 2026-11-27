@@ -1,5 +1,7 @@
 import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
-import type { BodySample, TransitState } from "./types.js";
+import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
+import type { NavigationWorld } from "./navigation-world.js";
+import type { BodySample, FootPose, TransitState } from "./types.js";
 
 interface Line {
   spec: ServiceSpec;
@@ -26,9 +28,11 @@ interface Booking {
   duration: number;
   departure: number;
   exit?: number;
+  reverse: boolean;
+  walk?: FootJourney;
   run?: Run;
 }
-interface Transition {
+interface Transition extends Partial<FootPose> {
   kind: "service.boarded" | "service.alighted";
   causes?: readonly string[];
   agent: string;
@@ -43,7 +47,8 @@ export class ScheduledServices {
   private readonly bookings = new Map<string, Booking>();
   readonly transitions: Transition[] = [];
 
-  constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>) {
+  constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>,
+    private readonly navigation?: NavigationWorld) {
     for (const [id, spec] of Object.entries(services)) {
       const offsets: number[] = [];
       let duration = 0;
@@ -66,12 +71,13 @@ export class ScheduledServices {
 
   register(binding: RideSpec, reverse: boolean, riders: string[], tick: number, transit: Map<string, TransitState>, causes: readonly string[]): void {
     const trip = reverse ? { ...binding, board: binding.alight, alight: binding.board,
-      access_ticks: binding.exit_ticks, exit_ticks: binding.access_ticks } : binding;
+      access_ticks: binding.exit_ticks, exit_ticks: binding.access_ticks, access: binding.exit, exit: binding.access } : binding;
     const line = this.lines.get(trip.line)!;
     const board = line.index.get(trip.board)!, alight = line.index.get(trip.alight)!;
     const duration = this.travelTime(line, board, alight);
     for (const id of riders) {
-      const booking = { binding: trip, board, alight, duration, departure: tick };
+      const booking: Booking = { binding: trip, board, alight, duration, departure: tick, reverse };
+      if (trip.access) booking.walk = new FootJourney(this.navigation!, trip.access, reverse, trip.access_ticks);
       this.bookings.set(id, booking);
       const state = transit.get(id)!;
       Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
@@ -84,26 +90,41 @@ export class ScheduledServices {
     const trip = booking.binding, line = this.lines.get(trip.line)!;
     const previous = state.progress ?? 0;
     const ridingMotion = state.stage === "riding" && booking.run?.motion;
-    if (state.stage === "access" && tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
+    let footInterval: FootInterval | undefined;
+    let footOffset = 0, footDuration = trip.access_ticks;
+    if (state.stage === "access") {
+      if (booking.walk) {
+        if (tick !== booking.departure) footInterval = booking.walk.advance(footSlices);
+        setFoot(state, footInterval?.pose ?? booking.walk.pose);
+      }
+      if (booking.walk ? booking.walk.done : tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
+    } else if (state.stage === "waiting" && booking.walk) setFoot(state, booking.walk.pose);
     if (state.stage === "waiting") {
       const run = [...this.runs.values()].find(r => r.line === trip.line && !r.moving && r.index === booking.board);
       if (run) {
         booking.run = run;
         state.stage = "riding"; state.body = run.id;
         run.passengers.add(id);
-        this.transitions.push({ kind: "service.boarded", causes, agent: id, service: trip.line, body: run.id, stop: trip.board });
+        this.transitions.push({ kind: "service.boarded", causes, agent: id, service: trip.line, body: run.id, stop: trip.board, ...footFields(state) });
+        setFoot(state);
+        delete booking.walk;
       }
     }
     if (state.stage === "riding" && !booking.run!.moving && booking.run!.index === booking.alight) {
       const run = booking.run!;
-      this.transitions.push({ kind: "service.alighted", agent: id, service: trip.line, body: run.id, stop: trip.alight });
+      if (trip.exit) {
+        booking.walk = new FootJourney(this.navigation!, trip.exit, booking.reverse, trip.exit_ticks);
+        setFoot(state, booking.walk.pose);
+      }
+      this.transitions.push({ kind: "service.alighted", agent: id, service: trip.line, body: run.id, stop: trip.alight,
+        ...footFields(state) });
       run.passengers.delete(id);
       delete state.body;
       state.stage = "egress"; booking.exit = tick;
     }
     let completed = 0;
     if (state.stage === "access") {
-      completed = tick - booking.departure;
+      completed = booking.walk ? booking.walk.progress * trip.access_ticks : tick - booking.departure;
       state.stageProgress = completed / trip.access_ticks;
     } else if (state.stage === "waiting") {
       completed = trip.access_ticks;
@@ -114,7 +135,13 @@ export class ScheduledServices {
       state.stageProgress = travelled / booking.duration;
       completed = trip.access_ticks + travelled;
     } else {
-      const elapsed = Math.min(trip.exit_ticks, tick - booking.exit!);
+      if (booking.walk && tick !== booking.exit) {
+        footInterval = booking.walk.advance(footSlices);
+        footOffset = trip.access_ticks + booking.duration;
+        footDuration = trip.exit_ticks;
+        setFoot(state, footInterval.pose);
+      }
+      const elapsed = booking.walk ? booking.walk.progress * trip.exit_ticks : Math.min(trip.exit_ticks, tick - booking.exit!);
       state.stageProgress = trip.exit_ticks ? elapsed / trip.exit_ticks : 1;
       completed = trip.access_ticks + booking.duration + elapsed;
     }
@@ -124,6 +151,8 @@ export class ScheduledServices {
       const start = trip.access_ticks + this.travelTime(line, booking.board, ridingMotion.origin);
       const duration = line.spec.stops[ridingMotion.origin].travel_ticks;
       state.motion = ridingMotion.steps.map(p => (start + duration * p) / total);
+    } else if (footInterval) {
+      state.motion = footMotion(footInterval).map(p => (footOffset + p * footDuration) / total);
     } else state.motion = [previous, state.progress];
     if (state.stage === "egress" && state.stageProgress === 1) {
       state.arrivalTick = tick;

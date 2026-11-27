@@ -83,8 +83,25 @@ export interface BodySample {
   passengers?: string[];
 }
 
+export interface FootPose {
+  at: BodyPose;
+  trail?: BodyPose[];
+  trailTimes?: number[];
+  navigation?: "blocked" | "detour";
+}
+export interface FootSegment extends FootPose {
+  stage: "access" | "egress";
+  from: number;
+  to: number;
+  startProgress: number;
+  endProgress: number;
+}
+
 /** Canonical per-sample view of an agent that currently occupies no place. */
-export interface TransitSample {
+export interface TransitSample extends Partial<FootPose> {
+  footStage?: FootSegment["stage"];
+  footProgress?: number;
+  footSegments?: FootSegment[];
   agent: string;
   from: string;
   to: string;

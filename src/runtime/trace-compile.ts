@@ -51,6 +51,7 @@ export interface TravelRoute {
   mode?: string;
   clearance?: Record<string, RouteClearance>;
   ride?: RideBinding;
+  walk?: Simfile["routes"][string]["walk"];
   reverse?: boolean;
 }
 
@@ -246,6 +247,7 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     const index = (from: string, to: string, reverse = false) => {
       const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode ?? (route.ride && "line" in route.ride ? simfile.services?.[route.ride.line]?.mode : undefined),
         ...(route.ride && { ride: route.ride, reverse }),
+        ...(route.walk && { walk: route.walk, reverse }),
         ...(route.clearance && { clearance: route.clearance, reverse }) };
       travelRoutes.set(routeKey(from, to, id), travel);
       const byStops = routeKey(from, to);
