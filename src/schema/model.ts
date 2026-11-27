@@ -6,7 +6,7 @@ import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
-import { simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
+import { simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
 export { simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
@@ -352,6 +352,7 @@ export const simfileSchema = z.object({
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
+  bodies: z.record(z.string().min(1), simfileBodySchema).optional(),
   routes: z.record(simfileIdentifierSchema, simfileRouteSchema).default({}),
   presence: z.record(z.string().min(1), simfileIdentifierSchema).default({}),
   variables: z.record(simfileIdentifierSchema, simfileVariableSchema).default({}),

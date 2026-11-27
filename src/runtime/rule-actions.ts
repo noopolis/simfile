@@ -3,6 +3,7 @@ import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
 import { routeKey, type TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
+import type { ClearanceWorld } from "./clearance-world.js";
 
 const WORLD_ACTOR = "@world";
 
@@ -81,6 +82,7 @@ const variablesExtra = (variableIds: readonly string[]): { variables?: string[] 
   variableIds.length > 0 ? { variables: [...variableIds] } : {};
 
 export interface SpatialActionContext {
+  clearance?: ClearanceWorld;
   presence: Record<string, string>;
   transit: Map<string, TransitState>;
   travelRoutes: ReadonlyMap<string, TravelRoute>;
@@ -118,13 +120,17 @@ const emitRuleActionEvents = (
     if (!travel) {
       return seq;
     }
+    const binding = travel.clearance?.[action.agent];
+    if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, action.to, tick, travel.ticks, riders)) return seq;
+    const body = binding && "body" in binding ? { body: binding.body, driver: action.agent } : undefined;
     const chosen = {
       ...(action.route || travel.mode ? { route: travel.id } : {}),
-      ...(travel.mode ? { mode: travel.mode } : {})
+      ...(travel.mode ? { mode: travel.mode } : {}), ...body
     };
     for (const agent of riders) {
       delete spatial.presence[agent];
-      spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks });
+      spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks,
+        ...(body && { departedAt: tick, progress: 0 }) });
       emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
         agent, place: from, tick, ...chosen
       }, causeEventIds));

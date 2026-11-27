@@ -1,4 +1,5 @@
 import type { LedgerEventEnvelope } from "../ledger/stable.js";
+import type { BodyPose } from "../schema/movement.js";
 
 /**
  * A world.act queued for deterministic ingestion at a given tick. This is the
@@ -58,10 +59,19 @@ export type RuntimeTraceEvent = LedgerEventEnvelope<RuntimeTraceEventPayload>;
 export interface RuntimeVariableSample {
   occupancy: Record<string, string[]>;
   transit: TransitSample[];
+  bodies?: BodySample[];
   phase: string | undefined;
   sim_time: number;
   tick: number;
   variables: Record<string, number>;
+}
+
+export interface BodySample {
+  id: string;
+  at: BodyPose;
+  place?: string;
+  waiting?: boolean;
+  trail?: BodyPose[];
 }
 
 /** Canonical per-sample view of an agent that currently occupies no place. */
@@ -71,6 +81,11 @@ export interface TransitSample {
   to: string;
   route?: string;
   mode?: string;
+  body?: string;
+  driver?: string;
+  progress?: number;
+  departedAt?: number;
+  motion?: number[];
   ticksRemaining: number;
 }
 

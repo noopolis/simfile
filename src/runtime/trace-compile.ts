@@ -1,6 +1,8 @@
 import { parseRange } from "../kernel/range.js";
 import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, SimfileVariable } from "../schema/model.js";
 import type { TransitState } from "./types.js";
+import type { RouteClearance } from "../schema/movement.js";
+import { ClearanceWorld } from "./clearance-world.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 
@@ -47,9 +49,12 @@ export interface TravelRoute {
   id: string;
   ticks: number;
   mode?: string;
+  clearance?: Record<string, RouteClearance>;
+  reverse?: boolean;
 }
 
 export interface CompiledTraceRuntime {
+  clearance?: ClearanceWorld;
   initialPresence: Record<string, string>;
   /** Fallback mutable transit state for callers of the live per-tick seam. */
   transit: Map<string, TransitState>;
@@ -237,17 +242,19 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
   const { order, specs: derivedExpressions } = parseDerivedSpecs(variables);
   const travelRoutes = new Map<string, TravelRoute>();
   for (const [id, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
-    const travel = { id, ticks: route.travel_ticks, mode: route.mode };
-    const index = (from: string, to: string) => {
+    const index = (from: string, to: string, reverse = false) => {
+      const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode,
+        ...(route.clearance && { clearance: route.clearance, reverse }) };
       travelRoutes.set(routeKey(from, to, id), travel);
       const byStops = routeKey(from, to);
       if (!travelRoutes.has(byStops)) travelRoutes.set(byStops, travel);
     };
     index(route.from, route.to);
-    if (route.direction === "bidirectional") index(route.to, route.from);
+    if (route.direction === "bidirectional") index(route.to, route.from, true);
   }
   return {
     initialPresence: { ...simfile.presence },
+    ...(simfile.bodies && { clearance: new ClearanceWorld(simfile.bodies) }),
     transit: new Map(),
     travelRoutes,
     initialState,

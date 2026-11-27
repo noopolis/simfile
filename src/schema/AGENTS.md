@@ -7,6 +7,13 @@ This folder owns the public Simfile v0.1 validation surface.
 - `identifier.ts` owns the shared generic Simfile identifier pattern, schema, and parser helpers.
 - `model.ts` defines the structural Zod schema and exported TypeScript types.
 - `movement.ts` defines places, routes and individual or shared moves for the model.
+
+Optional `bodies` start at a named place with `size` [length, width, height]
+and `at` [x, y, z, heading in radians]. A route's `clearance` maps the leading
+actor of a move to its body and path. Each path row is
+[progress, x, y, z, heading], with increasing progress from zero to one.
+A bidirectional route can supply a separate `reverse_path`. A binding of
+`{blocked: true}` leaves the party at its original place.
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

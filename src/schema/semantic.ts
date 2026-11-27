@@ -130,6 +130,9 @@ function possibleTravel(routes: Simfile["routes"]) {
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  for (const [id, body] of Object.entries(simfile.bodies ?? {})) {
+    if (!placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
+  }
   const canTravel = possibleTravel(simfile.routes);
   const variableIds = new Set(Object.keys(simfile.variables));
   const phaseIds = new Set(Object.keys(simfile.clock.phases));
@@ -146,6 +149,10 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
 
   for (const [routeId, route] of Object.entries(simfile.routes)) {
+    for (const binding of Object.values(route.clearance ?? {})) {
+      if ("body" in binding && !Object.hasOwn(simfile.bodies ?? {}, binding.body))
+        throw new Error("route " + routeId + " references unknown body " + binding.body);
+    }
     if (!placeIds.has(route.from)) {
       warnings.push(`route "${routeId}" from references unknown place ${route.from}`);
     }

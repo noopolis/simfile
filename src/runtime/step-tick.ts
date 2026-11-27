@@ -1,6 +1,7 @@
 import { drawUniform } from "../kernel/stochastic.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
 import type { ClockRuntime } from "./clock.js";
+import type { ClearanceWorld } from "./clearance-world.js";
 import { resolveClockState } from "./clock.js";
 import type { ConditionEventMatch } from "./condition.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
@@ -116,7 +117,8 @@ const runRule = (
   clockSyncEventId: string,
   presence: Record<string, string>,
   transit: Map<string, TransitState>,
-  travelRoutes: ReadonlyMap<string, TravelRoute>
+  travelRoutes: ReadonlyMap<string, TravelRoute>,
+  clearance?: ClearanceWorld
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, {
     tick,
@@ -164,7 +166,7 @@ const runRule = (
     {
       presence,
       transit,
-      travelRoutes
+      travelRoutes, clearance
     },
     emitTickEvent
   );
@@ -246,6 +248,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   emitTickEvent(clockSync);
   seq += 1;
 
+  ctx.runtime.clearance?.advance(tick, transit);
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
@@ -254,7 +257,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick
+      tick, ...(state.body && { body: state.body, driver: state.driver, motion: state.motion })
     }, [clockSync.event_id]));
     seq += 1;
   }
@@ -321,7 +324,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travelRoutes
+      ctx.runtime.travelRoutes, ctx.runtime.clearance
     );
   }
 
@@ -338,6 +341,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     sample: {
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
       transit: transitFor(tick, transit),
+      ...(ctx.runtime.clearance && { bodies: ctx.runtime.clearance.sample() }),
       phase,
       sim_time: simTime,
       tick,
