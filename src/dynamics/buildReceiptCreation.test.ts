@@ -136,6 +136,7 @@ test("creates receipt directly from prepared TypeScript build with package-root 
       .map((file) => file.path), [
       "./src/kernel/duration.ts", "./src/runtime/clock.ts", "./src/schema/identifier.ts",
       "./src/schema/model.ts",
+      "./src/schema/movement.ts",
       ...["authority", "definition", "index", "invoke", "observation", "own-data",
         "recommendation", "rejection", "schema-value", "schema", "synchrony", "types"]
         .map((file) => `./src/world-surface/${file}.ts`),
