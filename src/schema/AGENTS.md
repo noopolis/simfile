@@ -14,6 +14,14 @@ actor of a move to its body and path. Each path row is
 [progress, x, y, z, heading], with increasing progress from zero to one.
 A bidirectional route can supply a separate `reverse_path`. A binding of
 `{blocked: true}` leaves the party at its original place.
+
+Optional `services` declare circulating bodies. A line has a `mode` and an
+ordered list of stops. Each stop names its `id`, `dwell_ticks`, `travel_ticks`
+and a physical `path` to the next stop. The final path returns to the first.
+A body with `service: {line, start}` starts at that stop's pose. A route
+can bind a `ride: {line, board, alight, access_ticks, exit_ticks}` to this
+service, or mark its ride blocked when neither endpoint is connected.
+
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

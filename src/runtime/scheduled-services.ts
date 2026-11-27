@@ -1,0 +1,167 @@
+import type { BodySpec, ClearanceCourse, RideSpec, ServiceSpec } from "../schema/movement.js";
+import type { BodySample, TransitState } from "./types.js";
+
+interface Line {
+  spec: ServiceSpec;
+  index: Map<string, number>;
+  offsets: number[];
+  duration: number;
+}
+interface Run {
+  id: string;
+  line: string;
+  start: number;
+  index: number;
+  lap: number;
+  since: number;
+  moving: boolean;
+  fraction: number;
+  motion?: { origin: number; steps: number[] };
+  passengers: Set<string>;
+}
+interface Booking {
+  binding: RideSpec;
+  board: number;
+  alight: number;
+  duration: number;
+  departure: number;
+  exit?: number;
+  run?: Run;
+}
+interface Transition {
+  kind: "service.boarded" | "service.alighted";
+  causes?: readonly string[];
+  agent: string;
+  body: string;
+  service: string;
+  stop: string;
+}
+
+export class ScheduledServices {
+  private readonly lines = new Map<string, Line>();
+  private readonly runs = new Map<string, Run>();
+  private readonly bookings = new Map<string, Booking>();
+  readonly transitions: Transition[] = [];
+
+  constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>) {
+    for (const [id, spec] of Object.entries(services)) {
+      const offsets: number[] = [];
+      let duration = 0;
+      for (const stop of spec.stops) { offsets.push(duration); duration += stop.travel_ticks; }
+      this.lines.set(id, { spec, offsets, duration, index: new Map(spec.stops.map((s, i) => [s.id, i])) });
+    }
+    for (const id of Object.keys(bodies).sort()) {
+      const assignment = bodies[id].service;
+      if (!assignment) continue;
+      const start = this.lines.get(assignment.line)!.index.get(assignment.start)!;
+      this.runs.set(id, { id, line: assignment.line, start, index: start, lap: 0, since: 0,
+        moving: false, fraction: 0, passengers: new Set() });
+    }
+  }
+
+  private travelTime(line: Line, from: number, to: number): number {
+    const distance = line.offsets[to] - line.offsets[from];
+    return distance < 0 ? distance + line.duration : distance;
+  }
+
+  register(binding: RideSpec, reverse: boolean, riders: string[], tick: number, transit: Map<string, TransitState>, causes: readonly string[]): void {
+    const trip = reverse ? { ...binding, board: binding.alight, alight: binding.board,
+      access_ticks: binding.exit_ticks, exit_ticks: binding.access_ticks } : binding;
+    const line = this.lines.get(trip.line)!;
+    const board = line.index.get(trip.board)!, alight = line.index.get(trip.alight)!;
+    const duration = this.travelTime(line, board, alight);
+    for (const id of riders) {
+      const booking = { binding: trip, board, alight, duration, departure: tick };
+      this.bookings.set(id, booking);
+      const state = transit.get(id)!;
+      Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
+        departedAt: tick, stage: "access", stageProgress: 0, progress: 0 });
+      this.updatePassenger(id, booking, state, tick, causes);
+    }
+  }
+
+  private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, causes?: readonly string[]): void {
+    const trip = booking.binding, line = this.lines.get(trip.line)!;
+    const previous = state.progress ?? 0;
+    const ridingMotion = state.stage === "riding" && booking.run?.motion;
+    if (state.stage === "access" && tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
+    if (state.stage === "waiting") {
+      const run = [...this.runs.values()].find(r => r.line === trip.line && !r.moving && r.index === booking.board);
+      if (run) {
+        booking.run = run;
+        state.stage = "riding"; state.body = run.id;
+        run.passengers.add(id);
+        this.transitions.push({ kind: "service.boarded", causes, agent: id, service: trip.line, body: run.id, stop: trip.board });
+      }
+    }
+    if (state.stage === "riding" && !booking.run!.moving && booking.run!.index === booking.alight) {
+      const run = booking.run!;
+      this.transitions.push({ kind: "service.alighted", agent: id, service: trip.line, body: run.id, stop: trip.alight });
+      run.passengers.delete(id);
+      delete state.body;
+      state.stage = "egress"; booking.exit = tick;
+    }
+    let completed = 0;
+    if (state.stage === "access") {
+      completed = tick - booking.departure;
+      state.stageProgress = completed / trip.access_ticks;
+    } else if (state.stage === "waiting") {
+      completed = trip.access_ticks;
+      state.stageProgress = 0;
+    } else if (state.stage === "riding") {
+      const run = booking.run!;
+      const travelled = this.travelTime(line, booking.board, run.index) + run.fraction * line.spec.stops[run.index].travel_ticks;
+      state.stageProgress = travelled / booking.duration;
+      completed = trip.access_ticks + travelled;
+    } else {
+      const elapsed = Math.min(trip.exit_ticks, tick - booking.exit!);
+      state.stageProgress = trip.exit_ticks ? elapsed / trip.exit_ticks : 1;
+      completed = trip.access_ticks + booking.duration + elapsed;
+    }
+    const total = trip.access_ticks + booking.duration + trip.exit_ticks;
+    state.progress = completed / total;
+    if (ridingMotion) {
+      const start = trip.access_ticks + this.travelTime(line, booking.board, ridingMotion.origin);
+      const duration = line.spec.stops[ridingMotion.origin].travel_ticks;
+      state.motion = ridingMotion.steps.map(p => (start + duration * p) / total);
+    } else state.motion = [previous, state.progress];
+    if (state.stage === "egress" && state.stageProgress === 1) {
+      state.arrivalTick = tick;
+      this.bookings.delete(id);
+    } else state.arrivalTick = tick + Math.max(1, Math.ceil(total - completed));
+  }
+
+  advance(tick: number, transit: Map<string, TransitState>,
+    physicalMotion: (id: string) => number[] | undefined,
+    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number) => boolean): void {
+    for (const run of this.runs.values()) {
+      delete run.motion;
+      if (!run.moving) continue;
+      const steps = physicalMotion(run.id);
+      if (!steps) continue;
+      run.motion = { origin: run.index, steps };
+      run.fraction = steps[steps.length - 1];
+      if (run.fraction < 1) continue;
+      run.index = (run.index + 1) % this.lines.get(run.line)!.spec.stops.length;
+      if (run.index === run.start) run.lap++;
+      run.since = tick; run.moving = false; run.fraction = 0;
+    }
+    for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick);
+    for (const run of this.runs.values()) {
+      if (run.moving) continue;
+      const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
+      if (tick - run.since < stop.dwell_ticks) continue;
+      const next = stops[(run.index + 1) % stops.length];
+      run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks);
+    }
+  }
+
+  sample(id: string): Partial<BodySample> | undefined {
+    const run = this.runs.get(id);
+    if (!run) return;
+    const { mode, stops } = this.lines.get(run.line)!.spec;
+    return { service: run.line, mode, ...(!run.moving && { stop: stops[run.index].id }),
+      nextStop: stops[(run.index + 1) % stops.length].id, lap: run.lap,
+      passengers: [...run.passengers].sort(), progress: run.fraction };
+  }
+}

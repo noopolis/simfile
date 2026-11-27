@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createBrowserWorld } from "../browser/index.js";
+import { parseSimfileSource } from "../schema/parse.js";
+import { runSimfileTrace } from "./trace-run.js";
+import { overlaps, sweptEnvelope } from "./clearance-geometry.js";
+import type { BodyPose, BodySpec, ClearanceCourse } from "../schema/movement.js";
+
+const bodySize: BodySpec["size"] = [2, 1, 1];
+function fixture() {
+  const stops = ["north", "east", "south", "west"].map((id, i) => {
+    const path: ClearanceCourse = Array.from({ length: 5 }, (_, j) => {
+      const angle = (i + j / 4) * Math.PI / 2;
+      return [j / 4, 9 * Math.cos(angle), 0, 9 * Math.sin(angle), angle + Math.PI / 2];
+    });
+    return { id, path, dwell_ticks: 1, travel_ticks: 2 };
+  });
+  const ride = { line: "ring", board: "east", alight: "west", access_ticks: 2, exit_ticks: 2 };
+  return {
+    simfile_version: "0.1", name: "local-service", clock: { tick: "1m", seed: "service" },
+    places: { home: {}, work: {} }, presence: { rider: "home", friend: "home" },
+    services: { ring: { mode: "bus", stops } },
+    bodies: { coach: { service: { line: "ring", start: stops[0].id }, size: bodySize, at: stops[0].path[0].slice(1) } },
+    routes: { commute: { from: "home", to: "work", direction: "bidirectional", travel_ticks: 1, ride } },
+    rules: { commute: { fire: "once", when: { event: "clock.sync" },
+      do: [{ action: "move", route: "commute", agent: "rider", with: ["friend"], to: "work" }] } }
+  };
+}
+function run(source = fixture(), ticks = 26) {
+  const options = { runId: "service-pilot", seed: "service", ticks };
+  const world = createBrowserWorld(JSON.stringify(source), options);
+  const steps = Array.from({ length: ticks }, () => world.step());
+  const simfile = parseSimfileSource(JSON.stringify(source), { path: "Simfile" }).simfile;
+  const native = runSimfileTrace(simfile, options);
+  assert.deepEqual(native.samples, steps.map(step => step.sample));
+  assert.deepEqual(native.events, steps.flatMap(step => step.events));
+  return steps;
+}
+
+test("a party walks to a stop, waits, rides an actual body and walks inside after alighting", () => {
+  const steps = run();
+  const leg = (t: number) => steps[t].sample.transit.find(a => a.agent === "rider");
+  assert.equal(leg(0)?.stage, "access");
+  assert.equal(leg(1)?.stageProgress, .5);
+  assert.equal(leg(2)?.stage, "waiting");
+  assert.equal(leg(2)?.body, undefined);
+  assert.equal(leg(3)?.stage, "riding");
+  assert.equal(leg(3)?.body, "coach");
+  assert.equal(leg(6)?.stageProgress, .5);
+  assert.deepEqual(steps[6].sample.bodies![0].passengers, ["friend", "rider"]);
+  assert.equal(leg(9)?.stage, "egress");
+  assert.equal(leg(9)?.body, undefined);
+  assert.equal(leg(10)?.stageProgress, .5);
+  assert.deepEqual(steps[11].sample.occupancy.work, ["friend", "rider"]);
+  const observed = steps.flatMap(s => s.events).filter(e => e.kind.startsWith("service."));
+  assert.deepEqual(observed.map(e => [e.kind, e.target, e.scope]), [
+    ["service.boarded", "coach", "east"], ["service.boarded", "coach", "east"],
+    ["service.alighted", "coach", "west"], ["service.alighted", "coach", "west"],
+  ]);
+  for (const step of steps) {
+    const body = step.sample.bodies![0];
+    assert.equal(body.id, "coach");
+    assert.equal(body.service, "ring");
+    assert.equal(body.place, undefined);
+    assert.deepEqual(body.passengers, step.sample.transit.filter(a => a.body === body.id).map(a => a.agent));
+  }
+  for (const tick of [0, 12, 24]) {
+    const bus = steps[tick].sample.bodies![0];
+    assert.equal(bus.stop, "north");
+    assert.equal(bus.lap, tick / 12);
+    assert.deepEqual(bus.passengers, []);
+  }
+  assert.notDeepEqual(steps[13].sample.bodies![0].at, steps[14].sample.bodies![0].at);
+});
+
+test("a parked obstacle physically holds the empty service and people continue waiting at the curb", () => {
+  const source = fixture(), point = source.services.ring.stops[0].path[2].slice(1) as BodyPose;
+  Object.assign(source.bodies, { crate: { place: "work", at: point, size: bodySize } });
+  const steps = run(source, 20);
+  const bus = steps.at(-1)!.sample.bodies![0];
+  assert.equal(bus.waiting, true);
+  assert.deepEqual(bus.passengers, []);
+  assert.equal(bus.lap, 0);
+  for (const { sample, events } of steps) {
+    assert.ok(!events.some(event => event.kind === "service.boarded"));
+    assert.ok(!sample.occupancy.work.includes("rider"));
+    const mover = sample.bodies![0];
+    for (const pose of mover.trail ?? [mover.at])
+      assert.equal(overlaps(sweptEnvelope(bodySize, [pose]), sweptEnvelope(bodySize, [point])), false);
+  }
+  assert.equal(steps.at(-1)!.sample.transit[0].stage, "waiting");
+});
+
+test("an onboard rider follows each physical substep while the bus queues", () => {
+  const source = fixture();
+  Object.assign(source.routes.commute.ride, { board: "north", access_ticks: 0 });
+  const point = source.services.ring.stops[0].path[2].slice(1) as BodyPose;
+  Object.assign(source.bodies, { crate: { place: "work", at: point, size: bodySize } });
+  const steps = run(source, 6);
+  const departure = steps[0].events.find(event => event.kind === "rule.fired");
+  assert.ok(steps[0].events.find(event => event.kind === "service.boarded")?.cause_event_ids?.includes(departure!.event_id));
+  const moving = steps.find(s => s.sample.bodies![0].trail?.length)!;
+  const { trail } = moving.sample.bodies![0], { motion } = moving.sample.transit[0];
+  assert.equal(motion!.length, trail!.length);
+  for (let i = 1; i < trail!.length; i++)
+    assert.equal(motion![i] === motion![i-1], trail![i].every((v, axis) => v === trail![i-1][axis]));
+  assert.ok(steps.at(-1)!.sample.transit.every(rider => rider.body === "coach" && rider.stage === "riding"));
+  assert.ok(steps.at(-1)!.sample.transit[0].motion!.every(p => p === steps.at(-1)!.sample.transit[0].progress));
+});
+
+test("a return ride swaps stops, waits for the line and takes the forward arc across its origin", () => {
+  const source = fixture();
+  Object.assign(source.rules, { homeward: { fire: "once", when: { event: "presence.arrived", actor: "rider", target: "work" },
+    do: [{ action: "move", route: "commute", agent: "rider", to: "home" }] } });
+  const steps = run(source, 34);
+  const rider = (t: number) => steps[t].sample.transit.find(a => a.agent === "rider");
+  assert.equal(rider(13)?.stage, "waiting");
+  assert.equal(rider(21)?.board, "west");
+  assert.equal(rider(21)?.alight, "east");
+  assert.equal(rider(24)?.stageProgress, .5);
+  assert.deepEqual(steps[29].sample.occupancy.home, ["rider"]);
+});
+
+test("invalid circular geometry and unreachable boarding contracts are refused", () => {
+  const cases = [
+    (f: ReturnType<typeof fixture>) => { f.routes.commute.ride.board = "ghost"; },
+    (f: ReturnType<typeof fixture>) => { f.bodies.coach.service.start = "ghost"; },
+    (f: ReturnType<typeof fixture>) => { f.services.ring.stops[0].path[4][1] += 3; },
+    (f: ReturnType<typeof fixture>) => { Reflect.deleteProperty(f.bodies, "coach"); },
+    (f: ReturnType<typeof fixture>) => { f.services.ring.stops[1].id = "north"; },
+  ];
+  for (const change of cases) {
+    const f = fixture(); change(f);
+    assert.throws(() => createBrowserWorld(JSON.stringify(f), { runId: "invalid", ticks: 1 }), /stop|circulating/);
+  }
+});

@@ -6,10 +6,10 @@ import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
-import { simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
+import { simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
-export { simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
+export { simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 const parsedWorldIdSchema = z.unknown().transform((value, context): WorldId => {
   try {
@@ -97,7 +97,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 });
 
 export const simfileEventKinds = [
-  "clock.sync", "presence.arrived", "presence.left", "rule.fired",
+  "clock.sync", "presence.arrived", "presence.left", "service.boarded", "service.alighted", "rule.fired",
   "world.message", "world.dm", "world.act", "marker.seen",
 ] as const;
 
@@ -352,6 +352,7 @@ export const simfileSchema = z.object({
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
+  services: z.record(z.string().min(1), simfileServiceSchema).optional(),
   bodies: z.record(z.string().min(1), simfileBodySchema).optional(),
   routes: z.record(simfileIdentifierSchema, simfileRouteSchema).default({}),
   presence: z.record(z.string().min(1), simfileIdentifierSchema).default({}),

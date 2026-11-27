@@ -1,4 +1,5 @@
-import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance } from "../schema/movement.js";
+import { ScheduledServices } from "./scheduled-services.js";
+import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { BodySample, TransitState } from "./types.js";
 
@@ -22,6 +23,7 @@ interface Body {
   place?: string;
   journey?: Journey;
   trail?: BodyPose[];
+  motion?: number[];
   waiting: boolean;
   footprint: Envelope;
 }
@@ -89,12 +91,15 @@ export class ClearanceWorld {
   private readonly bodies = new Map<string, Body>();
   private readonly reversed = new WeakMap<ClearanceCourse, ClearanceCourse>();
 
-  constructor(specs: Record<string, BodySpec>) {
+  readonly services?: ScheduledServices;
+
+  constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>) {
+    if (lines) this.services = new ScheduledServices(lines, specs);
     for (const [id, spec] of Object.entries(specs)) {
       const footprint = sweptEnvelope(spec.size, [spec.at]);
       for (const existing of this.bodies.values())
         if (overlaps(footprint, existing.footprint)) throw new Error("overlapping initial bodies " + id + " and " + existing.id);
-      this.bodies.set(id, { id, ...spec, at: [...spec.at], footprint, waiting: false });
+      this.bodies.set(id, { id, ...spec, place: spec.service?.start ?? spec.place, at: [...spec.at], footprint, waiting: false });
     }
   }
 
@@ -124,9 +129,16 @@ export class ClearanceWorld {
   // Reserve swept space for one slice at a time. Each later mover sees the space
   // occupied at the start plus everything already traversed in this slice.
   advance(tick: number, transit: Map<string, TransitState>): void {
+    this.advanceBodies(tick, transit);
+    this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
+      (id, from, to, path, duration) => this.depart({ body: id, path }, false, from, to, tick, duration, []));
+  }
+
+  private advanceBodies(tick: number, transit: Map<string, TransitState>): void {
     const active: Body[] = [];
     for (const body of this.bodies.values()) {
       delete body.trail;
+      delete body.motion;
       body.waiting = false;
       if (!body.journey) continue;
       active.push(body);
@@ -164,6 +176,7 @@ export class ClearanceWorld {
     }
     for (const body of active) {
       const trip = body.journey!, remaining = trip.totalSteps - trip.progressSteps;
+      body.motion = trip.motion;
       for (const id of trip.riders) {
         const travel = transit.get(id);
         if (travel) {
@@ -178,10 +191,10 @@ export class ClearanceWorld {
   }
 
   sample(): BodySample[] {
-    return Array.from(this.bodies.values(), body => ({
-      id: body.id, at: [...body.at], ...(body.place && { place: body.place }),
-      ...(body.waiting && { waiting: true }),
-      ...(body.trail && { trail: body.trail.map(at => [...at] as BodyPose) })
-    }));
+    return Array.from(this.bodies.values(), body => {
+      const service = this.services?.sample(body.id);
+      return { id: body.id, at: [...body.at], ...(!service && body.place && { place: body.place }), ...service,
+        ...(body.waiting && { waiting: true }), ...(body.trail && { trail: body.trail.map(at => [...at] as BodyPose) }) };
+    });
   }
 }

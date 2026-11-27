@@ -11,15 +11,29 @@ const finite = z.number().finite();
 export const bodyPoseSchema = z.tuple([finite, finite, finite, finite]);
 const size = finite.positive();
 export const simfileBodySchema = z.object({
-  place: simfileIdentifierSchema,
+  place: simfileIdentifierSchema.optional(),
+  service: z.object({ line: z.string().min(1), start: z.string().min(1) }).strict().optional(),
   at: bodyPoseSchema,
   size: z.tuple([size, size, size])
-}).strict();
+}).strict().refine(body => !!body.service || !!body.place, { message: "a stationary body requires a place" });
 const station = z.tuple([finite.min(0).max(1), finite, finite, finite, finite]);
 const course = z.array(station).min(2).refine(points =>
   points[0]?.[0] === 0 && points.at(-1)?.[0] === 1 &&
   points.every((point, i) => !i || point[0] > points[i - 1]![0]),
 { message: "path progress must increase from zero to one" });
+const ticks = z.number().int().positive();
+const stopKey = z.string().min(1);
+export const simfileServiceSchema = z.object({
+  mode: z.string().trim().min(1),
+  stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course }).strict()).min(2)
+}).strict();
+const ride = z.union([z.object({ blocked: z.literal(true) }).strict(), z.object({
+  line: stopKey, board: stopKey, alight: stopKey,
+  access_ticks: z.number().int().nonnegative(), exit_ticks: z.number().int().nonnegative()
+}).strict()]);
+export type ServiceSpec = z.infer<typeof simfileServiceSchema>;
+export type RideBinding = z.infer<typeof ride>;
+export type RideSpec = Exclude<RideBinding, { blocked: true }>;
 const clearance = z.union([z.object({ blocked: z.literal(true) }).strict(), z.object({
   body: z.string().min(1), path: course, reverse_path: course.optional()
 }).strict()]);
@@ -32,6 +46,7 @@ export const simfileRouteSchema = z.object({
   from: simfileIdentifierSchema,
   to: simfileIdentifierSchema,
   mode: z.string().trim().min(1).optional(),
+  ride: ride.optional(),
   clearance: z.record(z.string().min(1), clearance).optional(),
   travel_ticks: z.number().int().positive(),
   direction: z.enum(["bidirectional", "one_way"]).default("bidirectional")

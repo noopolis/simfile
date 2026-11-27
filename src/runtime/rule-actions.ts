@@ -117,15 +117,17 @@ const emitRuleActionEvents = (
       return seq;
     }
     const travel = spatial.travelRoutes.get(routeKey(from, action.to, action.route));
-    if (!travel) {
+    if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) {
       return seq;
     }
     const binding = travel.clearance?.[action.agent];
     if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, action.to, tick, travel.ticks, riders)) return seq;
     const body = binding && "body" in binding ? { body: binding.body, driver: action.agent } : undefined;
+    const ride = travel.ride && "line" in travel.ride ? travel.ride : undefined;
     const chosen = {
       ...(action.route || travel.mode ? { route: travel.id } : {}),
-      ...(travel.mode ? { mode: travel.mode } : {}), ...body
+      ...(travel.mode ? { mode: travel.mode } : {}), ...body,
+      ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
     };
     for (const agent of riders) {
       delete spatial.presence[agent];
@@ -135,6 +137,7 @@ const emitRuleActionEvents = (
         agent, place: from, tick, ...chosen
       }, causeEventIds));
     }
+    if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, riders, tick, spatial.transit, causeEventIds);
     return seq;
   }
 

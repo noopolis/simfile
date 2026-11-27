@@ -9,6 +9,11 @@ in native runs and browser sessions. Parked bodies continue to occupy space.
 Approaching bodies keep crossing paths clear over a short physical distance.
 Their lookahead stops at stationary portions and is bounded independently of travel time.
 
+Circulating bodies follow the same physical clearance rules. Their service
+continues when empty. Riders walk to a stop, wait until a body actually
+arrives, alight at the declared stop and finish the walk to their place.
+The tick records boarding, alighting, each body's poses and passenger IDs.
+
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a
   Simfile declares a dynamics module they would otherwise ignore.

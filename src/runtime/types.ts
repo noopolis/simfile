@@ -72,6 +72,13 @@ export interface BodySample {
   place?: string;
   waiting?: boolean;
   trail?: BodyPose[];
+  service?: string;
+  mode?: string;
+  stop?: string;
+  nextStop?: string;
+  progress?: number;
+  lap?: number;
+  passengers?: string[];
 }
 
 /** Canonical per-sample view of an agent that currently occupies no place. */
@@ -86,6 +93,11 @@ export interface TransitSample {
   progress?: number;
   departedAt?: number;
   motion?: number[];
+  service?: string;
+  board?: string;
+  alight?: string;
+  stage?: "access" | "waiting" | "riding" | "egress";
+  stageProgress?: number;
   ticksRemaining: number;
 }
 

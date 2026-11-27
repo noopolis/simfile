@@ -10,7 +10,7 @@ import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRun
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
-export type SimfileEventKind = "clock.sync" | "presence.arrived" | "presence.left" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
+export type SimfileEventKind = "clock.sync" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
 
 export const WORLD_ACTOR = "@world";
 
@@ -248,7 +248,16 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   emitTickEvent(clockSync);
   seq += 1;
 
+  const transitions = ctx.runtime.clearance?.services?.transitions;
+  const emitServiceTransitions = (): void => {
+    for (const { kind, causes, ...trip } of transitions!.splice(0)) {
+      emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, trip.agent, trip.body, trip.stop,
+        { ...trip, tick }, causes ?? [clockSync.event_id]));
+    }
+  };
+
   ctx.runtime.clearance?.advance(tick, transit);
+  if (transitions?.length) emitServiceTransitions();
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
@@ -257,7 +266,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick, ...(state.body && { body: state.body, driver: state.driver, motion: state.motion })
+      tick, ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
+      ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id]));
     seq += 1;
   }
@@ -326,6 +336,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       transit,
       ctx.runtime.travelRoutes, ctx.runtime.clearance
     );
+    if (transitions?.length) emitServiceTransitions();
   }
 
   for (const [id, value] of Object.entries(nextVariables)) {

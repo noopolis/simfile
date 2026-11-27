@@ -1,7 +1,7 @@
 import { parseRange } from "../kernel/range.js";
 import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, SimfileVariable } from "../schema/model.js";
 import type { TransitState } from "./types.js";
-import type { RouteClearance } from "../schema/movement.js";
+import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
@@ -50,6 +50,7 @@ export interface TravelRoute {
   ticks: number;
   mode?: string;
   clearance?: Record<string, RouteClearance>;
+  ride?: RideBinding;
   reverse?: boolean;
 }
 
@@ -243,7 +244,8 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
   const travelRoutes = new Map<string, TravelRoute>();
   for (const [id, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
     const index = (from: string, to: string, reverse = false) => {
-      const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode,
+      const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode ?? (route.ride && "line" in route.ride ? simfile.services?.[route.ride.line]?.mode : undefined),
+        ...(route.ride && { ride: route.ride, reverse }),
         ...(route.clearance && { clearance: route.clearance, reverse }) };
       travelRoutes.set(routeKey(from, to, id), travel);
       const byStops = routeKey(from, to);
@@ -254,7 +256,7 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
   }
   return {
     initialPresence: { ...simfile.presence },
-    ...(simfile.bodies && { clearance: new ClearanceWorld(simfile.bodies) }),
+    ...(simfile.bodies && { clearance: new ClearanceWorld(simfile.bodies, simfile.services) }),
     transit: new Map(),
     travelRoutes,
     initialState,

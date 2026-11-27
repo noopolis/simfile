@@ -127,11 +127,26 @@ function possibleTravel(routes: Simfile["routes"]) {
   };
 }
 
+const matchingServicePose = (a: number[], b: number[]): boolean =>
+  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012 && Math.cos(a[3] - b[3]) > .999928;
+
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  const lines = simfile.services ?? {};
+  for (const [line, spec] of Object.entries(lines)) {
+    if (new Set(spec.stops.map(stop => stop.id)).size !== spec.stops.length) throw Error("duplicate stop on service " + line);
+    for (const [i, stop] of spec.stops.entries()) {
+      const end = stop.path.at(-1)!, next = spec.stops[(i + 1) % spec.stops.length].path[0];
+      if (!matchingServicePose(end.slice(1), next.slice(1))) throw Error("disconnected course at stop " + stop.id + " on service " + line);
+    }
+  }
   for (const [id, body] of Object.entries(simfile.bodies ?? {})) {
-    if (!placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
+    if (body.service) {
+      const start = lines[body.service.line]?.stops.find(stop => stop.id === body.service!.start);
+      if (!start || !matchingServicePose(body.at, start.path[0].slice(1))) throw Error("invalid starting stop or pose for body " + id);
+    }
+    if (body.place !== undefined && !placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
   }
   const canTravel = possibleTravel(simfile.routes);
   const variableIds = new Set(Object.keys(simfile.variables));
@@ -149,7 +164,16 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
 
   for (const [routeId, route] of Object.entries(simfile.routes)) {
+    if (route.ride && route.clearance) throw Error("route " + routeId + " declares both a ride and private clearance");
+    if (route.ride && !("blocked" in route.ride)) {
+      const { line, board, alight } = route.ride;
+      const stops = lines[line]?.stops;
+      if (board === alight || !stops?.some(s => s.id === board) || !stops.some(s => s.id === alight))
+        throw Error("unknown or identical service stops on route " + routeId);
+      if (!Object.values(simfile.bodies ?? {}).some(b => b.service?.line === line)) throw Error("no circulating body for route " + routeId);
+    }
     for (const binding of Object.values(route.clearance ?? {})) {
+      if ("body" in binding && simfile.bodies?.[binding.body]?.service) throw Error("private move cannot take a circulating body " + binding.body);
       if ("body" in binding && !Object.hasOwn(simfile.bodies ?? {}, binding.body))
         throw new Error("route " + routeId + " references unknown body " + binding.body);
     }
