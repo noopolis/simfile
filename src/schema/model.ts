@@ -4,7 +4,7 @@ import { cloneDynamicsJsonObject } from "../dynamics/canonicalJson.js";
 import { DYNAMICS_BUILD_CONTRACT } from "../dynamics/buildInput.js";
 import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
-import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/index.js";
+import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
