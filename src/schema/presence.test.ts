@@ -147,3 +147,18 @@ it("validates a return trip from a later location", () => {
   };
   assert.deepEqual(parseSimfileSource(JSON.stringify(source)).warnings, []);
 });
+
+it("validates the agents named in a shared move", () => {
+  const check = (companions: string[]) => parseSimfileSource(JSON.stringify({
+    simfile_version: "0.1", name: "shared-trip", clock: { tick: "1m", seed: "shared" },
+    places: { home: {}, school: {} }, presence: { parent: "home", child: "home" },
+    routes: { walk: { from: "home", to: "school", travel_ticks: 1 } },
+    rules: { trip: { when: { event: "clock.sync" }, do: [
+      { action: "move", agent: "parent", with: companions, to: "school" }
+    ] } }
+  }));
+  assert.deepEqual(check(["child"]).warnings, []);
+  assert.deepEqual(check(["absent"]).warnings, ['rule "trip" action move references unknown agent absent']);
+  assert.throws(() => check(["parent"]), /each rider must appear once/u);
+  assert.throws(() => check(["child", "child"]), /each rider must appear once/u);
+});

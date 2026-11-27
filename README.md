@@ -233,6 +233,11 @@ and departure events identify the chosen route and its declared mode in both
 browser and local runs. An explicitly named route also records its ID without
 a mode. Existing unnamed moves on untyped routes keep their recording format.
 
+A move can take companions, for example
+`{action: move, agent: kit, with: [pip], to: school, route: car}`.
+Everyone boards together from the same place. If a rider is elsewhere or
+already travelling, the whole group stays on its current course.
+
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 
 ```ts

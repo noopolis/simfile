@@ -190,17 +190,16 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
             throw new Error(`rule ${ruleId} cannot reach ${action.to} on route ${action.route}`);
           }
         }
-        const from = simfile.presence[action.agent];
-        if (from === undefined) {
-          warnings.push(`rule "${ruleId}" action move references unknown agent ${action.agent}`);
+        for (const rider of [action.agent, ...(action.with ?? [])]) {
+          const from = simfile.presence[rider];
+          if (from === undefined) {
+            warnings.push(`rule "${ruleId}" action move references unknown agent ${rider}`);
+          } else if (placeIds.has(from) && placeIds.has(action.to) && !canTravel(from, action.to, action.route)) {
+            warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
+          }
         }
         if (!placeIds.has(action.to)) {
           warnings.push(`rule "${ruleId}" action move references unknown place ${action.to}`);
-        }
-        if (from !== undefined && placeIds.has(from) && placeIds.has(action.to)) {
-          if (!canTravel(from, action.to, action.route)) {
-            warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
-          }
         }
       }
       if ((action.action === "variable:set" || action.action === "variable:delta")

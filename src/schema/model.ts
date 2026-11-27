@@ -6,8 +6,10 @@ import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
+import { simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
+export { simfilePlaceSchema, simfileRouteSchema } from "./movement.js";
 
 const parsedWorldIdSchema = z.unknown().transform((value, context): WorldId => {
   try {
@@ -139,18 +141,6 @@ export const simfileClockSchema = z.object({
   tick: simfileDurationSchema,
   sim_per_tick: simfileDurationSchema.optional(),
   phases: z.record(simfileIdentifierSchema, z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)).default({})
-}).strict();
-
-export const simfilePlaceSchema = z.object({
-  label: z.string().min(1).optional(),
-  kind: z.enum(["room", "square"]).default("room")
-}).strict();
-export const simfileRouteSchema = z.object({
-  from: simfileIdentifierSchema,
-  to: simfileIdentifierSchema,
-  mode: z.string().trim().min(1).optional(),
-  travel_ticks: z.number().int().positive(),
-  direction: z.enum(["bidirectional", "one_way"]).default("bidirectional")
 }).strict();
 
 const simfileMeasureSchema = z.object({
@@ -293,12 +283,7 @@ export const simfileRuleActionSchema = z.union([
     variable: simfileIdentifierSchema,
     value: z.number()
   }).strict(),
-  z.object({
-    action: z.literal("move"),
-    route: simfileIdentifierSchema.optional(),
-    agent: z.string().min(1),
-    to: simfileIdentifierSchema
-  }).strict()
+  simfileMoveSchema
 ]);
 export const simfileRuleSchema = z.object({
   fire: z.enum(["once", "per_crossing"]).default("per_crossing"),

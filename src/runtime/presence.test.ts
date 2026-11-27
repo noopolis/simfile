@@ -174,3 +174,37 @@ it("uses the selected commute between shared places", () => {
   source.rules.commute.do[0].route = "missing";
   assert.throws(() => run(source), /cannot reach office on route missing/);
 });
+
+it("boards all companions from the same stop or leaves every rider in place", () => {
+  const travel = (start: string, moveFirst = false) => {
+    const accompany = { action: "move", agent: "parent", with: ["child"], to: "school", route: "car" };
+    const solo = { action: "move", agent: "child", to: "park", route: "walk" };
+    const doc = {
+      simfile_version: "0.1", name: "companions", clock: { seed: "family", tick: "1m" },
+      places: { home: {}, school: {}, park: {} }, presence: { parent: "home", child: start },
+      routes: {
+        car: { from: "home", to: "school", mode: "car", travel_ticks: 2 },
+        walk: { from: "home", to: "park", mode: "walk", travel_ticks: 3 }
+      },
+      rules: { school: { fire: "once", when: { event: "presence.arrived", actor: "parent", target: "home" },
+        do: moveFirst ? [solo, accompany] : [accompany] } }
+    };
+    const { simfile } = parseSimfileSource(JSON.stringify(doc), { path: "Simfile" });
+    return runSimfileTrace(simfile, { runId: "family", seed: "family", ticks: 3 });
+  };
+  const together = travel("home");
+  assert.deepEqual(together.samples.map(s => s.occupancy.school), [[], [], ["child", "parent"]]);
+  const departed = together.events.filter(e => e.kind === "presence.left");
+  assert.deepEqual(departed.map(e => e.payload), ["parent", "child"].map(agent =>
+    ({ agent, place: "home", tick: 0, route: "car", mode: "car" })));
+  assert.deepEqual(departed[0].cause_event_ids, departed[1].cause_event_ids);
+
+  const separate = travel("park");
+  assert.deepEqual(separate.samples[2].occupancy, { home: ["parent"], school: [], park: ["child"] });
+  assert.equal(separate.events.some(e => e.kind === "presence.left"), false);
+
+  const missed = travel("home", true);
+  assert.deepEqual(missed.samples[2].occupancy.home, ["parent"]);
+  assert.deepEqual(missed.samples[2].transit.map(t => t.agent), ["child"]);
+  assert.deepEqual(missed.events.filter(e => e.kind === "presence.left").map(e => e.actor), ["child"]);
+});

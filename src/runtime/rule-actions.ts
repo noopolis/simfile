@@ -109,35 +109,27 @@ const emitRuleActionEvents = (
   }
 
   if (action.action === "move") {
-    if (spatial.transit.has(action.agent)) {
+    const from = spatial.presence[action.agent];
+    const riders = [action.agent, ...(action.with ?? [])];
+    if (from === undefined || riders.some(id => spatial.transit.has(id) || spatial.presence[id] !== from)) {
       return seq;
     }
-    const from = spatial.presence[action.agent];
-    const travel = from === undefined
-      ? undefined
-      : spatial.travelRoutes.get(routeKey(from, action.to, action.route));
-    if (from === undefined || !travel) {
+    const travel = spatial.travelRoutes.get(routeKey(from, action.to, action.route));
+    if (!travel) {
       return seq;
     }
     const chosen = {
       ...(action.route || travel.mode ? { route: travel.id } : {}),
       ...(travel.mode ? { mode: travel.mode } : {})
     };
-    delete spatial.presence[action.agent];
-    spatial.transit.set(action.agent, {
-      agent: action.agent,
-      from,
-      to: action.to,
-      ...chosen,
-      arrivalTick: tick + travel.ticks
-    });
-    emit(createActionEvent(runId, seq, "presence.left", simTime, action.agent, from, from, {
-      agent: action.agent,
-      place: from,
-      tick,
-      ...chosen
-    }, causeEventIds));
-    return seq + 1;
+    for (const agent of riders) {
+      delete spatial.presence[agent];
+      spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks });
+      emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
+        agent, place: from, tick, ...chosen
+      }, causeEventIds));
+    }
+    return seq;
   }
 
   // Frozen-in-transit agents cannot receive agent-targeted effects. The
