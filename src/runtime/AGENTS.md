@@ -6,6 +6,8 @@ Movement with a clearance binding advances in 48 equal slices per tick.
 An occupied swept footprint holds a body and its entire travelling party.
 Positions, sub-tick progress and physical arrivals come from the same tick
 in native runs and browser sessions. Parked bodies continue to occupy space.
+Approaching bodies keep crossing paths clear over a short physical distance.
+Their lookahead stops at stationary portions and is bounded independently of travel time.
 
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a

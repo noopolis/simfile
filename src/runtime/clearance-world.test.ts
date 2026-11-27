@@ -69,3 +69,47 @@ test("starting stacked is refused and a parked body continues to occupy its bay"
   for (const step of steps) separated(step.sample.bodies!);
   assert.deepEqual(steps.at(-1)!.sample.occupancy["second-end"], []);
 });
+
+type GroundPose = [number, number, number];
+function curvedPath(poses: GroundPose[]): Path {
+  let length = 0;
+  const stations = poses.map(([x, z, heading], i) => {
+    if (i) length += Math.hypot(x - poses[i-1][0], z - poses[i-1][1]);
+    return [length, x, 0, z, heading] as Path[number];
+  });
+  return stations.map(([d, x, y, z, h]) => [d / length, x, y, z, h]);
+}
+function arc(x: number, z: number, radius: number, start: number, end: number): GroundPose[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const angle = start + (end - start) * i / 6;
+    return [x + radius * Math.cos(angle), z + radius * Math.sin(angle), angle + Math.sign(end - start) * Math.PI / 2];
+  });
+}
+
+test("a turning body keeps a clear exit while another approaches the same narrow junction", () => {
+  const pi = Math.PI;
+  const paths = {
+    across: curvedPath([[5, -.8, pi], ...arc(0, 0, .8, -pi / 2, -3 * pi / 2), [3, .8, 0], [5, 3, pi / 4], [7, 4, 0]]),
+    bend: curvedPath([[.8, 7, -pi / 2], ...arc(1.8, 1.8, 1, pi, 1.5 * pi), [8, .8, 0]])
+  };
+  const steps = run(paths, { across: 3, bend: 4 });
+  assert.ok(arrival(steps, "across") && arrival(steps, "bend"));
+  assert.ok(steps.some(s => s.sample.transit.some(t => t.motion?.some((p, i, all) => i && p === all[i-1]))));
+  for (const { sample } of steps) separated(sample.bodies!);
+});
+
+test("an extremely slow move on a short authored course has bounded lookahead", () => {
+  const lanes = { slow: path(0, 0, 1, 0), free: path(0, 3, 1, 3) };
+  const steps = run(lanes, { slow: 1_000_000, free: 1 }, 3);
+  assert.equal(arrival(steps, "free"), 1);
+  const slow = steps[1].sample.transit.find(t => t.agent === "slow")!;
+  assert.ok(Math.abs(slow.progress! - 1e-6) < 1e-10);
+});
+
+test("the stationary access portion of a trip leaves its future crossing available", () => {
+  const hold: Path = [[0, -4, 0, 0, 0], [.75, -4, 0, 0, 0], [1, 4, 0, 0, 0]];
+  const steps = run({ early: hold, crossing: path(0, -4, 0, 4) }, { early: 4, crossing: 2 });
+  assert.equal(arrival(steps, "crossing"), 2);
+  assert.equal(arrival(steps, "early"), 4);
+  for (const { sample } of steps) separated(sample.bodies!);
+});

@@ -35,6 +35,19 @@ export function courseSweep(path: ClearanceCourse, start: number, end: number, f
   return poses;
 }
 
+// An authored hold ends this movement. Work depends on geometry, not its travel time.
+export function courseHorizon(path: ClearanceCourse, start: number, from: BodyPose, distance: number): number {
+  let previous = from, progress = start;
+  for (let i = upperBound(path, start); i < path.length; i++) {
+    const station = path[i], end = fromStation(station);
+    if (samePose(previous, end)) break;
+    const length = Math.hypot(end[0] - previous[0], end[1] - previous[1], end[2] - previous[2]);
+    if (length >= distance) return progress + (station[0] - progress) * distance / length;
+    distance -= length; previous = end; progress = station[0];
+  }
+  return progress;
+}
+
 const cross = (a: Point, b: Point, c: Point): number =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 

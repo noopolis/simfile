@@ -1,5 +1,5 @@
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance } from "../schema/movement.js";
-import { courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
+import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { BodySample, TransitState } from "./types.js";
 
 const slicesPerTick = 48;
@@ -11,7 +11,10 @@ interface Journey {
   departed: number;
   destination: string;
   motion: number[];
+  forecast?: Forecast;
 }
+interface Passage { space: Envelope; heading: number }
+interface Forecast { step: number; segments: Passage[]; next?: Envelope }
 interface Body {
   id: string;
   size: BodySpec["size"];
@@ -21,6 +24,65 @@ interface Body {
   trail?: BodyPose[];
   waiting: boolean;
   footprint: Envelope;
+}
+
+function approaching(body: Body): Forecast {
+  const trip = body.journey!;
+  if (trip.forecast?.step === trip.progressSteps) return trip.forecast;
+  const segments: Passage[] = [];
+  const span = Math.max(body.size[0], body.size[1]), start = trip.progressSteps / trip.totalSteps;
+  const horizon = courseHorizon(trip.path, start, body.at, 2 * span);
+  const ahead = horizon > start ? Math.ceil(horizon * trip.totalSteps) - trip.progressSteps : 0;
+  // Long-duration routes need the same short corridor as fast ones. Retain all geometric knots.
+  const count = Math.min(32, ahead);
+  let previous = body.at, section = 0, poses = [body.at], previousProgress = start;
+  for (let i = 1; i <= count; i++) {
+    const progress = (trip.progressSteps + Math.ceil(ahead * i / count)) / trip.totalSteps;
+    const end = poseOnCourse(trip.path, progress);
+    const sweep = courseSweep(trip.path, previousProgress, progress, previous, end);
+    for (let j = 1; j < sweep.length; j++) poses.push(sweep[j]);
+    section += Math.hypot(end[0] - previous[0], end[1] - previous[1], end[2] - previous[2]);
+    if (section >= span / 2 || i === count) {
+      segments.push({ space: sweptEnvelope(body.size, poses), heading: end[3] });
+      poses = [end];
+      section = 0;
+    }
+    previous = end;
+    previousProgress = progress;
+  }
+  const end = Math.min(1, (trip.progressSteps + 1) / trip.totalSteps);
+  const next = segments.length ? sweptEnvelope(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
+  trip.forecast = { step: trip.progressSteps, segments, next };
+  return trip.forecast;
+}
+
+function yieldingBodies(active: readonly Body[]): Set<Body> {
+  const held = new Set<Body>();
+  if (active.length < 2) return held;
+  const passages = active.map(approaching);
+  for (let i = 0; i < active.length; i++) {
+    const first = active[i], a = passages[i].segments;
+    if (held.has(first) || !a.length) continue;
+    for (let j = i + 1; j < active.length; j++) {
+      const second = active[j], b = passages[j].segments;
+      if (held.has(second) || !b.length) continue;
+      // Following bodies use ordinary occupied space. Reserve only a conflicting crossing or turn.
+      const crossing = a.some(p => b.some(q => Math.cos(p.heading - q.heading) < .92 && overlaps(p.space, q.space)));
+      if (!crossing) continue;
+      const secondInside = a.some(p => overlaps(p.space, second.footprint));
+      const firstInside = b.some(q => overlaps(q.space, first.footprint));
+      // Give a body already in the crossing room to exit. Otherwise keep the stable departure order.
+      if (secondInside && !firstInside) {
+        if (b.some(q => overlaps(q.space, passages[i].next!))) {
+          held.add(first);
+          break;
+        }
+      } else if (a.some(p => overlaps(p.space, passages[j].next!))) {
+        held.add(second);
+      }
+    }
+  }
+  return held;
 }
 
 export class ClearanceWorld {
@@ -76,14 +138,15 @@ export class ClearanceWorld {
     const occupied = new Map<string, Envelope>();
     for (let slice = 0; slice < slicesPerTick; slice++) {
       for (const body of this.bodies.values()) occupied.set(body.id, body.footprint);
+      const yieldToTraffic = yieldingBodies(active);
       for (const body of active) {
         const trip = body.journey!;
         const progress = trip.progressSteps / trip.totalSteps;
         const step = Math.min(trip.totalSteps, trip.progressSteps + 1), next = step / trip.totalSteps;
         const to = poseOnCourse(trip.path, next);
         const poses = courseSweep(trip.path, progress, next, body.at, to);
-        body.waiting = false;
-        if (poses.length > 2 || !samePose(body.at, to)) {
+        body.waiting = yieldToTraffic.has(body);
+        if (!body.waiting && (poses.length > 2 || !samePose(body.at, to))) {
           const swept = sweptEnvelope(body.size, poses);
           for (const [other, space] of occupied) {
             if (other !== body.id && overlaps(swept, space)) { body.waiting = true; break; }
