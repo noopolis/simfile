@@ -12,14 +12,14 @@ function path(x: number, z: number, xx: number, zz: number, y = 0): Path {
   return [[0, x, y, z, yaw], [1, xx, y, zz, yaw]];
 }
 const crossing = { east: path(-6, 0, 6, 0), north: path(0, -6, 0, 6) };
-function run(paths: Record<string, Path>, durations: Record<string, number> = {}, ticks = 10) {
+function run(paths: Record<string, Path>, durations: Record<string, number> = {}, ticks = 10, sizes: Record<string, BodySpec["size"]> = {}) {
   const specs = Object.entries(paths);
   const source = {
     simfile_version: "0.1", name: "shared-floor", clock: { seed: "test", tick: "1s" },
     variables: { open: { scope: "global", initial: 1, range: "0..1" } },
     places: Object.fromEntries(specs.flatMap(([id]) => [[id + "-start", {}], [id + "-end", {}]])),
     presence: Object.fromEntries(specs.map(([id]) => [id, id + "-start"])),
-    bodies: Object.fromEntries(specs.map(([id, route]) => [id, { place: id + "-start", at: route[0].slice(1), size }])),
+    bodies: Object.fromEntries(specs.map(([id, route]) => [id, { place: id + "-start", at: route[0].slice(1), size: sizes[id] ?? size }])),
     routes: Object.fromEntries(specs.map(([id, course]) => [id, { from: id + "-start", to: id + "-end",
       travel_ticks: durations[id] ?? 3, direction: "one_way", clearance: { [id]: { body: id, path: course } } }])),
     rules: Object.fromEntries(specs.map(([id]) => [id, { fire: "once", when: { variable: "open", above: 0 },
@@ -31,13 +31,13 @@ function run(paths: Record<string, Path>, durations: Record<string, number> = {}
 const arrival = (steps: ReturnType<typeof run>, id: string): number | undefined => steps.find(s =>
   s.events.some(e => e.kind === "presence.arrived" && e.actor === id && e.target === id + "-end"))?.sample.tick;
 
-function separated(bodies: BodySample[]): void {
+function separated(bodies: BodySample[], sizes: Record<string, BodySpec["size"]> = {}): void {
   for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
     const [a, b] = [bodies[i], bodies[j]];
     const n = (a.trail || b.trail)?.length ?? 1;
     for (let k = 0; k < n; k++) {
       const pose = (body: BodySample): BodyPose => body.trail?.[k] || body.at;
-      assert.equal(overlaps(sweptEnvelope(size, [pose(a)]), sweptEnvelope(size, [pose(b)])), false);
+      assert.equal(overlaps(sweptEnvelope(sizes[a.id] ?? size, [pose(a)]), sweptEnvelope(sizes[b.id] ?? size, [pose(b)])), false);
     }
   }
 }
@@ -85,6 +85,20 @@ function arc(x: number, z: number, radius: number, start: number, end: number): 
     return [x + radius * Math.cos(angle), z + radius * Math.sin(angle), angle + Math.sign(end - start) * Math.PI / 2];
   });
 }
+
+test("a turning bus leaves the junction before the car queued behind it", () => {
+  const sizes: Record<string, BodySpec["size"]> = { leading: [4.32, 1.23, 1.46], early: [2.44, 1.19, .96] };
+  const radius = .79, pi = Math.PI;
+  const paths = {
+    leading: curvedPath([[0, 0, 0], ...arc(.6, -radius, radius, pi / 2, -pi / 2), [-12, -2 * radius, -pi]]),
+    early: path(-4.02, 0, 15, 0),
+  };
+  // The follower sorts first under the normal departure order.
+  const steps = run(paths, { early: 1, leading: 1 }, 12, sizes);
+  assert.equal(arrival(steps, "leading"), 1);
+  assert.ok(arrival(steps, "early")! > 1);
+  for (const { sample } of steps) separated(sample.bodies!, sizes);
+});
 
 test("a turning body keeps a clear exit while another approaches the same narrow junction", () => {
   const pi = Math.PI;

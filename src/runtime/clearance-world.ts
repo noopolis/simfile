@@ -63,6 +63,14 @@ function approaching(body: Body): Forecast {
   return trip.forecast;
 }
 
+function inLaneAhead(from: Body, other: Body): boolean {
+  const dx = other.at[0] - from.at[0], dz = other.at[2] - from.at[2];
+  const x = Math.cos(from.at[3]), z = Math.sin(from.at[3]);
+  const yaw = other.at[3] - from.at[3];
+  const across = Math.abs(Math.cos(yaw)) * other.size[1] + Math.abs(Math.sin(yaw)) * other.size[0];
+  return dx * x + dz * z > 0 && Math.abs(dz * x - dx * z) < (from.size[1] + across) / 2;
+}
+
 function yieldingBodies(active: readonly Body[], slice: number): Set<Body> {
   const held = new Set<Body>();
   if (active.length < 2) return held;
@@ -79,6 +87,12 @@ function yieldingBodies(active: readonly Body[], slice: number): Set<Body> {
       if (!crossing) continue;
       const secondInside = a.some(p => overlaps(p.space, second.footprint));
       const firstInside = b.some(q => overlaps(q.space, first.footprint));
+      if (secondInside && firstInside) {
+        // A follower must leave the turning space open until the leading body clears its lane.
+        const followsSecond = inLaneAhead(first, second), followsFirst = inLaneAhead(second, first);
+        if (followsSecond && !followsFirst) { held.add(first); break; }
+        if (followsFirst && !followsSecond) { held.add(second); continue; }
+      }
       // Give a body already in the crossing room to exit. Otherwise keep the stable departure order.
       if (secondInside && !firstInside) {
         if (b.some(q => overlaps(q.space, passages[i].next!))) {
