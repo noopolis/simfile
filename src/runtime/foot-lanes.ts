@@ -8,6 +8,7 @@ export interface FootGate {
   exclusive?: boolean;
   approach?: boolean;
   entrance?: number;
+  passage?: string;
   direction: number;
   start: number;
   end: number;
@@ -108,6 +109,7 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       exclusive: true,
       approach: true,
       entrance: source[first][0],
+      passage: "section:" + section,
       start: progressAt(Math.max(0, arc[first] - (stacked ? 24 : 6) * diameter)),
       end: progressAt(Math.min(arc.at(-1)!, straight ? arc[first] + 1.7 * diameter : arc[i] + 2.2 * size(source[i][0])))
     });

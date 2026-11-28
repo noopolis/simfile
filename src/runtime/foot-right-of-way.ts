@@ -18,6 +18,14 @@ export function openFootGates(
   for (const gate of gates) {
     if (a > gate.end + eps || b < gate.start - eps || walker.held.some((g) => g.section === gate.section && g.direction === gate.direction))
       continue;
+    // Admission controls entry. A pedestrian who is already physically in this
+    // passage must be able to clear it even if its feeder changed hands.
+    if (
+      gate.passage &&
+      a >= (gate.entrance ?? 1) - eps &&
+      walker.held.some((g) => g.section === gate.passage && g.direction === gate.direction)
+    )
+      continue;
     const direction = assigned.get(gate.section);
     if (direction === undefined || direction === (gate.exclusive ? walker : gate.direction)) continue;
     if (gate.exclusive && typeof direction === "object") {

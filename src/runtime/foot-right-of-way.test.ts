@@ -29,6 +29,10 @@ test("an intersection yields when its owner is blocked by a person waiting on an
   assert.deepEqual(claimFootGates(entering, [feeder], assigned, 0, 0.1), []);
   assert.equal(assigned.get(gate.section), waiting);
   assert.equal(openFootGates(entering, 1, [feeder], assigned, 0.4, 0.5, true), false);
+  const alreadyInside = { ...feeder, passage: "stair" };
+  entering.held = [{ ...gate, section: "stair" }];
+  assert.equal(openFootGates(entering, 1, [alreadyInside], assigned, 0.6, 0.7, true), true);
+  entering.held = [];
   crossing.waitsFor = undefined;
   assert.equal(openFootGates(entering, 1, [gate], assigned, 0, 0.1, true), false);
 });
