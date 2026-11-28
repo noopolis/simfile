@@ -1,15 +1,17 @@
 import { drawUniform } from "../kernel/stochastic.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
 import type { ClockRuntime } from "./clock.js";
+import { transitFootFields } from "./foot-journey.js";
+import type { ClearanceWorld } from "./clearance-world.js";
 import { resolveClockState } from "./clock.js";
 import type { ConditionEventMatch } from "./condition.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
 import { runRuleActions } from "./rule-actions.js";
-import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime } from "./trace-compile.js";
+import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelRoute } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
-export type SimfileEventKind = "clock.sync" | "presence.arrived" | "presence.left" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
 
 export const WORLD_ACTOR = "@world";
 
@@ -116,7 +118,8 @@ const runRule = (
   clockSyncEventId: string,
   presence: Record<string, string>,
   transit: Map<string, TransitState>,
-  travelTicksByRoute: ReadonlyMap<string, number>
+  travelRoutes: ReadonlyMap<string, TravelRoute>,
+  clearance?: ClearanceWorld
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, {
     tick,
@@ -164,7 +167,7 @@ const runRule = (
     {
       presence,
       transit,
-      travelTicksByRoute
+      travelRoutes, clearance
     },
     emitTickEvent
   );
@@ -215,12 +218,7 @@ const transitFor = (
   transit: ReadonlyMap<string, TransitState>
 ): TransitSample[] => [...transit.values()]
   .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-  .map((state) => ({
-    agent: state.agent,
-    from: state.from,
-    to: state.to,
-    ticksRemaining: state.arrivalTick - tick
-  }));
+  .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
 
 /**
  * Advances the world by exactly one tick: resolve the clock, apply any
@@ -251,15 +249,41 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   emitTickEvent(clockSync);
   seq += 1;
 
+  const transitions = ctx.runtime.clearance?.services?.transitions;
+  const emitServiceTransitions = (): void => {
+    for (const { kind, causes, ...trip } of transitions!.splice(0)) {
+      emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, trip.agent, trip.body, trip.stop,
+        { ...trip, tick }, causes ?? [clockSync.event_id]));
+    }
+  };
+
+  const navigation = ctx.runtime.clearance?.navigation;
+  for (const change of navigation?.advance(tick) ?? []) {
+    const kind = change.closed ? "navigation.closed" : "navigation.opened";
+    emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, WORLD_ACTOR, change.section, change.section,
+      { ...change }, [clockSync.event_id]));
+  }
+  ctx.runtime.clearance?.advance(tick, transit, simTime);
+  if (transitions?.length) emitServiceTransitions();
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
+    const placement = !state.at ? navigation?.placeFoot(state.agent, state.to) : undefined;
+    if (placement === false) {
+      state.awaitingPlace = true;
+      state.navigation = "crowded";
+      state.arrivalTick = tick + 1;
+      continue;
+    }
     transit.delete(state.agent);
     presence[state.agent] = state.to;
     emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick
+      tick, ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
+      ...(state.at && state.motion && { motion: state.motion }),
+      ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
+      ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id]));
     seq += 1;
   }
@@ -326,8 +350,9 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travelTicksByRoute
+      ctx.runtime.travelRoutes, ctx.runtime.clearance
     );
+    if (transitions?.length) emitServiceTransitions();
   }
 
   for (const [id, value] of Object.entries(nextVariables)) {
@@ -341,8 +366,10 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   return {
     events: tickEvents,
     sample: {
+      ...(navigation && { closedSections: [...navigation.closed].sort() }),
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
       transit: transitFor(tick, transit),
+      ...(ctx.runtime.clearance && { bodies: ctx.runtime.clearance.sample() }),
       phase,
       sim_time: simTime,
       tick,

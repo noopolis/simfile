@@ -1,4 +1,5 @@
 import type { LedgerEventEnvelope } from "../ledger/stable.js";
+import type { BodyPose } from "../schema/movement.js";
 
 /**
  * A world.act queued for deterministic ingestion at a given tick. This is the
@@ -58,25 +59,77 @@ export type RuntimeTraceEvent = LedgerEventEnvelope<RuntimeTraceEventPayload>;
 export interface RuntimeVariableSample {
   occupancy: Record<string, string[]>;
   transit: TransitSample[];
+  bodies?: BodySample[];
+  closedSections?: string[];
   phase: string | undefined;
   sim_time: number;
   tick: number;
   variables: Record<string, number>;
 }
 
+export interface BodySample {
+  navigation?: "blocked" | "detour";
+  id: string;
+  at: BodyPose;
+  place?: string;
+  waiting?: boolean;
+  trail?: BodyPose[];
+  service?: string;
+  mode?: string;
+  stop?: string;
+  layoverUntil?: number;
+  nextStop?: string;
+  // Outside the service's declared hours.
+  outOfService?: boolean;
+  // Stops this leg passes without serving because a closure cut them off.
+  skipping?: string[];
+  progress?: number;
+  lap?: number;
+  passengers?: string[];
+}
+
+export interface FootPose {
+  at?: BodyPose;
+  awaitingEntry?: true;
+  trail?: BodyPose[];
+  trailTimes?: number[];
+  navigation?: "blocked" | "detour" | "crowded";
+}
+export interface FootSegment extends FootPose {
+  stage: "access" | "egress";
+  from: number;
+  to: number;
+  startProgress: number;
+  endProgress: number;
+}
+
 /** Canonical per-sample view of an agent that currently occupies no place. */
-export interface TransitSample {
+export interface TransitSample extends Partial<FootPose> {
+  awaitingPlace?: true;
+  exitBody?: string;
+  footStage?: FootSegment["stage"];
+  footProgress?: number;
+  footSegments?: FootSegment[];
   agent: string;
   from: string;
   to: string;
+  route?: string;
+  mode?: string;
+  body?: string;
+  driver?: string;
+  progress?: number;
+  departedAt?: number;
+  motion?: number[];
+  service?: string;
+  board?: string;
+  alight?: string;
+  stage?: "access" | "waiting" | "riding" | "egress";
+  stageProgress?: number;
   ticksRemaining: number;
 }
 
 /** Mutable runtime form; arrivalTick makes replay timing explicit. */
-export interface TransitState {
-  agent: string;
-  from: string;
-  to: string;
+export interface TransitState extends Omit<TransitSample, "ticksRemaining"> {
   arrivalTick: number;
 }
 

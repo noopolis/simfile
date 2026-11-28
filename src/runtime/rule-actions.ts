@@ -1,8 +1,10 @@
+import { transitFootFields } from "./foot-journey.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
-import { routeKey } from "./trace-compile.js";
+import { routeKey, type TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
+import type { ClearanceWorld } from "./clearance-world.js";
 
 const WORLD_ACTOR = "@world";
 
@@ -81,9 +83,10 @@ const variablesExtra = (variableIds: readonly string[]): { variables?: string[] 
   variableIds.length > 0 ? { variables: [...variableIds] } : {};
 
 export interface SpatialActionContext {
+  clearance?: ClearanceWorld;
   presence: Record<string, string>;
   transit: Map<string, TransitState>;
-  travelTicksByRoute: ReadonlyMap<string, number>;
+  travelRoutes: ReadonlyMap<string, TravelRoute>;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -109,29 +112,41 @@ const emitRuleActionEvents = (
   }
 
   if (action.action === "move") {
-    if (spatial.transit.has(action.agent)) {
-      return seq;
-    }
     const from = spatial.presence[action.agent];
-    const travelTicks = from === undefined
-      ? undefined
-      : spatial.travelTicksByRoute.get(routeKey(from, action.to));
-    if (from === undefined || travelTicks === undefined) {
+    const riders = [action.agent, ...(action.with ?? [])];
+    if (from === undefined || riders.some(id => spatial.transit.has(id) || spatial.presence[id] !== from)) {
       return seq;
     }
-    delete spatial.presence[action.agent];
-    spatial.transit.set(action.agent, {
-      agent: action.agent,
-      from,
-      to: action.to,
-      arrivalTick: tick + travelTicks
-    });
-    emit(createActionEvent(runId, seq, "presence.left", simTime, action.agent, from, from, {
-      agent: action.agent,
-      place: from,
-      tick
-    }, causeEventIds));
-    return seq + 1;
+    const travel = spatial.travelRoutes.get(routeKey(from, action.to, action.route));
+    if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) {
+      return seq;
+    }
+    if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return seq;
+    const walk = travel.walk && !("blocked" in travel.walk)
+      ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
+    const binding = travel.clearance?.[action.agent];
+    if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, action.to, tick, travel.ticks, riders)) return seq;
+    const body = binding && "body" in binding ? { body: binding.body, driver: action.agent } : undefined;
+    const ride = travel.ride && "line" in travel.ride ? travel.ride : undefined;
+    const chosen = {
+      ...(action.route || travel.mode ? { route: travel.id } : {}),
+      ...(travel.mode ? { mode: travel.mode } : {}), ...body,
+      ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
+    };
+    for (const agent of riders) {
+      spatial.clearance?.navigation?.feet?.vacate(agent);
+      delete spatial.presence[agent];
+      spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks,
+        ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(agent)!.pose) });
+      if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(agent)!, tick);
+    }
+    if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, riders, tick, spatial.transit, causeEventIds);
+    for (const agent of riders) {
+      emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
+        agent, place: from, tick, ...chosen, ...transitFootFields(spatial.transit.get(agent)!)
+      }, causeEventIds));
+    }
+    return seq;
   }
 
   // Frozen-in-transit agents cannot receive agent-targeted effects. The

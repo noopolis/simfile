@@ -2,6 +2,35 @@
 
 This folder contains deterministic Simfile runtime helpers.
 
+Movement with a clearance binding advances in 48 equal slices per tick.
+An occupied swept footprint holds a body and its entire travelling party.
+Positions, sub-tick progress and physical arrivals come from the same tick
+in native runs and browser sessions. Parked bodies continue to occupy space.
+Approaching bodies keep crossing paths clear over a short physical distance.
+Their lookahead stops at stationary portions and is bounded independently of travel time.
+
+Circulating bodies follow the same physical clearance rules. Their service
+continues when empty. Riders walk to a stop, wait until a body actually
+arrives, alight at the declared stop and finish the walk to their place.
+The tick records boarding, alighting, each body's poses and passenger IDs.
+
+With `navigation.foot_spacing`, `foot-traffic.ts` reserves pedestrian sweeps
+on the shared tick clock. Initial and arrived occupants retain their physical
+spots until departure. Walking, service transfers and private parking transfers
+share the same space index. The timed trail carries any crowd-induced holds.
+
+`foot-jams.ts` repairs mutual holds. A walker with no headway for three ticks
+is jammed. Each tick, the wait-for graph over jammed walkers (bodies in the
+way, junction holders, opposing users of a single-file passage) is searched
+for cycles. In each cycle the first party, youngest first among those in
+another's physical way, whose yield frees a partner gives way: it drops its
+claims and steps to the nearest reachable spot clear of its partners' paths,
+or backs along its own course, until nobody waits on it or twelve ticks pass.
+Spots come only from walkable ground (`foot-ground.ts`): the centre lines and
+passing lanes of walking courses joined so far and declared standing spots, so
+a yielder never leaves a deck, a stair or a sidewalk.
+`foot-exit.ts` reserves the bend ahead of a leading walker.
+
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a
   Simfile declares a dynamics module they would otherwise ignore.
@@ -38,7 +67,13 @@ This folder contains deterministic Simfile runtime helpers.
   `applyWorldActsAtTick` applies a tick's accepted acts (last write wins on a
   shared var/tick) and mints each as a canonical `world.act` ledger event with
   `provenance: "agentic"`. Live agent tool binding is a later item — this
-  module is the mechanics only.
+  module is the mechanics only. `createWorldActIngestor` is the same
+  validation with a dedup set and queue that outlive one submission (an
+  `act_id` stays idempotent across ticks); `ingestWorldActs` is one ingestor
+  fed once. A live caller passes `openTick`, and an act addressed to an
+  already stepped tick is refused as `run_closed`. A refused duplicate never
+  displaces the first submission's result, so the applied `event_id` lands on
+  the accepted act.
 - `step-tick.ts` is the per-tick engine extracted out of `trace-run.ts`
   (memetics increment (a)): `stepSimfileTick(tick, ctx)` resolves the clock,
   applies that tick's queued world.acts, runs generators, recomputes derived
@@ -51,8 +86,19 @@ This folder contains deterministic Simfile runtime helpers.
   it. `runRule` also
   stamps `variables: rule.variableIds` onto that rule's own `rule.fired`
   payload (when non-empty) and threads the same list into `runRuleActions`.
-- `trace-run.ts` loops `stepSimfileTick` once per tick over the whole bounded
-  run, then does the one thing a live per-tick call can't: a post-hoc
+- `trace-session.ts` owns one bounded run's mutable world
+  (`createSimfileTraceSession`): compile, initial state, presence, transit,
+  rule latches, the act ledger, event seq, the event fuse, and the post-hoc
+  marker scan. `step()` advances exactly one tick through `stepSimfileTick`;
+  `ingestWorldActs()` validates acts against the run's one dedup set;
+  `finish()` mints `marker.seen` after the last tick. It is the single
+  implementation behind both `runSimfileTrace` and the `simfile/browser`
+  entry (`../browser/`), so it and everything it imports must stay free of
+  Node builtins. Do not import `run-record.ts`, `causalRecording.ts`, or the
+  `trace.ts` barrel from it.
+- `trace-run.ts` is the batch loop over that session: ingest every queued act
+  up front, step each tick, then `finish()`. The session's `finish()` does the
+  one thing a live per-tick call can't: a post-hoc
   `scanMarkers` pass over the whole run's events, minting `marker.seen`
   events causing from the marker hit's own source event. Every event's
   causal envelope (`run_id`, `emitter{system:"simfile", stream_id:"world",

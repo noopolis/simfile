@@ -7,6 +7,9 @@ This package defines the Simfile schema and CLI.
 - `schema/` contains the Zod schema, parser, and semantic validation helpers.
 - `dynamics/` contains the trusted local-module mechanics contract and checked
   host session.
+- `browser/` contains the public `simfile/browser` entry: a browser-safe
+  stepping session over the native trace engine. Modules it reaches must not
+  import Node builtins.
 - `cli/` contains the thin `simfile` command wrapper.
 - `index.ts` is the public package barrel.
 

@@ -55,3 +55,14 @@ describe("drawUniform", () => {
     }), /max must be >= min/);
   });
 });
+
+describe("drawUniform host parity", () => {
+  it("derives the same unit sample node:crypto derives", async () => {
+    const { createHash } = await import("node:crypto");
+    for (let tick = 0; tick < 64; tick += 1) {
+      const digest = createHash("sha256").update(`seed-a:g-01:${tick}:0`, "utf8").digest();
+      const expected = Number(digest.readBigUInt64BE(0) >> 11n) / 2 ** 53;
+      assert.equal(drawUniform({ runSeed: " seed-a ", generatorId: "g-01", tick, drawIndex: 0, min: 0, max: 1 }), expected);
+    }
+  });
+});

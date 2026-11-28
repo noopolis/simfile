@@ -1,0 +1,36 @@
+# Browser World Entry
+
+This folder owns the public `simfile/browser` subpath: a browser-safe way to
+step a Simfile one tick at a time over the native trace engine.
+
+## Files
+
+- `browserWorld.ts` validates the caller's source and options, parses with the
+  native schema, and wraps one `createSimfileTraceSession`
+  (`../runtime/trace-session.ts`). It adds no mechanics of its own.
+- `index.ts` is the public barrel: `createBrowserWorld`, its limits, and the
+  session, act, sample, and event types a browser caller needs.
+- `browserWorld.test.ts` proves stepped output equals `runSimfileTrace`.
+- `browserWorldActs.test.ts` covers act application, refusal, and cross-tick
+  idempotency through the native world.act rules.
+- `browserWorldSafety.test.ts` covers native validation and hostile input.
+- `browserBundle.test.ts` is the esbuild probe: it bundles the entry for the
+  browser, pins the module allowlist, and runs the bundle in a realm with no
+  Node globals.
+- `browserWorld.test-helper.ts` holds the shared authored walk fixture.
+
+## Rules
+
+- Never add a second engine here. A new mechanic belongs in `../runtime/` and
+  must reach the batch trace and this entry through the same session.
+- Everything reachable from `index.ts` must stay free of Node builtins,
+  filesystem, network, process, database, and server code. Import the exact
+  module needed (`../world/addresses.js`), never a wide barrel
+  (`../world/index.js`, `../runtime/trace.js`, `../index.js`).
+- Extending the bundle's reach means extending the allowlist in
+  `browserBundle.test.ts` on purpose, in the same change.
+- A Simfile that declares `dynamics` is refused. A dynamics provider is
+  trusted local Node code and is never loaded, bundled, or evaluated here.
+- No domain data, presentation, timers, or wall-clock reads: the caller owns
+  pacing and calls `step` once per tick.
+- Named exports only; keep files under 400 lines.

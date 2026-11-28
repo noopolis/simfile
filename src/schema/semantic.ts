@@ -1,3 +1,4 @@
+import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -100,9 +101,62 @@ const validateExpressionDependencies = (
   });
 };
 
+// A later move may start at a place reached earlier in the session.
+function possibleTravel(routes: Simfile["routes"]) {
+  const outgoing = new Map<string, string[]>(), incoming = new Map<string, { from: string; id: string }[]>();
+  const origins = new Map<string, Set<string>>();
+  function edge(from: string, to: string, id: string) {
+    const departures = outgoing.get(from) ?? [];
+    const arrivals = incoming.get(to) ?? [];
+    departures.push(to);
+    arrivals.push({ from, id });
+    outgoing.set(from, departures);
+    incoming.set(to, arrivals);
+  }
+  for (const [id, route] of Object.entries(routes)) {
+    edge(route.from, route.to, id);
+    if (route.direction === "bidirectional") edge(route.to, route.from, id);
+  }
+  return (start: string, to: string, route?: string): boolean => {
+    let seen = origins.get(start);
+    if (!seen) {
+      seen = new Set([start]);
+      for (const place of seen) for (const next of outgoing.get(place) ?? []) seen.add(next);
+      origins.set(start, seen);
+    }
+    return (incoming.get(to) ?? []).some(link => (!route || link.id === route) && seen.has(link.from));
+  };
+}
+
+const matchingServicePose = (a: number[], b: number[]): boolean =>
+  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012 && Math.cos(a[3] - b[3]) > .999928;
+
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
+  validateNavigation(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  const lines = simfile.services ?? {};
+  for (const [line, spec] of Object.entries(lines)) {
+    const stops = new Set(spec.stops.map(stop => stop.id));
+    if (stops.size !== spec.stops.length) throw Error("duplicate stop on service " + line);
+    if (spec.terminal && !stops.has(spec.terminal)) throw Error("unknown terminal stop on service " + line);
+    if (spec.hours && !stops.has(spec.hours.depot)) throw Error("unknown depot stop on service " + line);
+    if (spec.hours && spec.hours.from === spec.hours.to) throw Error("empty service hours on service " + line);
+    for (const [i, stop] of spec.stops.entries()) {
+      const end = stop.path.at(-1)!, next = spec.stops[(i + 1) % spec.stops.length].path[0];
+      if (!matchingServicePose(end.slice(1), next.slice(1))) throw Error("disconnected course at stop " + stop.id + " on service " + line);
+    }
+  }
+  for (const [id, body] of Object.entries(simfile.bodies ?? {})) {
+    if (body.service) {
+      const start = lines[body.service.line]?.stops.find(stop => stop.id === body.service!.start);
+      // A service body starts in the bay of its starting stop, or parked in its own stall.
+      const parked = body.stall && matchingServicePose(body.at, body.stall);
+      if (!start || (!parked && !matchingServicePose(body.at, start.path[0].slice(1)))) throw Error("invalid starting stop or pose for body " + id);
+    }
+    if (body.place !== undefined && !placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
+  }
+  const canTravel = possibleTravel(simfile.routes);
   const variableIds = new Set(Object.keys(simfile.variables));
   const phaseIds = new Set(Object.keys(simfile.clock.phases));
   const fedVariableIds = new Set(
@@ -118,6 +172,19 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
 
   for (const [routeId, route] of Object.entries(simfile.routes)) {
+    if (route.ride && route.clearance) throw Error("route " + routeId + " declares both a ride and private clearance");
+    if (route.ride && !("blocked" in route.ride)) {
+      const { line, board, alight } = route.ride;
+      const stops = lines[line]?.stops;
+      if (board === alight || !stops?.some(s => s.id === board) || !stops.some(s => s.id === alight))
+        throw Error("unknown or identical service stops on route " + routeId);
+      if (!Object.values(simfile.bodies ?? {}).some(b => b.service?.line === line)) throw Error("no circulating body for route " + routeId);
+    }
+    for (const binding of Object.values(route.clearance ?? {})) {
+      if ("body" in binding && simfile.bodies?.[binding.body]?.service) throw Error("private move cannot take a circulating body " + binding.body);
+      if ("body" in binding && !Object.hasOwn(simfile.bodies ?? {}, binding.body))
+        throw new Error("route " + routeId + " references unknown body " + binding.body);
+    }
     if (!placeIds.has(route.from)) {
       warnings.push(`route "${routeId}" from references unknown place ${route.from}`);
     }
@@ -156,21 +223,22 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
     validateWhenNode(rule.when, `rule ${ruleId} when`, variableIds, phaseIds);
     for (const action of rule.do) {
       if (action.action === "move") {
-        const from = simfile.presence[action.agent];
-        if (from === undefined) {
-          warnings.push(`rule "${ruleId}" action move references unknown agent ${action.agent}`);
+        if (action.route) {
+          const route = simfile.routes[action.route];
+          if (!route || !(route.to === action.to || (route.direction === "bidirectional" && route.from === action.to))) {
+            throw new Error(`rule ${ruleId} cannot reach ${action.to} on route ${action.route}`);
+          }
+        }
+        for (const rider of [action.agent, ...(action.with ?? [])]) {
+          const from = simfile.presence[rider];
+          if (from === undefined) {
+            warnings.push(`rule "${ruleId}" action move references unknown agent ${rider}`);
+          } else if (placeIds.has(from) && placeIds.has(action.to) && !canTravel(from, action.to, action.route)) {
+            warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
+          }
         }
         if (!placeIds.has(action.to)) {
           warnings.push(`rule "${ruleId}" action move references unknown place ${action.to}`);
-        }
-        if (from !== undefined && placeIds.has(from) && placeIds.has(action.to)) {
-          const connected = Object.values(simfile.routes).some((route) =>
-            (route.from === from && route.to === action.to)
-            || (route.direction === "bidirectional" && route.from === action.to && route.to === from)
-          );
-          if (!connected) {
-            warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
-          }
         }
       }
       if ((action.action === "variable:set" || action.action === "variable:delta")

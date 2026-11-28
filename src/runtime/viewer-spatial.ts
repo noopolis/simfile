@@ -200,7 +200,7 @@ export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): View
     if (event.kind !== "presence.left" || typeof place !== "string") continue;
     const transit = transitAtDeparture(trace, event.actor, place, tick);
     if (!transit) continue;
-    const pathId = routeIdFor(simfile, transit.from, transit.to);
+    const pathId = transit.route ?? routeIdFor(simfile, transit.from, transit.to);
     if (!pathId) continue;
     const fromRoom = spatialRoomId(simfile, transit.from);
     const toRoom = spatialRoomId(simfile, transit.to);
@@ -238,7 +238,7 @@ export const buildViewerSpatialSamples = (simfile: Simfile, trace: RuntimeTrace)
     transit: sample.transit.map((entry) => ({
       agent: entry.agent,
       from_room: spatialRoomId(simfile, entry.from),
-      path_id: routeIdFor(simfile, entry.from, entry.to) ?? "",
+      path_id: entry.route ?? routeIdFor(simfile, entry.from, entry.to) ?? "",
       ticks_remaining: entry.ticksRemaining,
       to_room: spatialRoomId(simfile, entry.to)
     }))
