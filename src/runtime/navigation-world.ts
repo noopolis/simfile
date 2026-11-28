@@ -44,6 +44,7 @@ export class NavigationWorld {
   readonly nodes: BodyPose[];
   readonly feet?: FootTraffic;
   private readonly narrow: Set<string>;
+  private readonly footPlaces?: NavigationSpec["foot_places"];
   version = 0;
   private readonly sections = new Set<string>();
   private readonly changes = new Map<number, Map<string, boolean>>();
@@ -53,6 +54,7 @@ export class NavigationWorld {
 
   constructor(spec: NavigationSpec) {
     this.nodes = spec.nodes;
+    this.footPlaces = spec.foot_places;
     this.narrow = new Set(spec.single_file);
     if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance);
     this.outgoing = this.nodes.map(() => new Map());
@@ -64,6 +66,13 @@ export class NavigationWorld {
       if (section) this.sections.add(section);
     }
     this.store(spec.changes ?? []);
+  }
+
+  placeFoot(actor: string, place: string): BodyPose | false | undefined {
+    const node = this.footPlaces?.[actor]?.[place];
+    if (node === undefined || !this.feet) return;
+    const at = this.nodes[node]!;
+    return this.feet.arrive(actor, at, this.feet.nodeSize(node)) ? at : false;
   }
 
   private store(entries: readonly NavigationChange[]): void {

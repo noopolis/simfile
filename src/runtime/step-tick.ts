@@ -268,12 +268,20 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
+    const placement = !state.at ? navigation?.placeFoot(state.agent, state.to) : undefined;
+    if (placement === false) {
+      state.awaitingPlace = true;
+      state.navigation = "crowded";
+      state.arrivalTick = tick + 1;
+      continue;
+    }
     transit.delete(state.agent);
     presence[state.agent] = state.to;
     emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick, ...transitFootFields(state), ...(state.at && state.motion && { motion: state.motion }),
+      tick, ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
+      ...(state.at && state.motion && { motion: state.motion }),
       ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id]));

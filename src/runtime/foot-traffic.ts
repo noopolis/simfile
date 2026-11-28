@@ -117,6 +117,18 @@ export class FootTraffic {
     return token;
   }
 
+  arrive(actor: string, at: BodyPose, diameter: number): boolean {
+    const target = new FootSpace(this.maximum),
+      owner = { here: at, resting: true };
+    target.occupy(owner, at, at, diameter);
+    for (const [id, other] of this.stationary)
+      if (id !== actor && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
+    for (const other of this.active)
+      if (other.actor !== actor && other.at && !target.free(other, other.at, other.at, other.diameter)) return false;
+    this.stationary.set(actor, { at, owner, diameter });
+    return true;
+  }
+
   vacate(actor: string): void {
     this.stationary.delete(actor);
   }

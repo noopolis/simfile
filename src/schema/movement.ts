@@ -32,6 +32,7 @@ export const navigationSchema = z.object({
   links: z.array(z.union([z.tuple([node, node]), z.tuple([node, node, key])])).min(1),
   foot_spacing: size.optional(),
   foot_starts: z.record(key, node).optional(),
+  foot_places: z.record(key, z.record(key, node)).optional(),
   foot_clearance: z.record(z.string().regex(/^(0|[1-9][0-9]*)$/), size).optional(),
   single_file: z.array(key).optional(),
   changes: z.array(navigationChangeSchema).optional()

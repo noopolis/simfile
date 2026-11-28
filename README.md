@@ -279,6 +279,10 @@ members of the same party their own endpoints through
 `by_agent: {actor_id: {via, reverse_via?}}`.
 
 `navigation.foot_starts` maps initially present actors to their occupied node.
+`navigation.foot_places` optionally maps an actor and destination place to a node,
+for example `{rider: {office: 12}}`. An arrival without a foot course waits in
+transit with `awaitingPlace: true` for that space. The arrival records its
+`at` position and `footPlacement: true`, then holds the position until departure.
 A complete foot course that reaches a place holds its final position until
 that actor leaves. A service passenger holds their waiting spot until boarding.
 If the door is occupied when someone needs to alight, the service stays at

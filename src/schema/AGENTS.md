@@ -35,6 +35,7 @@ same graph. The public README specifies live changes and pedestrian samples.
 Navigation can declare `foot_spacing`, local diameters in `foot_clearance`, initially occupied nodes in
 `foot_starts`, and `single_file` section IDs. Each walking binding can
 declare individual `by_agent` gates for actors starting or ending apart.
+`foot_places` maps an actor and destination to the node occupied on an otherwise unbound arrival.
 
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.

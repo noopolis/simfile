@@ -101,6 +101,7 @@ export interface FootSegment extends FootPose {
 
 /** Canonical per-sample view of an agent that currently occupies no place. */
 export interface TransitSample extends Partial<FootPose> {
+  awaitingPlace?: true;
   exitBody?: string;
   footStage?: FootSegment["stage"];
   footProgress?: number;
