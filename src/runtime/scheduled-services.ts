@@ -175,7 +175,9 @@ export class ScheduledServices {
 
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
-    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates) => boolean): void {
+    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
+      onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
+    skipped: (id: string) => number = () => 0): void {
     for (const run of this.runs.values()) {
       delete run.motion;
       if (!run.moving) continue;
@@ -184,10 +186,14 @@ export class ScheduledServices {
       run.motion = { origin: run.index, steps };
       run.fraction = steps[steps.length - 1];
       if (run.fraction < 1) continue;
-      run.index = (run.index + 1) % this.lines.get(run.line)!.spec.stops.length;
-      if (run.index === run.lapStop) {
-        if (run.visitedLapStop) run.lap++;
-        run.visitedLapStop = true;
+      // A run that skipped unreachable stops arrives further along its line.
+      const count = this.lines.get(run.line)!.spec.stops.length;
+      for (let step = 0; step <= skipped(run.id); step++) {
+        run.index = (run.index + 1) % count;
+        if (run.index === run.lapStop) {
+          if (run.visitedLapStop) run.lap++;
+          run.visitedLapStop = true;
+        }
       }
       run.since = tick; run.moving = false; run.fraction = 0;
     }
@@ -198,7 +204,14 @@ export class ScheduledServices {
       if (tick - run.since < stop.dwell_ticks) continue;
       if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index)) continue;
       const next = stops[(run.index + 1) % stops.length];
-      run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via);
+      // Later legs, in order, for when a closure cuts off the next stop.
+      const onward = [];
+      for (let k = 1; k < stops.length - 1; k++) {
+        const leg = stops[(run.index + k) % stops.length];
+        if (!leg.via) break;
+        onward.push({ to: stops[(run.index + k + 1) % stops.length].id, path: leg.path, via: leg.via, ticks: leg.travel_ticks });
+      }
+      run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via, onward);
     }
   }
 

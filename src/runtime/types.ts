@@ -79,6 +79,8 @@ export interface BodySample {
   stop?: string;
   layoverUntil?: number;
   nextStop?: string;
+  // Stops this leg passes without serving because a closure cut them off.
+  skipping?: string[];
   progress?: number;
   lap?: number;
   passengers?: string[];

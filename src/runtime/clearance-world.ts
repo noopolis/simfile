@@ -3,14 +3,23 @@ import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js"
 import { PrivateFootParty } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
 import { guidance, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
+import type { NavigationGates } from "../schema/movement.js";
 import { ScheduledServices } from "./scheduled-services.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { BodySample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;
+// A later leg a service vehicle may continue to, and the stop it ends at.
+export interface OnwardLeg {
+  to: string;
+  path: ClearanceCourse;
+  via: NavigationGates;
+  ticks: number;
+}
 interface Journey extends GuidedTrip {
   foot?: PrivateFootParty;
+  goals?: string[];
   riders: readonly string[];
   departed: number;
   destination: string;
@@ -30,6 +39,7 @@ interface Body {
   waiting: boolean;
   footprint: Envelope;
   heldAtStop?: boolean;
+  skipped?: number;
 }
 
 function approaching(body: Body): Forecast {
@@ -128,7 +138,7 @@ export class ClearanceWorld {
   }
 
   depart(binding: RouteClearance, reverse: boolean, from: string, to: string, tick: number,
-    duration: number, riders: readonly string[]): boolean {
+    duration: number, riders: readonly string[], onward: OnwardLeg[] = []): boolean {
     if ("blocked" in binding) return false;
     const body = this.bodies.get(binding.body);
     if (!body || body.journey || body.place !== from) return false;
@@ -151,6 +161,11 @@ export class ClearanceWorld {
       trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, duration, riders);
     if (via && this.navigation) {
       trip.navigation = guidance(path, via, trip.totalSteps);
+      if (onward.length) {
+        trip.legs = [{ path, via, steps: trip.totalSteps },
+          ...onward.map(leg => ({ path: leg.path, via: leg.via, steps: slicesPerTick * leg.ticks }))];
+        trip.goals = [to, ...onward.map(leg => leg.to)];
+      }
       if (!trip.foot?.approaching) refreshNavigation(trip, this.navigation, body.at);
       if (!riders.length && trip.stopAt === 0) {
         body.heldAtStop = true;
@@ -159,6 +174,7 @@ export class ClearanceWorld {
       }
     }
     delete body.heldAtStop;
+    delete body.skipped;
     body.journey = trip;
     if (!trip.foot?.approaching) delete body.place;
     body.waiting = trip.stopAt === 0;
@@ -211,7 +227,8 @@ export class ClearanceWorld {
     }
     this.advanceBodies(tick, transit);
     this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
-      (id, from, to, path, duration, via) => this.depart({ body: id, path, via }, false, from, to, tick, duration, []));
+      (id, from, to, path, duration, via, onward) => this.depart({ body: id, path, via }, false, from, to, tick, duration, [], onward),
+      id => this.bodies.get(id)!.skipped ?? 0);
   }
 
   private advanceBodies(tick: number, transit: Map<string, TransitState>): void {
@@ -291,7 +308,8 @@ export class ClearanceWorld {
         }
       }
       if (!remaining) {
-        body.place = trip.destination;
+        body.place = trip.goals?.[trip.skipped ?? 0] ?? trip.destination;
+        if (trip.skipped) body.skipped = trip.skipped;
         delete body.journey;
         if (trip.foot?.docked && !trip.foot.finished) this.exiting.add(trip);
       }
@@ -305,7 +323,9 @@ export class ClearanceWorld {
       const trip = body.journey;
       const blocked = body.heldAtStop || (trip?.stopAt !== undefined && trip.progressSteps >= trip.stopAt);
       const navigation = blocked ? "blocked" : trip?.navigation?.detour ? "detour" : undefined;
-      return { id: body.id, ...(navigation && { navigation }), at: [...body.at], ...(!service && body.place && { place: body.place }), ...service,
+      // A closure that cuts off the next stop sends the run on to a later one.
+      const skipping = trip?.skipped && trip.goals ? { nextStop: trip.goals[trip.skipped], skipping: trip.goals.slice(0, trip.skipped) } : undefined;
+      return { id: body.id, ...(navigation && { navigation }), at: [...body.at], ...(!service && body.place && { place: body.place }), ...service, ...skipping,
         ...(body.waiting && { waiting: true }), ...(body.trail && { trail: body.trail.map(at => [...at] as BodyPose) }) };
     });
   }

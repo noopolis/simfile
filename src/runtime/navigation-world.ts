@@ -123,6 +123,13 @@ export class NavigationWorld {
     return section && this.closed.has(section) ? section : undefined;
   }
 
+  // The section runs through this node: it arrives from one node and continues to another.
+  // A body standing here is inside the section, not at its end.
+  within(node: number, section: string): boolean {
+    const onward = [...this.outgoing[node]].filter(([, edge]) => edge.section === section).map(([to]) => to);
+    return this.incoming[node].some((edge) => edge.section === section && onward.some((to) => to !== edge.from));
+  }
+
   isJunction(node: number): boolean {
     return this.outgoing[node].size > 2 || this.incoming[node].length > 2;
   }

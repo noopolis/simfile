@@ -255,7 +255,18 @@ A declaration such as `changes: [{tick: 3, section: east, closed: true}]`
 under `navigation` closes all links in that section. At the next forward
 junction, affected bodies take the shortest available directed route to their
 original exit, or wait until there is a way through. A body already inside a
-section can finish crossing it. Passengers stay aboard through a detour.
+section can finish crossing it, including a body that departs from a stop
+inside a closed section. Passengers stay aboard through a detour.
+
+A service body whose next stop has no route left continues to the first later
+stop it can still reach, in line order, and skips the stops in between. Its
+sample then lists them as `skipping: [stopId, ...]`, with `nextStop` naming
+the stop it is heading for. If no stop is reachable from its lane, the body
+turns onto the nearest lane facing the other way within 6 metres from which
+a later stop is reachable. A skipped stop is served again on the next pass
+once its road reopens. Riders waiting there keep waiting and board then;
+riders aboard whose stop was skipped stay aboard until it is served. A
+private body with no route still waits, as before.
 
 A route can assign `walk: {via, reverse_via?}` using the same node indices
 and section closures. A blocked walker waits at a reachable boundary. For

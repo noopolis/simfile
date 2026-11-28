@@ -15,12 +15,23 @@ interface Guidance {
   report?: Mapping;
 }
 
+// One leg a vehicle may aim for: its own next leg first, then the legs beyond it.
+export interface TripLeg {
+  path: ClearanceCourse;
+  via: NavigationGates;
+  steps: number;
+}
+
 export interface GuidedTrip {
   path: ClearanceCourse;
   progressSteps: number;
   totalSteps: number;
   stopAt?: number;
   navigation?: Guidance;
+  // A service run lists its legs in order. When a closure leaves no route to the next
+  // stop, the trip continues to the end of the first later leg it can still reach.
+  legs?: TripLeg[];
+  skipped?: number;
 }
 
 export function guidance(path: ClearanceCourse, via: NavigationGates, steps: number): Guidance {
@@ -55,6 +66,13 @@ export function reported(trip: GuidedTrip, progress = trip.progressSteps / trip.
 function nextGate(via: NavigationGates, current: number, world: NavigationWorld): number {
   const epsilon = 1e-11;
   let gate = via.findIndex(([progress]) => progress >= current - epsilon);
+  if (gate === 0 && via.length > 1) {
+    // A stop inside a section: the body departs from within it and may clear it.
+    const section = world.blocked(via[0][1], via[1][1]);
+    if (!section || !world.within(via[0][1], section)) return gate;
+    while (gate + 1 < via.length && world.blocked(via[gate][1], via[gate + 1][1]) === section) gate++;
+    return gate;
+  }
   if (gate <= 0 || current <= via[gate - 1][0] + epsilon) return gate;
   // Once inside a section, a body can clear its contiguous links before it must turn.
   const occupied = world.blocked(via[gate - 1][1], via[gate][1]);
@@ -130,9 +148,47 @@ export function refreshNavigation(trip: GuidedTrip, world: NavigationWorld, at: 
   if (gate < 0) return;
   for (let i = gate + 1; i < nav.via.length; i++) {
     if (!world.blocked(nav.via[i - 1][1], nav.via[i][1])) continue;
-    const nodes = world.route(nav.via[gate][1], nav.via.at(-1)![1]);
-    if (nodes) reroute(trip, nav, world, nodes, at, current, gate);
-    else trip.stopAt = Math.max(trip.progressSteps, nav.via[gate][0] * trip.totalSteps);
+    const legs = trip.legs ?? [{ path: nav.original, via: [nav.via[0], nav.via.at(-1)!], steps: nav.originalSteps }];
+    for (let j = 0; j < legs.length; j++) {
+      const target = j === (trip.skipped ?? 0) ? nav.via.at(-1)![1] : legs[j].via.at(-1)![1];
+      const nodes = world.route(nav.via[gate][1], target);
+      if (!nodes) continue;
+      if (j !== (trip.skipped ?? 0)) {
+        nav.original = legs[j].path;
+        nav.end = legs[j].via.at(-1)![0];
+        nav.originalSteps = legs[j].steps;
+        trip.skipped = j;
+      }
+      reroute(trip, nav, world, nodes, at, current, gate);
+      return;
+    }
+    if (trip.legs && turnAround(trip, nav, world, at, current, gate, legs)) return;
+    trip.stopAt = Math.max(trip.progressSteps, nav.via[gate][0] * trip.totalSteps);
     return;
   }
+}
+
+// A service vehicle cornered by a closure turns onto the nearest lane facing the other
+// way, within a short reach, from which a later stop is still reachable.
+function turnAround(trip: GuidedTrip, nav: Guidance, world: NavigationWorld, at: BodyPose, current: number,
+  gate: number, legs: TripLeg[]): boolean {
+  const from = world.nodes[nav.via[gate][1]];
+  const candidates = world.nodes
+    .map((pose, id) => ({ id, pose, d: Math.hypot(pose[0] - from[0], pose[2] - from[2]) }))
+    .filter(({ pose, d }) => d > 1e-6 && d <= 6 && Math.abs(pose[1] - from[1]) < 0.5 && Math.cos(pose[3] - from[3]) < -0.7)
+    .sort((a, b) => a.d - b.d || a.id - b.id);
+  for (const { id } of candidates)
+    for (let j = 0; j < legs.length; j++) {
+      const nodes = world.route(id, legs[j].via.at(-1)![1]);
+      if (!nodes) continue;
+      if (j !== (trip.skipped ?? 0)) {
+        nav.original = legs[j].path;
+        nav.end = legs[j].via.at(-1)![0];
+        nav.originalSteps = legs[j].steps;
+        trip.skipped = j;
+      }
+      reroute(trip, nav, world, [nav.via[gate][1], ...nodes], at, current, gate);
+      return true;
+    }
+  return false;
 }
