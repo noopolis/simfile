@@ -267,11 +267,33 @@ can park at the destination before the party finishes walking. A reverse
 trip swaps the physical transfers. Without explicit return markers the
 walker follows the forward markers in reverse.
 
+Set `navigation.foot_spacing` to a positive center-to-center distance in the
+same units as the network. Walkers then reserve physical space during each
+simulation step. On broad links they keep right. List section IDs under
+`navigation.single_file` to let only one direction use a narrow passage at a
+time. Intersecting approaches yield at junctions. A sparse `foot_clearance`
+map can give individual nodes a local body diameter. Diameters interpolate
+along links. The required distance between two centers is half the sum of
+the two diameters. A course may give individual
+members of the same party their own endpoints through
+`by_agent: {actor_id: {via, reverse_via?}}`.
+
+`navigation.foot_starts` maps initially present actors to their occupied node.
+A complete foot course that reaches a place holds its final position until
+that actor leaves. A service passenger holds their waiting spot until boarding.
+If the door is occupied when someone needs to alight, the service stays at
+the stop until they can step out. Older worlds opt in by adding `foot_spacing`.
+
 A walking transit sample carries `at` and, for motion, a `trail` of physical
 poses with matching `trailTimes` in the interval from zero to one. Turns and
 holds have their own timestamps. Arrival and boarding events retain the last
 foot interval. A private trip's `footSegments` gives the access and egress
 windows within a tick, including ticks shared with driving.
+Crowd holds report `navigation: "crowded"`. A person who cannot enter the
+first node reports `awaitingEntry: true` until there is room. A positive
+first `trailTimes` value records admission partway through a tick. On the
+interval where a passenger steps off a service, `exitBody` identifies the
+vehicle they occupied until that time.
 
 `simfile/browser` steps a Simfile one tick at a time inside a browser, over the same engine `simfile run --local` uses. It is meant for small authored or seeded scenarios in a live editor.
 

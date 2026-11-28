@@ -14,6 +14,11 @@ continues when empty. Riders walk to a stop, wait until a body actually
 arrives, alight at the declared stop and finish the walk to their place.
 The tick records boarding, alighting, each body's poses and passenger IDs.
 
+With `navigation.foot_spacing`, `foot-traffic.ts` reserves pedestrian sweeps
+on the shared tick clock. Initial and arrived occupants retain their physical
+spots until departure. Walking, service transfers and private parking transfers
+share the same space index. The timed trail carries any crowd-induced holds.
+
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a
   Simfile declares a dynamics module they would otherwise ignore.

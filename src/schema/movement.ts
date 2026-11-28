@@ -30,12 +30,17 @@ export const navigationChangeSchema = z.object({ tick: node, section: key, close
 export const navigationSchema = z.object({
   nodes: z.array(bodyPoseSchema).min(2),
   links: z.array(z.union([z.tuple([node, node]), z.tuple([node, node, key])])).min(1),
+  foot_spacing: size.optional(),
+  foot_starts: z.record(key, node).optional(),
+  foot_clearance: z.record(z.string().regex(/^(0|[1-9][0-9]*)$/), size).optional(),
+  single_file: z.array(key).optional(),
   changes: z.array(navigationChangeSchema).optional()
 }).strict();
 export type NavigationSpec = z.infer<typeof navigationSchema>;
 export type NavigationChange = z.infer<typeof navigationChangeSchema>;
 export type NavigationGates = z.infer<typeof via>;
-const walkingCourse = z.object({ via, reverse_via: via.optional() }).strict();
+const footGates = z.object({ via, reverse_via: via.optional() }).strict();
+const walkingCourse = footGates.extend({ by_agent: z.record(key, footGates).optional() }).strict();
 const unavailable = z.object({ blocked: z.literal(true) }).strict();
 export type WalkingCourse = z.infer<typeof walkingCourse>;
 const ticks = z.number().int().positive();

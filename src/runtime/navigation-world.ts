@@ -1,5 +1,7 @@
 import { navigationChangeSchema, type BodyPose, type NavigationChange, type NavigationSpec } from "../schema/movement.js";
 
+import { FootTraffic } from "./foot-traffic.js";
+
 export function segmentLength(a: BodyPose, b: BodyPose): number {
   const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
   return Math.max(1e-7, Math.sqrt(x * x + y * y + z * z));
@@ -40,6 +42,8 @@ function dequeue(heap: Entry[]): Entry {
 export class NavigationWorld {
   readonly closed = new Set<string>();
   readonly nodes: BodyPose[];
+  readonly feet?: FootTraffic;
+  private readonly narrow: Set<string>;
   version = 0;
   private readonly sections = new Set<string>();
   private readonly changes = new Map<number, Map<string, boolean>>();
@@ -49,6 +53,8 @@ export class NavigationWorld {
 
   constructor(spec: NavigationSpec) {
     this.nodes = spec.nodes;
+    this.narrow = new Set(spec.single_file);
+    if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance);
     this.outgoing = this.nodes.map(() => new Map());
     this.incoming = this.nodes.map(() => []);
     for (const [from, to, section] of spec.links) {
@@ -106,6 +112,15 @@ export class NavigationWorld {
   blocked(from: number, to: number): string | undefined {
     const section = this.outgoing[from].get(to)?.section;
     return section && this.closed.has(section) ? section : undefined;
+  }
+
+  isJunction(node: number): boolean {
+    return this.outgoing[node].size > 2 || this.incoming[node].length > 2;
+  }
+
+  singleFile(from: number, to: number): string | undefined {
+    const section = this.outgoing[from].get(to)?.section;
+    return section && this.narrow.has(section) ? section : undefined;
   }
 
   // Every trip to the same goal shares a reverse shortest-path tree until a section changes.

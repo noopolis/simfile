@@ -80,7 +80,7 @@ export class ScheduledServices {
     const duration = this.travelTime(line, board, alight);
     for (const id of riders) {
       const booking: Booking = { binding: trip, board, alight, duration, departure: tick, reverse };
-      if (trip.access) booking.walk = new FootJourney(this.navigation!, trip.access, reverse, trip.access_ticks);
+      if (trip.access) booking.walk = new FootJourney(this.navigation!, trip.access, reverse, trip.access_ticks, id, "wait");
       this.bookings.set(id, booking);
       const state = transit.get(id)!;
       Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
@@ -91,6 +91,7 @@ export class ScheduledServices {
 
   private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, causes?: readonly string[]): void {
     const trip = booking.binding, line = this.lines.get(trip.line)!;
+    delete state.exitBody;
     const previous = state.progress ?? 0;
     const ridingMotion = state.stage === "riding" && booking.run?.motion;
     let footInterval: FootInterval | undefined;
@@ -110,20 +111,29 @@ export class ScheduledServices {
         run.passengers.add(id);
         this.transitions.push({ kind: "service.boarded", causes, agent: id, service: trip.line, body: run.id, stop: trip.board, ...footFields(state) });
         setFoot(state);
+        booking.walk?.release();
         delete booking.walk;
       }
     }
     if (state.stage === "riding" && !booking.run!.moving && booking.run!.index === booking.alight) {
       const run = booking.run!;
-      if (trip.exit) {
-        booking.walk = new FootJourney(this.navigation!, trip.exit, booking.reverse, trip.exit_ticks);
-        setFoot(state, booking.walk.pose);
+      if (trip.exit && !booking.walk) {
+        booking.walk = new FootJourney(this.navigation!, trip.exit, booking.reverse, trip.exit_ticks, id, "rest");
+        booking.exit = tick;
       }
-      this.transitions.push({ kind: "service.alighted", agent: id, service: trip.line, body: run.id, stop: trip.alight,
-        ...footFields(state) });
-      run.passengers.delete(id);
-      delete state.body;
-      state.stage = "egress"; booking.exit = tick;
+      if (booking.walk) {
+        if (tick !== booking.exit) footInterval = booking.walk.advance(footSlices);
+        setFoot(state, footInterval?.pose ?? booking.walk.pose);
+      }
+      if (!state.awaitingEntry) {
+        if (this.navigation?.feet) state.exitBody = run.id;
+        this.transitions.push({ kind: "service.alighted", agent: id, service: trip.line, body: run.id, stop: trip.alight,
+          ...footFields(state) });
+        run.passengers.delete(id);
+        delete state.body;
+        state.stage = "egress";
+        booking.exit ??= tick;
+      }
     }
     let completed = 0;
     if (state.stage === "access") {
@@ -139,7 +149,7 @@ export class ScheduledServices {
       completed = trip.access_ticks + travelled;
     } else {
       if (booking.walk && tick !== booking.exit) {
-        footInterval = booking.walk.advance(footSlices);
+        footInterval ??= booking.walk.advance(footSlices);
         footOffset = trip.access_ticks + booking.duration;
         footDuration = trip.exit_ticks;
         setFoot(state, footInterval.pose);
@@ -186,6 +196,7 @@ export class ScheduledServices {
       if (run.moving) continue;
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
       if (tick - run.since < stop.dwell_ticks) continue;
+      if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index)) continue;
       const next = stops[(run.index + 1) % stops.length];
       run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via);
     }

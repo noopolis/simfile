@@ -32,6 +32,10 @@ real directed links. A route's optional walking course, a scheduled ride's
 access and exit, and the two stationary ends of a private path can use this
 same graph. The public README specifies live changes and pedestrian samples.
 
+Navigation can declare `foot_spacing`, local diameters in `foot_clearance`, initially occupied nodes in
+`foot_starts`, and `single_file` section IDs. Each walking binding can
+declare individual `by_agent` gates for actors starting or ending apart.
+
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

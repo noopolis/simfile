@@ -134,9 +134,10 @@ const emitRuleActionEvents = (
       ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
     };
     for (const agent of riders) {
+      spatial.clearance?.navigation?.feet?.vacate(agent);
       delete spatial.presence[agent];
       spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks,
-        ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.pose) });
+        ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(agent)!.pose) });
       if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(agent)!, tick);
     }
     if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, riders, tick, spatial.transit, causeEventIds);

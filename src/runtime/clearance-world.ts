@@ -1,6 +1,6 @@
 import { fromStation, reverseCourse, reverseGates } from "../kernel/course.js";
 import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js";
-import { PrivateFoot } from "./private-foot.js";
+import { PrivateFootParty } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
 import { guidance, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
 import { ScheduledServices } from "./scheduled-services.js";
@@ -10,7 +10,7 @@ import type { BodySample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;
 interface Journey extends GuidedTrip {
-  foot?: PrivateFoot;
+  foot?: PrivateFootParty;
   riders: readonly string[];
   departed: number;
   destination: string;
@@ -134,7 +134,7 @@ export class ClearanceWorld {
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
       totalSteps: slicesPerTick * duration, motion: [0] };
     if (this.navigation && (binding.access || binding.exit))
-      trip.foot = new PrivateFoot(this.navigation, binding, reverse, path, duration);
+      trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, duration, riders);
     if (via && this.navigation) {
       trip.navigation = guidance(path, via, trip.totalSteps);
       if (!trip.foot?.approaching) refreshNavigation(trip, this.navigation, body.at);
@@ -155,21 +155,28 @@ export class ClearanceWorld {
     this.bodies.get(body)?.journey?.foot?.observe(state, tick);
   }
 
-  startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): FootJourney {
-    const trip = new FootJourney(this.navigation!, binding, reverse, ticks);
-    this.walks.set(trip, riders);
-    return trip;
+  startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
+    const out = new Map<string, FootJourney>();
+    const parties = this.navigation!.feet || binding.by_agent ? riders.map(id => [id]) : [riders];
+    for (const party of parties) {
+      const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest");
+      this.walks.set(walk, party);
+      for (const id of party) out.set(id, walk);
+    }
+    return out;
   }
 
   // Reserve swept space for one slice at a time. Each later mover sees the space
   // occupied at the start plus everything already traversed in this slice.
   advance(tick: number, transit: Map<string, TransitState>): void {
+    this.navigation?.feet?.begin(tick);
     for (const trip of this.exiting) {
       const foot = trip.foot!;
       foot.beginTick();
       const motion = footMotion({ progressAt: fraction => foot.progress(trip, fraction) });
       for (const id of trip.riders) {
-        const state = transit.get(id)!;
+        const state = transit.get(id);
+        if (!state) continue;
         state.motion = motion;
         state.progress = motion.at(-1)!;
         foot.observe(state, tick);

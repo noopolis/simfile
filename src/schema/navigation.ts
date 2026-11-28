@@ -20,6 +20,15 @@ export function validateNavigation(world: Simfile): void {
     for (const change of network.changes ?? []) {
       if (!sections.has(change.section)) throw new Error("unknown navigation section " + change.section);
     }
+    if (network.foot_clearance && !network.foot_spacing) throw new Error("foot_clearance requires foot_spacing");
+    for (const key of Object.keys(network.foot_clearance ?? {}))
+      if (!network.nodes[Number(key)]) throw new Error("invalid foot clearance node " + key);
+    if (network.foot_starts && !network.foot_spacing) throw new Error("foot_starts requires foot_spacing");
+    for (const [id,node] of Object.entries(network.foot_starts ?? {}))
+      if (!network.nodes[node] || !Object.hasOwn(world.presence,id)) throw new Error("invalid initial foot position for " + id);
+    if (network.single_file?.length && !network.foot_spacing) throw new Error("single_file requires foot_spacing");
+    for (const section of network.single_file ?? [])
+      if (!sections.has(section)) throw new Error("unknown single-file section " + section);
   }
 
   function meets(node: number, pose: number[] | undefined): boolean {
@@ -49,6 +58,7 @@ export function validateNavigation(world: Simfile): void {
   for (const [id, route] of Object.entries(world.routes)) {
     function walk(binding?: WalkingCourse): void {
       if (!binding) return;
+      for (const variant of Object.values(binding.by_agent ?? {})) walk(variant);
       validate(binding.via, undefined, id);
       const reverse = binding.reverse_via;
       if (reverse && (!meets(reverse[0][1], network?.nodes[binding.via.at(-1)![1]]) ||
@@ -70,6 +80,11 @@ export function validateNavigation(world: Simfile): void {
       walk(binding.access);
       walk(binding.exit);
       function parking(path: ClearanceCourse, reverse: boolean, access?: WalkingCourse, exit?: WalkingCourse): void {
+        for (const id of new Set([...Object.keys(access?.by_agent ?? {}), ...Object.keys(exit?.by_agent ?? {})])) {
+          const entry = access?.by_agent?.[id] ?? (access && { via: access.via, reverse_via: access.reverse_via });
+          const leave = exit?.by_agent?.[id] ?? (exit && { via: exit.via, reverse_via: exit.reverse_via });
+          parking(path, reverse, entry, leave);
+        }
         const first = access ? stationaryShare(path, false) : 0, last = exit ? stationaryShare(path, true) : 0;
         if ((access && !first) || (exit && !last) || first + last >= 1)
           throw new Error("physical parking transfers require stationary ends around a moving course on " + id);

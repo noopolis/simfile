@@ -4,29 +4,14 @@ import { guidance, refreshNavigation, reported, type GuidedTrip } from "./naviga
 import type { NavigationWorld } from "./navigation-world.js";
 import type { FootPose, TransitState } from "./types.js";
 
-export const footSlices = 48;
+import { footLane, footPosition, type FootLane } from "./foot-lanes.js";
+import { footSlices, type FootAccount, type FootKnot } from "./foot-traffic.js";
+
+export { footSlices };
 const epsilon = 1e-10;
 
-// Quantization gives both native and web engines the same published heading at corners.
-function facing(path: ClearanceCourse, index: number, from: BodyPose): number {
-  for (let i = index; i < path.length; i++) {
-    const dx = path[i][1] - from[0], dz = path[i][3] - from[2];
-    if (Math.abs(dx) + Math.abs(dz) > epsilon) return Math.round(Math.atan2(dz, dx) * 1e10) / 1e10;
-  }
-  for (let i = index - 1; i >= 0; i--) {
-    const dx = from[0] - path[i][1], dz = from[2] - path[i][3];
-    if (Math.abs(dx) + Math.abs(dz) > epsilon) return Math.round(Math.atan2(dz, dx) * 1e10) / 1e10;
-  }
-  return from[3];
-}
-
-function footPose(path: ClearanceCourse, progress: number): BodyPose {
-  const at = poseOnCourse(path, progress);
-  at[3] = facing(path, upperBound(path, progress), at);
-  return at;
-}
-
 export function footFields(state: Partial<FootPose>): Partial<FootPose> {
+  if (state.awaitingEntry) return { awaitingEntry: true, navigation: state.navigation };
   if (!state.at) return {};
   return {
     at: state.at, ...(state.trail && { trail: state.trail, trailTimes: state.trailTimes }),
@@ -36,13 +21,14 @@ export function footFields(state: Partial<FootPose>): Partial<FootPose> {
 
 export function transitFootFields(state: TransitState) {
   return {
-    ...footFields(state), ...(state.footStage && { footStage: state.footStage, footProgress: state.footProgress }),
+    ...footFields(state), ...(state.exitBody && { exitBody: state.exitBody }), ...(state.footStage && { footStage: state.footStage, footProgress: state.footProgress }),
     ...(state.footSegments && { footSegments: state.footSegments })
   };
 }
 
 export function setFoot(state: TransitState, sample?: FootPose): void {
   delete state.at;
+  delete state.awaitingEntry;
   delete state.trail;
   delete state.trailTimes;
   delete state.navigation;
@@ -66,7 +52,10 @@ export function footMotion(interval: Pick<FootInterval, "progressAt">): number[]
 export class FootJourney {
   readonly trip: GuidedTrip;
   private readonly world: NavigationWorld;
-  constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number) {
+  private account?: FootAccount;
+  private lane?: { source: ClearanceCourse; lane: FootLane };
+  constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release") {
+    binding = binding.by_agent?.[actor] ?? binding;
     const via: NavigationGates = reverse ? binding.reverse_via ?? reverseGates(binding.via)! : binding.via;
     const path: ClearanceCourse = via.map(([p, node]) => [p, ...world.nodes[node]]);
     if (path[0][0] > 0) path.unshift([0, ...fromStation(path[0])]);
@@ -75,18 +64,34 @@ export class FootJourney {
     this.world = world;
     this.trip = { path, totalSteps, progressSteps: 0, navigation: guidance(path, via, totalSteps) };
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
+    const hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1);
+    if (world.feet) this.account = world.feet.join(actor, hold, () => {
+      const t = this.trip;
+      if (t.navigation!.version !== world.version) refreshNavigation(t, world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
+      if (this.lane?.source !== t.path) {
+        const lane = footLane(t, world);
+        if (this.lane && this.account?.at) lane.path[0] = [0,...this.account.at];
+        this.lane = { source: t.path, lane };
+      }
+      return { trip: t, lane: this.lane.lane };
+    });
   }
+  release(): void { if (this.account) this.world.feet!.release(this.account); }
   get progress(): number { return reported(this.trip); }
   get done(): boolean { return this.trip.progressSteps === this.trip.totalSteps; }
   get remaining(): number { return (this.trip.totalSteps - this.trip.progressSteps) / footSlices; }
   get pose(): FootPose {
     const t = this.trip;
-    const navigation = t.stopAt !== undefined && t.progressSteps >= t.stopAt ? "blocked" : t.navigation?.detour ? "detour" : undefined;
-    return { at: footPose(t.path, t.progressSteps / t.totalSteps), ...(navigation && { navigation }) };
+    const navigation = t.stopAt !== undefined && t.progressSteps >= t.stopAt ? "blocked"
+      : this.account && (!this.account.at || this.account.crowded) ? "crowded" : t.navigation?.detour ? "detour" : undefined;
+    if (this.account && !this.account.at) return { awaitingEntry: true, ...(navigation && { navigation }) };
+    return { at: this.account?.at ?? footPosition(t.path, t.progressSteps / t.totalSteps), ...(navigation && { navigation }) };
   }
 
-  advance(budget: number): FootInterval {
+  advance(budget: number, from = 0): FootInterval {
     const t = this.trip;
+    if (this.account && this.done) return { pose: this.pose, used: 0, progressAt: () => 1 };
+    if (this.account) return this.physical(this.world.feet!.run(this.account, from, budget), from, budget);
     if (t.navigation!.version !== this.world.version)
       refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     const start = t.progressSteps;
@@ -97,24 +102,61 @@ export class FootJourney {
     const used = this.done ? Math.min(budget, end - start) : budget;
     const progressAt = (fraction: number) => reported(t, Math.min(end, start + fraction * budget) / t.totalSteps);
     if (!(end > start)) return { pose, used, progressAt };
-    const trail = [footPose(t.path, start / t.totalSteps)], times = [0];
+    const trail = [footPosition(t.path, start / t.totalSteps)], times = [0];
     for (let i = upperBound(t.path, start / t.totalSteps); i < t.path.length; i++) {
       const [progress] = t.path[i];
       const time = (progress * t.totalSteps - start) / budget;
       if (progress >= end / t.totalSteps) break;
-      if (time > 0 && time < 1) { trail.push(footPose(t.path, progress)); times.push(time); }
+      if (time > 0 && time < 1) { trail.push(footPosition(t.path, progress)); times.push(time); }
     }
     const fraction = Math.min(1, (end - start) / budget);
     if (fraction < 1 - epsilon && fraction > times.at(-1)!) {
-      trail.push(pose.at);
+      trail.push(pose.at!);
       times.push(fraction);
     }
-    trail.push(pose.at);
+    trail.push(pose.at!);
     times.push(1);
     const first = trail[0];
     if (trail.some(p => p[0] !== first[0] || p[1] !== first[1] || p[2] !== first[2] || Math.abs(angle(p[3], first[3])) > epsilon)) {
       pose.trail = trail;
       pose.trailTimes = times;
+    }
+    return { pose, used, progressAt };
+  }
+
+  private physical(knots: FootKnot[], from: number, budget: number): FootInterval {
+    const t = this.trip, last = knots.at(-1)!;
+    t.progressSteps = last.step;
+    const used = this.done ? Math.min(budget, last.time - from) : budget;
+    const progressAt = (fraction: number) => {
+      const time = from + fraction * budget;
+      let lo = 0, hi = knots.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (knots[mid].time <= time) lo = mid + 1; else hi = mid;
+      }
+      const a = knots[Math.max(0, lo - 1)], b = knots[lo];
+      const step = b && b.time > a.time ? a.step + (b.step-a.step) * Math.max(0, (time-a.time)/(b.time-a.time)) : a.step;
+      return reported(t, step/t.totalSteps);
+    };
+    const pose = this.pose;
+    if (pose.at && (!knots[0].at || knots.some(k => k.step !== knots[0].step))) {
+      const trail: BodyPose[] = [], times: number[] = [];
+      for (const {at,time} of knots) {
+        if (!at) continue;
+        const f = Math.min(1, Math.max(0, (time-from)/budget));
+        if (f === times.at(-1)) { trail[trail.length-1] = at; continue; }
+        // Publish only corners, pauses and changes in speed.
+        if (trail.length > 1) {
+          const n = trail.length-1, a = trail[n-1], b = trail[n], k = (times[n]-times[n-1])/(f-times[n-1]);
+          if ([0,1,2].every(j => Math.abs(b[j]-a[j]-(at[j]-a[j])*k) < 1e-8) && Math.abs(angle(a[3],b[3])) < 1e-8) {
+            trail.pop(); times.pop();
+          }
+        }
+        trail.push(at); times.push(f);
+      }
+      if (times.at(-1)! < 1) { trail.push(pose.at); times.push(1); }
+      if (trail.length > 1) { pose.trail = trail; pose.trailTimes = times; }
     }
     return { pose, used, progressAt };
   }
