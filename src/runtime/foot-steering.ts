@@ -84,7 +84,8 @@ export function steerFoot(
     const gain = length(start, goal) - length(p, goal),
       away = length(p, blocker) - length(start, blocker);
     const score = yieldWay ? away + 0.16 * gain : gain + 0.12 * away;
-    if (score < diameter * 0.012 || score <= bestScore || !space.free(owner, start, p, Math.max(diameter, lane.size(projection)))) return;
+    if (score < diameter * 0.012 || score <= bestScore) return;
+    if (!space.free(owner, start, p, ...lane.sweepSize(position, projection, diameter, lane.size(projection)))) return;
     bestScore = score;
     best = { p: projection, at: p };
   }

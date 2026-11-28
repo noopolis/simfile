@@ -192,8 +192,7 @@ export class FootTraffic {
     return (this.slices[i] ??= { space: new FootSpace(this.maximum, this.fixed), ahead: new FootSpace(this.maximum), gates: new Map() });
   }
 
-  // A private vehicle can reach its destination partway through a tick.
-  // Its passengers use the very same timed reservations as the walks already stepped.
+  // Mid-tick vehicle arrivals share the reservations made by walkers at the start of the tick.
   run(token: FootAccount, from: number, budget: number): FootKnot[] {
     if (token.plan && from === 0) return token.plan;
     const w = this.walker(token),
@@ -214,8 +213,7 @@ export class FootTraffic {
     return w.knots;
   }
 
-  // Reserve a short physical exit around the next bend. Following feet cannot
-  // occupy the space the leading walker is about to round back into.
+  // Reserve the next bend so following feet leave room for the leading walker to turn.
   private protectExit(w: Walker, slice: Slice): void {
     const lane = w.lane.side(w.token.side),
       total = w.trip.totalSteps,
@@ -242,10 +240,14 @@ export class FootTraffic {
       b = to / w.trip.totalSteps;
     if (!openFootGates(w.token, w.step, w.lane.gates, slice.gates, a, b, priority)) return false;
     let prev = start,
+      progress = a,
       diameter = w.lane.size(a);
     for (const mark of sweep(w, from, to, side)) {
-      const nextDiameter = w.lane.size(mark.step / w.trip.totalSteps);
-      const contact = slice.space.blocker(w.token, prev, mark.at, Math.max(diameter, nextDiameter));
+      const p = mark.step / w.trip.totalSteps,
+        nextDiameter = w.lane.size(p);
+      const sizes = w.lane.sweepSize(progress, p, diameter, nextDiameter);
+      progress = p;
+      const contact = slice.space.blocker(w.token, prev, mark.at, ...sizes);
       if (contact) {
         if (priority) {
           w.token.yieldsTo = contact;
@@ -253,7 +255,7 @@ export class FootTraffic {
         }
         return false;
       }
-      const ahead = slice.ahead?.blocker(w.token, prev, mark.at, Math.max(diameter, nextDiameter)) as FootAccount | undefined;
+      const ahead = slice.ahead?.blocker(w.token, prev, mark.at, ...sizes) as FootAccount | undefined;
       if (ahead && ahead.yieldsTo !== w.token && to > from) return false;
       diameter = nextDiameter;
       prev = mark.at;
@@ -351,7 +353,8 @@ export class FootTraffic {
             Math.max(before / w.trip.totalSteps, avoid.p)
           )
         ) {
-          slice.space.occupy(w.token, start, avoid.at, Math.max(w.token.diameter, w.lane.size(avoid.p)));
+          const sizes = w.lane.sweepSize(before / w.trip.totalSteps, avoid.p, w.token.diameter, w.lane.size(avoid.p));
+          slice.space.occupy(w.token, start, avoid.at, ...sizes);
           w.at = avoid.at;
           w.token.here = avoid.at;
           w.token.diameter = w.lane.size(avoid.p);
@@ -364,10 +367,13 @@ export class FootTraffic {
     }
     if (!steered && next > before + eps) {
       w.token.waitsFor = undefined;
-      let prev = start;
+      let prev = start,
+        progress = before / w.trip.totalSteps;
       for (const mark of sweep(w, before, next)) {
-        const nextDiameter = w.lane.size(mark.step / w.trip.totalSteps);
-        slice.space.occupy(w.token, prev, mark.at, Math.max(w.token.diameter, nextDiameter));
+        const p = mark.step / w.trip.totalSteps,
+          nextDiameter = w.lane.size(p);
+        slice.space.occupy(w.token, prev, mark.at, ...w.lane.sweepSize(progress, p, w.token.diameter, nextDiameter));
+        progress = p;
         w.token.diameter = nextDiameter;
         w.knots.push({ time: Math.min(end, time + mark.step - before), step: mark.step, at: mark.at });
         prev = mark.at;

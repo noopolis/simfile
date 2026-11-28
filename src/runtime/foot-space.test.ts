@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
+import { FootSpace } from "./foot-space.js";
 import type { BodyPose, NavigationGates, NavigationSpec } from "../schema/movement.js";
 
 const nodes: BodyPose[] = [
@@ -172,4 +173,19 @@ test("small adjoining rooms admit scaled bodies and interpolate into full-size s
       }),
     /overlapping initial foot/
   );
+});
+
+test("a body grows along its actual doorway sweep while preserving clearance on both ends and between them", () => {
+  const occupied = new FootSpace(1),
+    person = {},
+    from: BodyPose = [0, 0, 0, 0],
+    away: BodyPose = [0, 0, -1, 0];
+  occupied.occupy({}, [0, 0, 0.2, 0], [0, 0, 0.2, 0], 0.1);
+  assert.ok(occupied.free(person, from, away, 0.3, 0.9));
+  assert.equal(occupied.free(person, [0, 0, 0.06, 0], away, 0.3, 0.9), false);
+  assert.equal(occupied.free(person, from, [0, 0, -0.1, 0], 0.3, 0.9), false);
+  const crossing = new FootSpace(1);
+  crossing.occupy({}, [0, 0, 0, 0], [4, 0, 0, 0], 0.2, 0.8);
+  assert.equal(crossing.free(person, [2, 0.25, -2, 0], [2, 0.25, 2, 0], 0.3, 0.1), false);
+  assert.ok(crossing.free(person, [2, 0.6, -2, 0], [2, 0.6, 2, 0], 0.3, 0.1));
 });

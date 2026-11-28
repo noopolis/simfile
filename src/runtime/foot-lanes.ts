@@ -17,6 +17,7 @@ export interface FootLane {
   path: ClearanceCourse;
   gates: FootGate[];
   size(progress: number): number;
+  sweepSize(from: number, to: number, startDiameter: number, endDiameter: number): [number, number];
   side(lane: number): ClearanceCourse;
 }
 const length = (a: BodyPose, b: BodyPose) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -30,6 +31,19 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
     arc = [0],
     widths: number[] = [];
   const sizes = via.map(([, node]) => world.feet!.nodeSize(node));
+  // On ordinary links reserve the larger body throughout its stride. At an
+  // abrupt scale transition that would reach back into the smaller room,
+  // so preserve the two end diameters of its swept body instead.
+  const tapered = via.slice(1).flatMap(([end, node], i) => {
+    const [start, previous] = via[i];
+    return Math.abs(sizes[i + 1] - sizes[i]) > length(world.nodes[previous], world.nodes[node]) ? [[start, end]] : [];
+  });
+  function sweepSize(from: number, to: number, startDiameter: number, endDiameter: number): [number, number] {
+    const middle = (from + to) / 2;
+    if (startDiameter !== endDiameter && tapered.some(([start, end]) => start <= middle && middle <= end)) return [startDiameter, endDiameter];
+    const diameter = Math.max(startDiameter, endDiameter);
+    return [diameter, diameter];
+  }
   const constantSize = sizes.every((value) => value === sizes[0]);
   function size(progress: number): number {
     if (constantSize) return sizes[0];
@@ -153,7 +167,7 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       );
     return lanes.get(factor)!;
   }
-  return { path, gates, size, side };
+  return { path, gates, size, side, sweepSize };
 }
 
 export function footPosition(course: ClearanceCourse, progress: number): BodyPose {
