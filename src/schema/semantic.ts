@@ -148,7 +148,9 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   for (const [id, body] of Object.entries(simfile.bodies ?? {})) {
     if (body.service) {
       const start = lines[body.service.line]?.stops.find(stop => stop.id === body.service!.start);
-      if (!start || !matchingServicePose(body.at, start.path[0].slice(1))) throw Error("invalid starting stop or pose for body " + id);
+      // A service body starts in the bay of its starting stop, or parked in its own stall.
+      const parked = body.stall && matchingServicePose(body.at, body.stall);
+      if (!start || (!parked && !matchingServicePose(body.at, start.path[0].slice(1)))) throw Error("invalid starting stop or pose for body " + id);
     }
     if (body.place !== undefined && !placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
   }

@@ -46,6 +46,8 @@ export class ScheduledServices {
   private readonly lines = new Map<string, Line>();
   private readonly runs = new Map<string, Run>();
   private readonly bookings = new Map<string, Booking>();
+  // The last tick a run left each stop, so bodies leaving stalls take the bay one at a time.
+  private readonly departures = new Map<string, number>();
   readonly transitions: Transition[] = [];
 
   constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>,
@@ -177,7 +179,8 @@ export class ScheduledServices {
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
       onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
-    skipped: (id: string) => number = () => 0): void {
+    skipped: (id: string) => number = () => 0,
+    stalled: (id: string) => boolean = () => false): void {
     for (const run of this.runs.values()) {
       delete run.motion;
       if (!run.moving) continue;
@@ -203,6 +206,8 @@ export class ScheduledServices {
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
       if (tick - run.since < stop.dwell_ticks) continue;
       if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index)) continue;
+      const bay = run.line + "/" + stop.id;
+      if (stalled(run.id) && (this.departures.get(bay) ?? -Infinity) >= tick - 1) continue;
       const next = stops[(run.index + 1) % stops.length];
       // Later legs, in order, for when a closure cuts off the next stop.
       const onward = [];
@@ -212,6 +217,7 @@ export class ScheduledServices {
         onward.push({ to: stops[(run.index + k + 1) % stops.length].id, path: leg.path, via: leg.via, ticks: leg.travel_ticks });
       }
       run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via, onward);
+      if (run.moving) this.departures.set(bay, tick);
     }
   }
 

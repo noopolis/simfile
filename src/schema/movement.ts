@@ -14,6 +14,8 @@ export const simfileBodySchema = z.object({
   place: simfileIdentifierSchema.optional(),
   service: z.object({ line: z.string().min(1), start: z.string().min(1) }).strict().optional(),
   at: bodyPoseSchema,
+  // The body's own parking pose. A body parked there pulls into the start of a path before departing.
+  stall: bodyPoseSchema.optional(),
   size: z.tuple([size, size, size])
 }).strict().refine(body => !!body.service || !!body.place, { message: "a stationary body requires a place" });
 const station = z.tuple([finite.min(0).max(1), finite, finite, finite, finite]);

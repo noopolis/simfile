@@ -40,6 +40,18 @@ interface Body {
   footprint: Envelope;
   heldAtStop?: boolean;
   skipped?: number;
+  stall?: BodyPose;
+}
+
+// A body parked in its stall first pulls into the start of the path, over one tick.
+function fromStall(stall: BodyPose, path: ClearanceCourse, via: NavigationGates | undefined, steps: number) {
+  const share = slicesPerTick / (steps + slicesPerTick);
+  const scale = (p: number) => share + (1 - share) * p;
+  return {
+    path: [[0, ...stall], ...path.map(([p, ...pose]) => [scale(p), ...pose])] as ClearanceCourse,
+    via: via?.map(([p, node]) => [scale(p), node]) as NavigationGates | undefined,
+    steps: steps + slicesPerTick
+  };
 }
 
 function approaching(body: Body): Forecast {
@@ -133,7 +145,8 @@ export class ClearanceWorld {
       const footprint = sweptEnvelope(spec.size, [spec.at]);
       for (const existing of this.bodies.values())
         if (overlaps(footprint, existing.footprint)) throw new Error("overlapping initial bodies " + id + " and " + existing.id);
-      this.bodies.set(id, { id, ...spec, place: spec.service?.start ?? spec.place, at: [...spec.at], footprint, waiting: false });
+      this.bodies.set(id, { id, ...spec, place: spec.service?.start ?? spec.place, at: [...spec.at], footprint, waiting: false,
+        ...(spec.stall && { stall: [...spec.stall] as BodyPose }) });
     }
   }
 
@@ -153,10 +166,15 @@ export class ClearanceWorld {
       path = back;
       via = binding.reverse_via ?? reverseGates(via);
     }
-    // A body can only be collected where it was left, including its bay and orientation.
-    if (!samePose(body.at, poseOnCourse(path, 0), .012)) return false;
+    // A body can only be collected where it was left, including its bay and orientation,
+    // or from its own stall, from which it first pulls into the bay.
+    let steps = slicesPerTick * duration;
+    if (!samePose(body.at, poseOnCourse(path, 0), .012)) {
+      if (!body.stall || !samePose(body.at, body.stall, .012) || binding.access || binding.exit) return false;
+      ({ path, via, steps } = fromStall(body.stall, path, via, steps));
+    }
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
-      totalSteps: slicesPerTick * duration, motion: [0] };
+      totalSteps: steps, motion: [0] };
     if (this.navigation && (binding.access || binding.exit))
       trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, duration, riders);
     if (via && this.navigation) {
@@ -228,7 +246,8 @@ export class ClearanceWorld {
     this.advanceBodies(tick, transit);
     this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
       (id, from, to, path, duration, via, onward) => this.depart({ body: id, path, via }, false, from, to, tick, duration, [], onward),
-      id => this.bodies.get(id)!.skipped ?? 0);
+      id => this.bodies.get(id)!.skipped ?? 0,
+      id => { const body = this.bodies.get(id)!; return !!body.stall && samePose(body.at, body.stall, .012); });
   }
 
   private advanceBodies(tick: number, transit: Map<string, TransitState>): void {

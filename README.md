@@ -238,6 +238,14 @@ A move can take companions, for example
 Everyone boards together from the same place. If a rider is elsewhere or
 already travelling, the whole group stays on its current course.
 
+A body can declare its own parking pose, `stall: [x, y, z, heading]`, apart
+from the start of any path. A body parked there departs by first pulling into
+the start of its path over one tick, then follows the path as usual. A service
+body may start in its stall instead of the bay of its starting stop, so a fleet
+waits in distinct stalls. Bodies leaving stalls take a stop's bay one at a
+time: a stall departure waits until two ticks after the last departure from
+that stop. Stalls apply to bodies without walking `access` or `exit` courses.
+
 A circulating service can name one of its stops as its `terminal`. Its
 `dwell_ticks` sets the layover before the next departure. While a body
 is there its sample includes `layoverUntil`, the earliest departure tick.
