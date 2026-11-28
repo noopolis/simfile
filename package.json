@@ -70,6 +70,10 @@
       "types": "./dist/viewer-extension/descriptor.d.ts",
       "import": "./dist/viewer-extension/descriptor.js"
     },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js"
+    },
     "./test-support/locked-port": {
       "types": "./dist/test-support/lockedPort.d.ts",
       "import": "./dist/test-support/lockedPort.js"

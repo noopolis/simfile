@@ -1,199 +1,254 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  eventsForElement,
   focusAndOpenPortal,
   loadTimeline,
+  membraneForRef,
+  membraneForRepresentative,
+  pause,
   setActivePanel,
   setCursor,
   setLoadError,
+  setOpenPortals,
   useTimelineStore,
-  type RunTimeline,
 } from "../store/timeline.js";
 import { applyDeepLink, parseDeepLink, startDeepLinkSync } from "../store/deepLink.js";
 import { ScrubBar } from "../chrome/ScrubBar.js";
 import { derivePlaybackCadence } from "../chrome/playbackCadence.js";
 import { StorylinePortal } from "../portals/StorylinePortal.js";
-import { ActionFeedPane } from "./ActionFeedPane.js";
-import { AsciiMap } from "./AsciiMap.js";
-import { actionLogUpToTick, buildActionLog, type ActionLog } from "./actionLog.js";
-import { ChatPane, MindsRail } from "./ReplayPanes.js";
-import { ReplayPrimaryPane } from "./ReplayPrimaryPane.js";
 import {
-  EngineProvenanceBadge,
-  ProvenancePanel,
-  SpreadReadout,
-  VariableGaugeRail,
-  VerdictStrip,
-  useProvenancePanel,
-  type RunMeta,
-} from "./RunMetaPanels.js";
-import { defaultRenderSettings } from "./renderSettings.js";
-import { firstAppearanceGlowScopes, seedSpreadEventIds, utteredEventIds } from "./spreadModel.js";
+  DefaultRunStage,
+  GenericMetricsStage,
+  extractCausalVariableSamples,
+} from "./DefaultRunStage.js";
+import { actionLogUpToTick, buildActionLog, type ActionLog } from "./actionLog.js";
+import { EntitiesSidebar } from "./EntitiesSidebar.js";
+import { ChatPane } from "./ReplayPanes.js";
+import { ReplayPrimaryPane } from "./ReplayPrimaryPane.js";
+import { ProvenancePanel, type RunMeta } from "./RunMetaPanels.js";
+import { RunReplayTopbar } from "./RunReplayTopbar.js";
+import {
+  SimfileRunsStage,
+  WorkspaceNav,
+  buildWorkspaceGroups,
+  shortRunLabel,
+  type WorkspaceCatalog,
+} from "./WorkspaceNav.js";
+import { seedSpreadEventIds, utteredEventIds } from "./spreadModel.js";
 import { tickAtCursor } from "./variableModel.js";
 import { buildViewerWorld, viewerSkins } from "./worldModel.js";
 import { buildWorldMapRendererFrame } from "./worldMapRendererFrame.js";
-import { worldMapPresentationTick } from "./worldMapRendererCatalog.js";
-import { fetchSealedRunLifecycle } from "./runLifecycle.js";
-import { initialReplayPanel } from "./replayPanel.js";
+import { selectWorldMapRenderer, worldMapPresentationTick } from "./worldMapRendererCatalog.js";
+import { hasMeaningfulConversation, initialReplayPanel } from "./replayPanel.js";
 import {
-  livePendingProvenance,
-  liveTimeline,
-  readRunFrameSse,
-} from "./runLiveClient.js";
-import { sealedReplayTimeline } from "./spatialReplayTimeline.js";
-import type { ViewerContractTrace, ViewerWorldResponse } from "./types.js";
+  fetchJson,
+  fetchRecordedRun,
+  fetchWorkspaceCatalog,
+  readUrlRunParam,
+  streamLiveRun,
+  writeUrlRunParam,
+} from "./runReplayLoader.js";
+import type { ViewerContractTrace } from "./types.js";
 import "../styles-replay.css";
 
-/**
- * The run-replay hybrid shell (`VIEW_DESIGN.md` two-layer rule + rule 7):
- * the existing GlyphCSS map on one side, the placeless room chat and minds
- * rail (`ReplayPanes.tsx`) as time-linked panes, a stack of storyline
- * portals (`StorylinePortal.tsx`, one mechanism for every element kind), a
- * verdict/provenance readout ported from the retired bespoke run page
- * (`RunMetaPanels.tsx`), and one global `ScrubBar` — every pane reads its
- * "as of" slice from `timelineStore`. This is a sibling of `App.tsx` (the
- * world/live console), selected by `main.tsx` from
- * `/api/state.mode === "run-replay"` — `App.tsx` itself is untouched.
- */
-
-const fetchJson = async <T,>(url: string): Promise<T> => {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`GET ${url} failed with ${response.status}`);
-  return response.json() as Promise<T>;
-};
-
 const ignoreSelection = (): void => {};
+
+type ShellMode = "run-replay" | "run-live" | "workspace";
+type RightDrawer = "none" | "charts" | "details" | "provenance";
 
 export function RunReplayShell() {
   const { timeline, cursor, selection, activePanel, openPortals, loadError } = useTimelineStore();
   const [worldTrace, setWorldTrace] = useState<ViewerContractTrace | null>(null);
   const [worldError, setWorldError] = useState<string | null>(null);
   const [runMeta, setRunMeta] = useState<RunMeta | null>(null);
-  const [runMode, setRunMode] = useState<"run-replay" | "run-live" | null>(null);
+  const [runMode, setRunMode] = useState<ShellMode | null>(null);
+  const [workspaceCatalog, setWorkspaceCatalog] = useState<WorkspaceCatalog | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | undefined>();
+  const [activeRunId, setActiveRunId] = useState<string | undefined>();
+  const [loadingRunId, setLoadingRunId] = useState<string | undefined>();
+  const [openingSimfile, setOpeningSimfile] = useState(false);
   const [skippedFrames, setSkippedFrames] = useState(0);
   const [sealed, setSealed] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [rightDrawer, setRightDrawer] = useState<RightDrawer>("none");
   const [presentationTick, setPresentationTick] = useState<number | undefined>();
-  const provenancePanel = useProvenancePanel();
   const deepLinkApplied = useRef(false);
+  const loadSeqRef = useRef(0);
+
+  const selectSimfileGroup = useCallback((groupId: string): void => {
+    loadSeqRef.current += 1;
+    pause();
+    setSelectedGroupId(groupId);
+    setActiveRunId(undefined);
+    setLoadingRunId(undefined);
+    setRightDrawer("none");
+    setOpenPortals([]);
+    setPresentationTick(undefined);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("run")) {
+      url.searchParams.delete("run");
+      window.history.pushState({ groupId }, "", url.toString());
+    }
+  }, []);
+
+  const openLocalSimfile = useCallback(async (): Promise<void> => {
+    setOpeningSimfile(true);
+    try {
+      const response = await fetch("/api/workspace/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json() as {
+        cancelled?: boolean;
+        error?: string;
+        groupId?: string;
+        catalog?: WorkspaceCatalog;
+      };
+      if (!response.ok) {
+        if (data.error) setLoadError(data.error);
+        return;
+      }
+      if (data.catalog) {
+        setWorkspaceCatalog(data.catalog);
+      }
+      if (!data.cancelled && data.groupId) {
+        selectSimfileGroup(data.groupId);
+      }
+    } finally {
+      setOpeningSimfile(false);
+    }
+  }, [selectSimfileGroup]);
+
+  const openRecordedRun = useCallback(async (runId?: string, syncUrl = false): Promise<void> => {
+    const seq = ++loadSeqRef.current;
+    pause();
+    setLoadingRunId(runId);
+    setLoadError("");
+    setOpenPortals([]);
+    setRightDrawer("none");
+    setPresentationTick(undefined);
+    try {
+      const loaded = await fetchRecordedRun(runId);
+      if (loadSeqRef.current !== seq) return;
+      loadTimeline(loaded.timeline);
+      setWorldTrace(loaded.worldTrace);
+      setWorldError(loaded.worldError);
+      setRunMeta(loaded.runMeta);
+      setActiveRunId(runId);
+      setActivePanel(initialReplayPanel(loaded.timeline, undefined, null));
+      if (syncUrl && runId) writeUrlRunParam(runId);
+    } catch (error) {
+      if (loadSeqRef.current !== seq) return;
+      setLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (loadSeqRef.current === seq) setLoadingRunId(undefined);
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const load = async (): Promise<void> => {
       const state = await fetchJson<{ mode?: string }>("/api/state");
-      const mode = state.mode === "run-live" ? "run-live" : "run-replay";
+      const mode: ShellMode = state.mode === "run-live"
+        ? "run-live"
+        : state.mode === "workspace"
+          ? "workspace"
+          : "run-replay";
       setRunMode(mode);
-      if (mode === "run-live") {
-        loadTimeline(liveTimeline([]));
-        const [world, meta] = await Promise.all([
-          fetchJson<ViewerWorldResponse>("/api/world"),
-          fetchJson<RunMeta>("/api/run-meta"),
-        ]);
-        setWorldTrace(world.trace);
-        setRunMeta({ ...meta, live: true, engineProvenance: livePendingProvenance });
-        const response = await fetch("/api/run-frames", { signal: controller.signal });
-        if (!response.ok) throw new Error(`GET /api/run-frames failed with ${response.status}`);
-        const samples: NonNullable<ViewerContractTrace["spatial_samples"]> = [];
-        const timing: NonNullable<RunMeta["timing"]> = [];
-        const refreshSealedLifecycle = async (): Promise<void> => {
-          const lifecycle = await fetchSealedRunLifecycle();
-          loadTimeline(sealedReplayTimeline(
-            lifecycle.timeline,
-            lifecycle.world.trace.spatial_samples,
-          ));
-          setWorldTrace(lifecycle.world.trace);
-          setRunMeta(lifecycle.runMeta);
-          setRunMode(lifecycle.mode);
-          setSealed(true);
-        };
-        await readRunFrameSse(response, (body) => {
-          if (typeof body.skippedFrames === "number") {
-            const skipped = body.skippedFrames;
-            setSkippedFrames((count) => count + skipped);
-          }
-          if (body.type === "header" && typeof body.simSecondsPerTick === "number") {
-            const simSecondsPerTick = body.simSecondsPerTick;
-            setRunMeta((current) => current ? { ...current, simSecondsPerTick } : current);
-            setWorldTrace((current) => current ? { ...current, tick_duration_ms: simSecondsPerTick * 1_000 } : current);
-          }
-          if (body.type === "frame" && typeof body.sample === "object" && body.sample !== null) {
-            const sample = body.sample as NonNullable<ViewerContractTrace["spatial_samples"]>[number];
-            samples.push(sample);
-            if (typeof body.timing === "object" && body.timing !== null) timing.push(body.timing as NonNullable<RunMeta["timing"]>[number]);
-            const objectIds = new Set(samples.flatMap((entry) => (entry.objects ?? []).map((object) => object.id)));
-            setWorldTrace((current) => current ? {
-              ...current,
-              agents: [
-                ...current.agents,
-                ...[...objectIds]
-                  .filter((id) => !current.agents.some((agent) => agent.id === id))
-                  .map((id) => ({ id, scope: id, label: id, detail: "Body placed from the live run's recorded motion track." })),
-              ],
-              spatial_samples: [...samples],
-            } : current);
-            loadTimeline(liveTimeline(samples));
-            setCursor(samples.length - 1);
-            setRunMeta((current) => current ? { ...current, timing: [...timing] } : current);
-          }
-          if (body.type === "viewer-extension-mismatch") {
-            setLoadError(typeof body.error === "string"
-              ? `viewer extension failed closed: ${body.error}`
-              : "viewer extension failed closed after seal");
-          }
-          if (body.type === "viewer-extension-data"
-            && typeof body.extensionData === "object" && body.extensionData !== null) {
-            setWorldTrace((current) => current ? {
-              ...current,
-              viewer_extension_data: body.extensionData as Readonly<Record<string, unknown>>,
-            } : current);
-          }
-          if (body.type === "sealed") {
-            void refreshSealedLifecycle().catch((error: unknown) => {
-              setLoadError(error instanceof Error ? error.message : String(error));
-            });
-          }
-        });
-      } else {
-        const [loadedTimeline, world, meta] = await Promise.all([
-          fetchJson<RunTimeline>("/api/timeline"),
-          fetchJson<ViewerWorldResponse>("/api/world"),
-          fetchJson<RunMeta>("/api/run-meta"),
-        ]);
-        loadTimeline(sealedReplayTimeline(loadedTimeline, world.trace.spatial_samples));
-        setWorldTrace(world.trace);
-        setRunMeta(meta);
+
+      if (mode === "workspace") {
+        setSidebarOpen(true);
+        const catalog = await fetchWorkspaceCatalog();
+        setWorkspaceCatalog(catalog);
+        const groups = buildWorkspaceGroups(catalog);
+        const requested = readUrlRunParam();
+        const requestedRun = requested
+          ? catalog.runs.find((run) => run.id === requested)
+          : undefined;
+        if (requestedRun) {
+          setSelectedGroupId(requestedRun.group);
+          await openRecordedRun(requestedRun.id, false);
+        } else {
+          setSelectedGroupId(groups[0]?.id);
+        }
+        return;
       }
+
+      if (mode === "run-live") {
+        await streamLiveRun(controller.signal, {
+          onCursor: setCursor,
+          onRunMeta: setRunMeta,
+          onSealed: (nextMode) => {
+            setRunMode(nextMode);
+            setSealed(true);
+          },
+          onSkippedFrames: (delta) => setSkippedFrames((count) => count + delta),
+          onTimeline: loadTimeline,
+          onWorldTrace: setWorldTrace,
+        });
+        return;
+      }
+
+      await openRecordedRun(undefined, false);
     };
+
     void load().catch((error: unknown) => {
-      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : String(error));
+      if (!controller.signal.aborted) {
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }
     });
     return () => controller.abort();
-  }, []);
-
-  useEffect(() => startDeepLinkSync(), []);
+  }, [openRecordedRun]);
 
   useEffect(() => {
-    // Deep-link restore (increment 2 rule 4) runs once, as soon as the
-    // timeline is loaded — `at` needs the loaded events to resolve an
-    // event id to its *current* `t`.
-    if (!timeline || deepLinkApplied.current) return;
+    if (runMode !== "workspace" || !workspaceCatalog) return;
+    const onPopState = () => {
+      const requested = readUrlRunParam();
+      const matched = requested
+        ? workspaceCatalog.runs.find((run) => run.id === requested)
+        : undefined;
+      if (matched) {
+        setSelectedGroupId(matched.group);
+        void openRecordedRun(matched.id, false);
+      } else {
+        setActiveRunId(undefined);
+        pause();
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [openRecordedRun, runMode, workspaceCatalog]);
+
+  useEffect(() => {
+    if (!timeline || runMode === "run-live" || runMode === "workspace" || deepLinkApplied.current) return;
     deepLinkApplied.current = true;
-    const params = parseDeepLink(window.location.search);
-    applyDeepLink(timeline, {
-      ...params,
-      panel: initialReplayPanel(timeline, params.panel, activePanel),
-    });
-  }, [timeline, activePanel]);
+    const parsed = parseDeepLink(window.location.search);
+    applyDeepLink(timeline, parsed);
+    setActivePanel(initialReplayPanel(timeline, parsed.panel, activePanel));
+    return startDeepLinkSync();
+  }, [timeline, runMode, activePanel]);
+
+  useEffect(() => {
+    if (openPortals.length > 0) setRightDrawer("none");
+  }, [openPortals]);
 
   const world = useMemo(() => (worldTrace ? buildViewerWorld(worldTrace) : null), [worldTrace]);
-  const spatialTickSpan = useMemo<{ firstTick?: number; lastTick?: number }>(() => {
-    const samples = worldTrace?.spatial_samples;
-    if (!samples || samples.length === 0) return {};
-    return { firstTick: samples[0]?.tick, lastTick: samples[samples.length - 1]?.tick };
+  const spatialTickSpan = useMemo(() => {
+    const samples = worldTrace?.spatial_samples ?? [];
+    if (samples.length === 0) return { firstTick: undefined, lastTick: undefined };
+    let firstTick = samples[0]!.tick;
+    let lastTick = samples[0]!.tick;
+    for (const sample of samples) {
+      if (sample.tick < firstTick) firstTick = sample.tick;
+      if (sample.tick > lastTick) lastTick = sample.tick;
+    }
+    return { firstTick, lastTick };
   }, [worldTrace]);
   const cadence = useMemo(
     () => derivePlaybackCadence({
       eventCount: timeline?.events.length ?? 0,
-      events: timeline?.events,
       firstTick: spatialTickSpan.firstTick,
       lastTick: spatialTickSpan.lastTick,
       tickDurationMs: worldTrace?.tick_duration_ms,
@@ -201,197 +256,270 @@ export function RunReplayShell() {
     }),
     [timeline, spatialTickSpan.firstTick, spatialTickSpan.lastTick, worldTrace?.tick_duration_ms],
   );
-
-  // The recursive membrane portal's outer-map affordance (VIEW_DESIGN.md rule
-  // 5) lives on each membrane representative's own agent body; there is no
-  // separate synthesized team node. `AsciiMap` renders that body with the "⤵"
-  // affordance. The scopes remain `undefined` on a leaf-only run — office-sim
-  // regression.
-  const descendableScopes = useMemo(() => {
-    if (!timeline?.membranes?.length) return undefined;
-    const scopes = new Set<string>();
-    for (const membrane of timeline.membranes) {
-      scopes.add(membrane.ref);
-      scopes.add(membrane.representative);
-    }
-    return scopes;
-  }, [timeline]);
-
   const selectedNode = useMemo(
     () => world?.nodes.find((node) => node.scope === selection) ?? world?.nodes[0] ?? null,
     [world, selection],
   );
   const skin = viewerSkins[0]!;
-  const caption = worldTrace?.rooms[0]?.access_hint;
-
-  // Increment 3: the seeded meme's spread, joined against the loaded timeline/world
-  // — all graceful-absence (empty sets / []) when the run has no seed declaration.
   const uttered = useMemo(() => utteredEventIds(runMeta?.seedSpread), [runMeta]);
   const spreadDotIds = useMemo(() => seedSpreadEventIds(runMeta?.seedSpread), [runMeta]);
-  const roomScope = worldTrace?.rooms[0]?.scope;
-  const glowScopes = useMemo(
-    () =>
-      new Set(
-        timeline
-          ? firstAppearanceGlowScopes({ spreadSummary: runMeta?.spreadSummary, timeline, cursor, roomScope })
-          : [],
-      ),
-    [timeline, runMeta, cursor, roomScope],
-  );
-
-  // The record's own world tick as of the scrub cursor, obtained from the one
-  // cursor-mapping owner and computed once for every tick-aware consumer.
-  // `undefined` means the record states no time at all.
-  const variableTick = useMemo(
-    () => (timeline ? tickAtCursor(timeline, cursor, cadence) : undefined),
-    [timeline, cursor, cadence],
-  );
-  const presentationTickAtCursor = useCallback(
-    (selectedCursor: number) => {
-      if (!timeline) return undefined;
-      const recordedTick = tickAtCursor(timeline, selectedCursor, cadence);
-      if (recordedTick !== undefined) return recordedTick;
-      if (!world || !selectedNode) return undefined;
-      return worldMapPresentationTick(buildWorldMapRendererFrame({
-        cursor: {
-          eventId: timeline.events[selectedCursor]?.eventId,
-          index: selectedCursor,
-          max: Math.max(0, timeline.events.length - 1),
-        },
-        extensionData: world.viewerExtensionData,
-        extensionIdentities: world.viewerExtensionIdentities,
-        nodes: world.nodes,
-        onSelect: ignoreSelection,
-        selectedNodeId: selectedNode.id,
-        spatialSamples: world.spatialSamples,
-        tick: spatialTickSpan.firstTick ?? 0,
-        tickDurationMs: world.tickDurationMs,
-      }));
-    },
-    [timeline, cadence, world, selectedNode, spatialTickSpan.firstTick],
-  );
+  const variableTick = useMemo(() => (timeline ? tickAtCursor(timeline, cursor, cadence) : undefined), [timeline, cursor, cadence]);
+  const presentationTickAtCursor = useCallback((selectedCursor: number) => {
+    if (!timeline) return undefined;
+    const recordedTick = tickAtCursor(timeline, selectedCursor, cadence);
+    if (recordedTick !== undefined) return recordedTick;
+    if (!world || !selectedNode) return undefined;
+    return worldMapPresentationTick(buildWorldMapRendererFrame({
+      cursor: { eventId: timeline.events[selectedCursor]?.eventId, index: selectedCursor, max: Math.max(0, timeline.events.length - 1) },
+      extensionData: world.viewerExtensionData,
+      extensionIdentities: world.viewerExtensionIdentities,
+      nodes: world.nodes,
+      onSelect: ignoreSelection,
+      selectedNodeId: selectedNode.id,
+      spatialSamples: world.spatialSamples,
+      tick: spatialTickSpan.firstTick ?? 0,
+      tickDurationMs: world.tickDurationMs,
+    }));
+  }, [timeline, cadence, world, selectedNode, spatialTickSpan.firstTick]);
   const actionLog = useMemo<ActionLog | undefined>(() => timeline ? buildActionLog(timeline) : undefined, [timeline]);
-  const actionRows = useMemo(
-    () => actionLog ? actionLogUpToTick(actionLog, variableTick).length : 0,
-    [actionLog, variableTick],
+  const actionRows = useMemo(() => actionLog ? actionLogUpToTick(actionLog, variableTick).length : 0, [actionLog, variableTick]);
+  const totalActionRows = actionLog?.entries.length ?? 0;
+  const hasConversation = useMemo(() => (timeline ? hasMeaningfulConversation(timeline) : false), [timeline]);
+  const activeTick = presentationTick ?? variableTick;
+  const handleSelectWorldNode = useCallback((id: string) => {
+    if (!timeline) return;
+    const node = world?.nodes.find((candidate) => candidate.id === id);
+    if (!node) return;
+    const hasDetails = node.scope.startsWith("variable:")
+      || membraneForRef(timeline, node.scope) !== undefined
+      || membraneForRepresentative(timeline, node.scope) !== undefined
+      || eventsForElement(timeline, node.scope).length > 0;
+    if (hasDetails) focusAndOpenPortal(node.scope);
+  }, [timeline, world]);
+  const sidebarFrame = useMemo(() => {
+    if (!world || !selectedNode || !timeline) return undefined;
+    return buildWorldMapRendererFrame({
+      cursor: { eventId: timeline.events[cursor]?.eventId, index: cursor, max: Math.max(0, timeline.events.length - 1) },
+      extensionData: world.viewerExtensionData,
+      extensionIdentities: world.viewerExtensionIdentities,
+      meta: runMeta?.meta,
+      nodes: world.nodes,
+      onSelect: handleSelectWorldNode,
+      selectedNodeId: selectedNode.id,
+      spatialSamples: world.spatialSamples,
+      tick: activeTick ?? spatialTickSpan.firstTick ?? 0,
+      tickDurationMs: world.tickDurationMs,
+    });
+  }, [activeTick, cursor, handleSelectWorldNode, runMeta?.meta, selectedNode, spatialTickSpan.firstTick, timeline, world]);
+  const matchedRenderer = useMemo(() => (sidebarFrame ? selectWorldMapRenderer(sidebarFrame) : undefined), [sidebarFrame]);
+  const toggleRightDrawer = useCallback((target: Exclude<RightDrawer, "none">) => {
+    setOpenPortals([]);
+    setRightDrawer((current) => (current === target ? "none" : target));
+  }, []);
+
+  const workspaceGroups = useMemo(
+    () => (workspaceCatalog ? buildWorkspaceGroups(workspaceCatalog) : []),
+    [workspaceCatalog],
   );
+  const activeGroup = useMemo(
+    () => workspaceGroups.find((group) => group.id === selectedGroupId) ?? workspaceGroups[0],
+    [workspaceGroups, selectedGroupId],
+  );
+  const chartSamples = useMemo(() => {
+    if (runMeta?.variableSamples && runMeta.variableSamples.some((row) => Object.keys(row.variables).length > 0)) {
+      return runMeta.variableSamples;
+    }
+    return timeline ? extractCausalVariableSamples(timeline) : [];
+  }, [runMeta?.variableSamples, timeline]);
+  const hasCharts = chartSamples.length >= 2;
 
   if (loadError) {
-    return (
-      <main className="viewer-shell replay-shell">
-        <p className="replay-error">Failed to load run timeline: {loadError}</p>
-      </main>
-    );
+    return <main className="viewer-shell replay-shell"><p className="replay-error">Failed to load run timeline: {loadError}</p></main>;
+  }
+  if (runMode === null || (!timeline && runMode !== "workspace")) {
+    return <main className="viewer-shell replay-shell"><p className="replay-loading">loading run timeline…</p></main>;
   }
 
-  if (!timeline || runMode === null) {
-    return (
-      <main className="viewer-shell replay-shell">
-        <p className="replay-loading">loading run timeline…</p>
-      </main>
-    );
-  }
+  const hasWorkspaceNav = runMode === "workspace" && workspaceCatalog !== null;
+  const activeWorkspaceRun = workspaceCatalog?.runs.find((run) => run.id === activeRunId);
+  const hasActiveRun = hasWorkspaceNav ? Boolean(activeRunId && timeline) : Boolean(timeline);
+  const displayTitle = runMode === "run-live"
+    ? (runMeta?.meta?.title ?? runMeta?.meta?.name ?? "live run")
+    : activeWorkspaceRun
+      ? shortRunLabel(activeWorkspaceRun)
+      : (runMeta?.meta?.title ?? runMeta?.meta?.name ?? timeline?.runId ?? workspaceCatalog?.rootName ?? "Simfile");
 
   return (
     <main className={`viewer-shell replay-shell ${skin.className}`}>
-      <header className="topbar">
-        <div className="topbar-title">
-          <span className="sigil">▦</span>
-          <span className="brand">SIMFILE</span>
-          <span className="version">{runMode}</span>
-          <span className="run-name">{runMode === "run-live" ? "run id: not yet computed — live run has not sealed" : timeline.runId}</span>
-        </div>
-        {/* Honesty-critical disclosure (unmissable by placement, first thing after
-            the run name): whether this run's dialogue is a deterministic scripted
-            screenplay or came from a real engine — never omitted, never softened.
-            Renders before the verdict strip so it cannot be mistaken for a
-            secondary/optional detail. */}
-        {runMeta ? <EngineProvenanceBadge provenance={runMeta.engineProvenance ?? livePendingProvenance} /> : null}
-        {runMeta ? <VerdictStrip meta={runMeta} onOpenProvenance={provenancePanel.toggle} /> : null}
-        {runMode === "run-live" ? <span className="run-live-pending-fact">provenance: not yet computed — the run must seal before provenance is recorded</span> : null}
-        {sealed ? <span className="run-live-sealed">sealed — recorded replay</span> : null}
-        {runMode === "run-live" && skippedFrames > 0 ? <span className="run-skipped-frames">viewer skipped {skippedFrames} frame{skippedFrames === 1 ? "" : "s"}</span> : null}
-        {runMeta?.spreadSummary ? (
-          <SpreadReadout participants={runMeta.participants} seedSpread={runMeta.seedSpread ?? []} summary={runMeta.spreadSummary} />
+      <RunReplayTopbar
+        chartsOpen={rightDrawer === "charts"}
+        detailsOpen={rightDrawer === "details"}
+        displayTitle={displayTitle}
+        groupLabel={hasWorkspaceNav ? activeGroup?.label : undefined}
+        hasActiveRun={hasActiveRun}
+        hasCharts={hasCharts}
+        hasSidebar={hasWorkspaceNav}
+        onSelectGroupBreadcrumb={activeGroup ? () => selectSimfileGroup(activeGroup.id) : undefined}
+        onToggleCharts={() => toggleRightDrawer("charts")}
+        onToggleDetails={() => toggleRightDrawer("details")}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        runId={timeline?.runId ?? activeRunId ?? ""}
+        runMeta={runMeta}
+        runMode={runMode}
+        sealed={sealed}
+        sidebarOpen={sidebarOpen}
+        skippedFrames={skippedFrames}
+      />
+
+      <div className={hasWorkspaceNav && sidebarOpen ? "replay-grid" : "replay-grid sidebar-collapsed"}>
+        {hasWorkspaceNav ? (
+          <div className="replay-secondary-stack replay-left-stack">
+            <WorkspaceNav
+              catalog={workspaceCatalog}
+              onOpenSimfile={() => { void openLocalSimfile(); }}
+              onSelectGroup={selectSimfileGroup}
+              openingSimfile={openingSimfile}
+              selectedGroupId={activeGroup?.id}
+            />
+          </div>
         ) : null}
-        <VariableGaugeRail
-          onSelectVariable={(variableId) => focusAndOpenPortal(`variable:${variableId}`)}
-          samples={runMeta?.variableSamples}
-          tick={variableTick}
-        />
-      </header>
 
-      <div className="replay-grid">
-        <div className="replay-secondary-stack replay-left-stack">
-          <details className="action-feed-drawer">
-            <summary>action log · {actionRows} recorded rows through cursor</summary>
-            <ActionFeedPane timeline={timeline} tick={variableTick} />
-          </details>
-          <MindsRail cursor={cursor} timeline={timeline} />
-        </div>
-
-        <ReplayPrimaryPane
-          activePanel={activePanel ?? "map"}
-          conversation={<ChatPane cursor={cursor} timeline={timeline} utteredEventIds={uttered} />}
-          map={(
-            <section className="replay-pane replay-map" aria-label="World map">
-              <header className="replay-pane-header">world map</header>
-              {caption ? <p className="replay-caption">{caption}</p> : null}
-              {world && selectedNode ? (
-                <AsciiMap
-                  descendableScopes={descendableScopes}
-                  glowScopes={glowScopes}
-                  nodes={world.nodes}
-                  onSelect={(id) => {
-                    const node = world.nodes.find((candidate) => candidate.id === id);
-                    if (node) focusAndOpenPortal(node.scope);
-                  }}
-                  renderSettings={defaultRenderSettings}
-                  roomPaths={world.roomPaths}
-                  rooms={world.roomGeometries}
-                  selectedNode={selectedNode}
-                  selectedSkin={skin}
-                  presenceByAgent={world.presenceByAgent}
-                  spatialSamples={world.spatialSamples}
-                  tick={presentationTick ?? variableTick}
-                  tickDurationMs={world.tickDurationMs}
-                  extensionData={world.viewerExtensionData}
-                  extensionIdentities={world.viewerExtensionIdentities}
-                  cursor={{
-                    eventId: timeline.events[cursor]?.eventId,
-                    index: cursor,
-                    max: Math.max(0, timeline.events.length - 1),
-                  }}
-                />
-              ) : (
-                <p className="replay-loading">{worldError ?? "loading world…"}</p>
-              )}
-            </section>
-          )}
-          onSelect={setActivePanel}
-        />
+        {hasActiveRun && timeline ? (
+          <ReplayPrimaryPane
+            activePanel={activePanel ?? "map"}
+            conversation={<ChatPane cursor={cursor} timeline={timeline} utteredEventIds={uttered} />}
+            map={(
+              <section className="replay-pane replay-map" aria-label="Simulation stage">
+                {world && selectedNode ? (
+                  <DefaultRunStage
+                    actionRows={actionRows}
+                    cursor={{
+                      eventId: timeline.events[cursor]?.eventId,
+                      index: cursor,
+                      max: Math.max(0, timeline.events.length - 1),
+                    }}
+                    displayTitle={displayTitle}
+                    extensionData={world.viewerExtensionData}
+                    extensionIdentities={world.viewerExtensionIdentities}
+                    nodes={world.nodes}
+                    onSelect={handleSelectWorldNode}
+                    runGroup={activeWorkspaceRun?.group}
+                    runMeta={runMeta}
+                    selectedNode={selectedNode}
+                    spatialSamples={world.spatialSamples}
+                    tick={activeTick}
+                    tickDurationMs={world.tickDurationMs}
+                    timeline={timeline}
+                    totalActionRows={totalActionRows}
+                    variableSamples={runMeta?.variableSamples}
+                  />
+                ) : (
+                  <p className="replay-loading">{worldError ?? "loading world…"}</p>
+                )}
+              </section>
+            )}
+            onSelect={setActivePanel}
+            showTabs={hasConversation || activePanel === "conversation"}
+          />
+        ) : activeGroup ? (
+          <SimfileRunsStage
+            group={activeGroup}
+            loadingRunId={loadingRunId}
+            onSelectRun={(nextId) => {
+              const target = workspaceCatalog?.runs.find((run) => run.id === nextId);
+              if (target) setSelectedGroupId(target.group);
+              void openRecordedRun(nextId, true);
+            }}
+          />
+        ) : (
+          <section className="replay-primary workspace-empty-stage">
+            <p className="replay-loading">
+              {loadingRunId ? "Loading recorded run…" : "Select a Simfile from the sidebar to view its runs."}
+            </p>
+          </section>
+        )}
       </div>
 
-      {openPortals.map((ref, index) => (
+      {rightDrawer === "charts" && hasActiveRun && hasCharts ? (
+        <aside className="right-inspector-drawer right-charts-drawer" aria-label="Run charts">
+          <div className="provenance-header">
+            <span className="provenance-title">charts · {displayTitle}</span>
+            <button aria-label="Close charts" onClick={() => setRightDrawer("none")} type="button">×</button>
+          </div>
+          <div className="right-charts-body">
+            <GenericMetricsStage
+              tick={activeTick}
+              variableSamples={chartSamples}
+            />
+          </div>
+        </aside>
+      ) : null}
+
+      {rightDrawer === "details" && hasActiveRun && timeline ? (
+        <aside className="right-inspector-drawer" aria-label="Run details">
+          <div className="provenance-header">
+            <span className="provenance-title">details · {displayTitle}</span>
+            <button aria-label="Close run details" onClick={() => setRightDrawer("none")} type="button">×</button>
+          </div>
+          <div className="right-inspector-body">
+            <EntitiesSidebar
+              actionRows={actionRows} cursor={cursor} meta={runMeta?.meta}
+              onSelectVariable={(variableId) => focusAndOpenPortal(`variable:${variableId}`)}
+              renderer={matchedRenderer} rendererFrame={sidebarFrame}
+              spatialSamples={world?.spatialSamples} tick={activeTick}
+              timeline={timeline} totalActionRows={totalActionRows}
+              variableSamples={runMeta?.variableSamples}
+            />
+            {runMeta ? (
+              <details className="sidebar-provenance-disclosure">
+                <summary>
+                  <span>Provenance</span>
+                  <span className="sidebar-provenance-summary-meta">
+                    {runMeta.verdict
+                      ? `${runMeta.verdict.artifactsVerified}/${runMeta.verdict.artifactsTotal} verified`
+                      : "recorded"}
+                  </span>
+                </summary>
+                <div className="sidebar-provenance-body">
+                  {runMeta.engineProvenance ? (
+                    <div>
+                      <strong>Engine:</strong> {runMeta.engineProvenance.label}
+                    </div>
+                  ) : null}
+                  {runMeta.provenance ? (
+                    <button
+                      className="topbar-details-btn"
+                      onClick={() => setRightDrawer("provenance")}
+                      type="button"
+                    >
+                      Inspect full provenance &amp; hashes
+                    </button>
+                  ) : null}
+                </div>
+              </details>
+            ) : null}
+          </div>
+        </aside>
+      ) : null}
+
+      {rightDrawer === "provenance" && runMeta ? (
+        <ProvenancePanel meta={runMeta} onClose={() => setRightDrawer("details")} />
+      ) : null}
+
+      {rightDrawer === "none" && hasActiveRun && openPortals.length > 0 ? (
         <StorylinePortal
-          elementRef={ref}
-          key={ref}
-          stackIndex={index}
-          variableSamples={runMeta?.variableSamples}
-          variableTick={variableTick}
+          elementRef={openPortals[openPortals.length - 1]!} key={openPortals[openPortals.length - 1]!}
+          stackIndex={0} variableSamples={runMeta?.variableSamples} variableTick={variableTick}
         />
-      ))}
+      ) : null}
 
-      {runMeta && provenancePanel.open ? <ProvenancePanel meta={runMeta} onClose={provenancePanel.close} /> : null}
-
-      <ScrubBar
-        firstTick={spatialTickSpan.firstTick}
-        lastTick={spatialTickSpan.lastTick}
-        onPresentationTickChange={setPresentationTick}
-        presentationTickAtCursor={presentationTickAtCursor}
-        seedSpreadEventIds={spreadDotIds}
-        tickDurationMs={worldTrace?.tick_duration_ms}
-      />
+      {hasActiveRun && timeline ? (
+        <ScrubBar
+          firstTick={spatialTickSpan.firstTick} lastTick={spatialTickSpan.lastTick}
+          onPresentationTickChange={setPresentationTick} presentationTickAtCursor={presentationTickAtCursor}
+          seedSpreadEventIds={spreadDotIds} tickDurationMs={worldTrace?.tick_duration_ms}
+        />
+      ) : null}
     </main>
   );
 }

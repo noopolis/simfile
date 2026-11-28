@@ -34,6 +34,17 @@ export interface WorldMapRendererFrame {
   }>[];
   /** Existing replay cursor identity; extensions may join it to their opaque record. */
   readonly cursor?: Readonly<{ eventId?: string; index: number; max: number }>;
+  /** Optional neutral simulation metadata declared in Simfile `meta`. */
+  readonly meta?: Readonly<{ name?: string; title?: string; description?: string }>;
+  /** Optional recorded timeline events so extensions can render causal step data without custom server endpoints. */
+  readonly events?: readonly Readonly<{
+    readonly eventId: string;
+    readonly type: string;
+    readonly payload?: unknown;
+  }>[];
+  /** Optional workspace group / run identifier for matching project-level extensions. */
+  readonly runId?: string;
+  readonly runGroup?: string;
 }
 
 export interface WorldMapRendererInstance {
@@ -43,7 +54,7 @@ export interface WorldMapRendererInstance {
 }
 
 /** Generic shell surfaces that a matched renderer can replace completely. */
-export type ViewerPrimarySurface = "primary-metrics";
+export type ViewerPrimarySurface = "primary-metrics" | "sidebar";
 
 export interface WorldMapRendererDefinition {
   readonly id: string;
@@ -53,6 +64,11 @@ export interface WorldMapRendererDefinition {
   presentationTick?(frame: WorldMapRendererFrame): number | undefined;
   matches(frame: WorldMapRendererFrame): boolean;
   mount(
+    host: HTMLElement,
+    frame: WorldMapRendererFrame,
+  ): WorldMapRendererInstance;
+  /** Optional custom sidebar panel for domain KPIs, entity inspectors, or notes. */
+  mountSidebar?(
     host: HTMLElement,
     frame: WorldMapRendererFrame,
   ): WorldMapRendererInstance;
@@ -118,6 +134,8 @@ export type ActionNarrator = (
 
 export interface ViewerExtensionHost {
   assetRoot(extensionId: string): string;
+  /** Domain-agnostic `simfile/ui` primitives exposed for viewer extensions. */
+  readonly ui?: Readonly<Record<string, unknown>>;
   /** Optional only so renderer-only v1 host harnesses remain loadable. */
   registerActionNarrator?(
     extensionId: string,

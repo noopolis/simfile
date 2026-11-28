@@ -35,6 +35,7 @@ interface AsciiMapProps {
   extensionData?: unknown;
   extensionIdentities?: WorldMapRendererFrame["extensionIdentities"];
   cursor?: WorldMapRendererFrame["cursor"];
+  meta?: WorldMapRendererFrame["meta"];
   /** Increment 3: node `scope`s (`agent:`/`room:` refs) to render with the "glow" class — the seeded meme's first-appearance highlight (`../spreadModel.ts`'s `firstAppearanceGlowScopes`). Omitted/empty on a run with no seed spread. */
   glowScopes?: ReadonlySet<string>;
   /**
@@ -67,6 +68,7 @@ export function AsciiMap({
   extensionData,
   extensionIdentities,
   cursor,
+  meta,
   onPrimarySurfaceOwnershipChange,
 }: AsciiMapProps) {
   const geometryTick = tick ?? TIMELESS_GEOMETRY_SEED;
@@ -80,7 +82,8 @@ export function AsciiMap({
     extensionData,
     extensionIdentities,
     cursor,
-  }), [cursor, extensionData, extensionIdentities, geometryTick, nodes, onSelect, selectedNode.id, spatialSamples, tick, tickDurationMs]);
+    meta,
+  }), [cursor, extensionData, extensionIdentities, geometryTick, meta, nodes, onSelect, selectedNode.id, spatialSamples, tick, tickDurationMs]);
   const worldMapRenderer = useMemo(
     () => selectWorldMapRenderer(rendererFrame),
     [rendererFrame],

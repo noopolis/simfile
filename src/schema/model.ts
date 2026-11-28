@@ -6,6 +6,7 @@ import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/index.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
+import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
 
@@ -346,24 +347,17 @@ export const simfileProbeSchema = z.object({
   within: simfileDurationSchema.optional()
 }).superRefine((value, context) => {
   if (value.within !== undefined && value.after === undefined) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "within requires after",
-      path: ["within"]
-    });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "within requires after", path: ["within"] });
   }
   if (value.after !== undefined && value.within === undefined) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "after requires within",
-      path: ["after"]
-    });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "after requires within", path: ["after"] });
   }
 }).strict();
 
 export const simfileSchema = z.object({
   simfile_version: z.literal("0.1"),
-  name: simfileIdentifierSchema,
+  name: simfileIdentifierSchema.optional(),
+  meta: simfileMetaSchema.optional(),
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
@@ -379,14 +373,17 @@ export const simfileSchema = z.object({
   telemetry: simfileTelemetrySchema.optional(),
   markers: z.record(simfileIdentifierSchema, simfileMarkerSchema).default({}),
   probes: z.record(simfileIdentifierSchema, simfileProbeSchema).default({})
-}).strict().superRefine((value, context) => {
+}).strict().transform((value, context) => {
+  const name = resolveSimfileName(value.name, value.meta, context);
   if (value.dynamics && value.clock.seed.length > DYNAMICS_LIMITS.identifier_code_units) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: `dynamics clock.seed must not exceed ${DYNAMICS_LIMITS.identifier_code_units} code units`,
       path: ["clock", "seed"]
     });
+    return z.NEVER;
   }
+  return { ...value, name };
 });
 
 export type Simfile = z.infer<typeof simfileSchema>;

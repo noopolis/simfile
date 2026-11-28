@@ -1,3 +1,4 @@
+import * as simfileUi from "../../../src/ui/index.js";
 import type {
   WorldMapRendererDefinition,
   WorldMapRendererFrame,
@@ -55,6 +56,7 @@ globalThis.__SIMFILE_VIEWER_EXTENSION_HOST__ = Object.freeze({
   assetRoot: viewerExtensionAssetRoot,
   registerActionNarrator,
   registerWorldMapRenderer,
+  ui: Object.freeze({ ...simfileUi }),
 });
 
 export async function loadViewerExtensions(

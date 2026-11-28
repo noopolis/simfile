@@ -217,6 +217,7 @@ export function MindsRail({
   cursor,
   agents: agentsOverride,
   banks: banksOverride,
+  heading = "minds",
 }: {
   timeline: RunTimeline;
   cursor: number;
@@ -228,6 +229,7 @@ export function MindsRail({
    */
   agents?: RunTimelineElement[];
   banks?: RunTimelineElement[];
+  heading?: string;
 }) {
   const banks = useMemo(() => banksOverride ?? timeline.elements.filter((element) => element.kind === "bank"), [timeline, banksOverride]);
   const agents = useMemo(() => agentsOverride ?? timeline.elements.filter((element) => element.kind === "agent"), [timeline, agentsOverride]);
@@ -298,9 +300,9 @@ export function MindsRail({
   const open = recorded.find((entry) => entry.key === openMind);
 
   return (
-    <aside className="replay-pane replay-minds" aria-label="Minds rail">
+    <aside className="replay-pane replay-minds" aria-label={heading === "minds" ? "Minds rail" : "Entities rail"}>
       <header className="replay-pane-header">
-        minds · {recorded.length + agents.length}
+        {heading} · {recorded.length + agents.length}
       </header>
       {open === undefined ? null : (
         <MindModal
