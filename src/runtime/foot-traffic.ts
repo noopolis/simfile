@@ -2,6 +2,7 @@ import type { BodyPose } from "../schema/movement.js";
 import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
+import { WalkableGround } from "./foot-ground.js";
 import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
@@ -58,6 +59,7 @@ export class FootTraffic {
   private readonly active = new Set<FootAccount>();
   private readonly stationary = new Map<string, { at: BodyPose; owner: object; diameter: number }>();
   private readonly maximum: number;
+  private readonly ground = new WalkableGround();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
   private tick = -1;
@@ -76,6 +78,7 @@ export class FootTraffic {
       const diameter = this.nodeSize(node);
       if (!occupied.free(owner, at, at, diameter)) throw new Error("overlapping initial foot position for " + id);
       this.stationary.set(id, { at, owner, diameter });
+      this.ground.addSpot(at);
       occupied.occupy(owner, at, at, diameter);
     }
   }
@@ -90,6 +93,8 @@ export class FootTraffic {
     const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, side: 1, held: [] };
     const w = this.walker(token),
       start = pose(w, 0);
+    // The passing lanes the walkers already use are walkable too; single-file links have none.
+    for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
     token.diameter = w.lane.size(0);
     const space = new FootSpace(this.maximum),
       gates = new Map<string, number | FootAccount>();
@@ -151,7 +156,7 @@ export class FootTraffic {
     this.slices = [];
     this.fixed = new FootSpace(this.maximum);
     for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
-    resolveJams(this.active, this.fixed, this.maximum, tick);
+    resolveJams(this.active, this.fixed, this.maximum, tick, this.ground);
     const movers = [...this.active]
       .sort((a, b) => a.born - b.born || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0))
       .map((t) => this.walker(t));

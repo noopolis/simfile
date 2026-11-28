@@ -26,6 +26,9 @@ for cycles. In each cycle the first party, youngest first among those in
 another's physical way, whose yield frees a partner gives way: it drops its
 claims and steps to the nearest reachable spot clear of its partners' paths,
 or backs along its own course, until nobody waits on it or twelve ticks pass.
+Spots come only from walkable ground (`foot-ground.ts`): the centre lines and
+passing lanes of walking courses joined so far and declared standing spots, so
+a yielder never leaves a deck, a stair or a sidewalk.
 `foot-exit.ts` reserves the bend ahead of a leading walker.
 
 - `clock.ts` resolves tick, simulated time, and phases.

@@ -1,6 +1,7 @@
 import type { BodyPose } from "../schema/movement.js";
 import { footPosition, type FootLane } from "./foot-lanes.js";
 import { FootSpace } from "./foot-space.js";
+import type { WalkableGround } from "./foot-ground.js";
 import type { FootAccount, FootKnot } from "./foot-traffic.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
@@ -87,12 +88,13 @@ export function chooseYielders(
   return chosen;
 }
 
-// The nearest free spot within two body widths that is clear of the partners' next few metres,
-// measured along each partner's actual path from where it stands.
+// The nearest free spot on walkable ground within two and a half body widths that is clear
+// of the partners' next few metres, measured along each partner's actual path from where it stands.
 export function asideSpot(
   token: FootAccount,
   partners: FootAccount[],
   space: FootSpace,
+  ground: WalkableGround,
   frees: (spot: BodyPose) => boolean = () => true
 ): BodyPose | undefined {
   const at = token.at;
@@ -115,21 +117,19 @@ export function asideSpot(
   const inTheWay = (spot: BodyPose) =>
     paths.some(({ points, size }) =>
       points.some((a, i) => i > 0 && Math.abs(a[1] - spot[1]) < 1 && segment(spot, points[i - 1], a) < (size + token.diameter) / 2 + 0.05));
-  for (const r of [0.6, 0.9, 1.2, 1.6, 2, 2.5]) {
-    for (let k = 0; k < 16; k++) {
-      const angle = (k * Math.PI) / 8,
-        spot: BodyPose = [at[0] + Math.cos(angle) * r * token.diameter, at[1], at[2] + Math.sin(angle) * r * token.diameter, at[3]];
-      if (space.blocker(token, spot, spot, token.diameter) || inTheWay(spot)) continue;
-      // The spot must be reachable without stepping into anyone on the way.
-      let previous = at,
-        clear = true;
-      for (let k = 1; k <= 8 && clear; k++) {
-        const point: BodyPose = [at[0] + (spot[0] - at[0]) * k / 8, at[1], at[2] + (spot[2] - at[2]) * k / 8, at[3]];
-        if (space.closer(token, previous, point, token.diameter)) clear = false;
-        previous = point;
-      }
-      if (clear && frees(spot)) return spot;
+  // Only spots on walkable ground count, nearest first.
+  for (const spot of ground.near(at, 2.5 * token.diameter, 0.1)) {
+    if (Math.hypot(spot[0] - at[0], spot[2] - at[2]) < 0.45 * token.diameter) continue;
+    if (space.blocker(token, spot, spot, token.diameter) || inTheWay(spot)) continue;
+    // The spot must be reachable without stepping into anyone on the way.
+    let previous = at,
+      clear = true;
+    for (let k = 1; k <= 8 && clear; k++) {
+      const point: BodyPose = [at[0] + (spot[0] - at[0]) * k / 8, at[1] + (spot[1] - at[1]) * k / 8, at[2] + (spot[2] - at[2]) * k / 8, at[3]];
+      if (space.closer(token, previous, point, token.diameter)) clear = false;
+      previous = point;
     }
+    if (clear && frees(spot)) return spot;
   }
 }
 
@@ -265,7 +265,7 @@ export function jamBlame(token: FootAccount, space: FootSpace, gates: Map<string
 }
 
 // Once per tick: end finished retreats, then pick who yields in each mutual wait.
-export function resolveJams(active: Set<FootAccount>, fixed: FootSpace, maximum: number, tick: number): void {
+export function resolveJams(active: Set<FootAccount>, fixed: FootSpace, maximum: number, tick: number, ground: WalkableGround): void {
   const order = [...active].sort((a, b) => a.born - b.born || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0));
   for (const t of order)
     if (t.retreat && (tick > t.retreat.until || (tick > t.retreat.since && !stillInTheWay(t, active)))) t.retreat = undefined;
@@ -281,15 +281,26 @@ export function resolveJams(active: Set<FootAccount>, fixed: FootSpace, maximum:
   const frees = (t: FootAccount, blocked: FootAccount[]) => (spot: BodyPose) => {
     const trial = new FootSpace(maximum, fixed);
     for (const o of order) if (o.at) trial.occupy(o, o === t ? spot : o.at, o === t ? spot : o.at, o.diameter);
+    // Half a tick of walking on any of the partner's passing lanes must open up.
     return blocked.some((n) => {
       const { trip, lane } = n.course(),
         total = trip.totalSteps,
-        course = lane.side(n.side),
-        to = Math.min(trip.stopAt ?? total, trip.progressSteps + 12);
-      return to > trip.progressSteps && !trial.blocker(n, n.at!, footPosition(course, to / total), n.diameter, lane.size(to / total));
+        to = Math.min(trip.stopAt ?? total, trip.progressSteps + 24);
+      if (to <= trip.progressSteps) return false;
+      return [n.side, 0, 1, -1, 1.85, -1.85].some((side) => {
+        const course = lane.side(side);
+        let previous = n.at!;
+        for (let k = 1; k <= 6; k++) {
+          const step = trip.progressSteps + ((to - trip.progressSteps) * k) / 6,
+            next = footPosition(course, step / total);
+          if (trial.blocker(n, previous, next, n.diameter, lane.size(step / total))) return false;
+          previous = next;
+        }
+        return true;
+      });
     });
   };
-  const room = (t: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => asideSpot(t, partners, space, frees(t, blocked));
+  const room = (t: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => asideSpot(t, partners, space, ground, frees(t, blocked));
   for (const { yielder, aside } of chooseYielders(jammed, (t) => jamBlame(t, space, gates, active), room))
     startRetreat(yielder, tick, tick + retreatTicks, aside);
 }

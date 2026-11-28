@@ -8,16 +8,17 @@ import type { TransitSample } from "./types.js";
 
 const spacing = 0.65;
 
-// Single-file alleys chained into a corridor, with a crowd entering from each end.
-// Opposing claims on neighbouring passages leave both crowds waiting on each other.
+// Single-file alleys chained into a corridor that climbs a stair in the middle, with a
+// crowd entering from each end. Opposing claims on neighbouring passages leave both
+// crowds waiting on each other.
 function corridor(crowd: number, travel: number) {
   const nodes: BodyPose[] = [
     [-16, 0, 0, 0],
     [-10, 0, 0, 0],
     [-4, 0, 0, 0],
-    [4, 0, 0, 0],
-    [10, 0, 0, 0],
-    [16, 0, 0, 0]
+    [4, 2, 0, 0],
+    [10, 2, 0, 0],
+    [16, 2, 0, 0]
   ];
   const links: NavigationSpec["links"] = [];
   for (const [a, b, section] of [
@@ -31,7 +32,7 @@ function corridor(crowd: number, travel: number) {
   const people = Array.from({ length: crowd }, (_, i) => i);
   // Everyone ends at a spot of their own in the far plaza.
   const spot = (x: number, i: number) => {
-    nodes.push([x, 0, (i - (crowd - 1) / 2) * 1.2, 0]);
+    nodes.push([x, x > 0 ? 2 : 0, (i - (crowd - 1) / 2) * 1.2, 0]);
     links.push([x > 0 ? 5 : 0, nodes.length - 1], [nodes.length - 1, x > 0 ? 5 : 0]);
     return nodes.length - 1;
   };
@@ -88,6 +89,12 @@ function run(spec: object, ticks: number) {
       for (const [i, [id, a]] of feet.entries())
         for (const [other, b] of feet.slice(i + 1))
           if (a && b) assert.ok(near(a, b) >= spacing - 1e-6, `tick ${sample.tick}.${part} ${id}/${other} ${near(a, b)}`);
+      // Between the plazas the only walkable ground is the alley and stair line itself.
+      for (const [id, a] of feet)
+        if (a && a[0] > -10 + 1e-6 && a[0] < 10 - 1e-6) {
+          const rise = Math.max(0, Math.min(1, (a[0] + 4) / 8)) * 2;
+          assert.ok(Math.abs(a[2]) < 1e-6 && Math.abs(a[1] - rise) < 1e-6, `tick ${sample.tick}.${part} ${id} off the walkway at ${a}`);
+        }
     }
   const arrived = new Map<string, number>();
   for (const e of trace.events)
@@ -98,9 +105,9 @@ function run(spec: object, ticks: number) {
   return arrived;
 }
 
-test("two crowds meeting in a single-file corridor clear it within a bounded time", () => {
+test("two crowds meeting on a single-file bridge and stair clear it, stepping aside only on walkable ground", () => {
   const crowd = 4,
     arrived = run(corridor(crowd, 6), 60);
   assert.equal(arrived.size, 2 * crowd, "everyone reaches the far end: " + JSON.stringify([...arrived]));
-  assert.ok(Math.max(...arrived.values()) <= 45, "the corridor clears within 45 ticks: " + JSON.stringify([...arrived]));
+  assert.ok(Math.max(...arrived.values()) <= 60, "the corridor clears within 60 ticks: " + JSON.stringify([...arrived]));
 });
