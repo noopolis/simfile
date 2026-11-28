@@ -105,6 +105,23 @@ export class FootSpace {
     }
   }
 
+  // A body that steps from one spot to another may move away from a neighbour it already
+  // touches, but never into contact or closer to one.
+  closer(owner: object, from: BodyPose, to: BodyPose, diameter: number): object | undefined {
+    const hit = (s: Sweep) =>
+      s.owner !== owner && touches(to, to, diameter, diameter, s) && distance(to, to, s.a, s.b) < distance(from, from, s.a, s.b) - 1e-12;
+    const fixed = this.fixed?.closer(owner, from, to, diameter);
+    if (fixed) return fixed;
+    const keys = this.keys(to, to, this.spacing);
+    if (!keys) return this.all.find(hit)?.owner;
+    const large = this.large.find(hit);
+    if (large) return large.owner;
+    for (const key of keys) {
+      const contact = this.cells.get(key)?.find(hit);
+      if (contact) return contact.owner;
+    }
+  }
+
   free(owner: object, a: BodyPose, b: BodyPose, diameter: number, endDiameter = diameter): boolean {
     return !this.blocker(owner, a, b, diameter, endDiameter);
   }

@@ -19,6 +19,15 @@ on the shared tick clock. Initial and arrived occupants retain their physical
 spots until departure. Walking, service transfers and private parking transfers
 share the same space index. The timed trail carries any crowd-induced holds.
 
+`foot-jams.ts` repairs mutual holds. A walker with no headway for three ticks
+is jammed. Each tick, the wait-for graph over jammed walkers (bodies in the
+way, junction holders, opposing users of a single-file passage) is searched
+for cycles. In each cycle the first party, youngest first among those in
+another's physical way, whose yield frees a partner gives way: it drops its
+claims and steps to the nearest reachable spot clear of its partners' paths,
+or backs along its own course, until nobody waits on it or twelve ticks pass.
+`foot-exit.ts` reserves the bend ahead of a leading walker.
+
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a
   Simfile declares a dynamics module they would otherwise ignore.

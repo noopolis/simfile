@@ -1,7 +1,8 @@
-import { upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
+import { protectExit } from "./foot-exit.js";
+import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
 import type { GuidedTrip } from "./navigation-trip.js";
@@ -29,6 +30,8 @@ export interface FootAccount {
   held: FootGate[];
   course(): { trip: GuidedTrip; lane: FootLane };
   plan?: FootKnot[];
+  stuck?: number;
+  retreat?: Retreat;
 }
 interface Walker {
   token: FootAccount;
@@ -148,6 +151,7 @@ export class FootTraffic {
     this.slices = [];
     this.fixed = new FootSpace(this.maximum);
     for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
+    resolveJams(this.active, this.fixed, this.maximum, tick);
     const movers = [...this.active]
       .sort((a, b) => a.born - b.born || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0))
       .map((t) => this.walker(t));
@@ -167,10 +171,12 @@ export class FootTraffic {
       for (const w of movers)
         if (!w.done) {
           this.advance(w, slice, i, i + 1);
-          if (!w.done && w.at && !w.token.crowded) this.protectExit(w, slice);
+          if (!w.done && w.at && !w.token.crowded) protectExit(w, slice.ahead);
         }
     }
     for (const w of movers) {
+      const t = w.token;
+      t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
       w.token.at = w.at;
       if (!w.done && w.step < Math.min(w.trip.stopAt ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
       if (w.done) this.finish(w.token);
@@ -210,28 +216,6 @@ export class FootTraffic {
     return w.knots;
   }
 
-  // Reserve the next bend so following feet leave room for the leading walker to turn.
-  private protectExit(w: Walker, slice: Slice): void {
-    const lane = w.lane.side(w.token.side),
-      total = w.trip.totalSteps,
-      limit = (w.trip.stopAt ?? total) / total;
-    let previous = w.at!,
-      remaining = w.token.diameter * 1.8;
-    for (let i = upperBound(lane, w.step / total); i < lane.length && remaining > 0; i++) {
-      const progress = Math.min(lane[i][0], limit),
-        next = footPosition(lane, progress);
-      const distance = Math.hypot(next[0] - previous[0], next[1] - previous[1], next[2] - previous[2]);
-      if (distance > remaining) {
-        const t = remaining / distance;
-        for (const axis of [0, 1, 2]) next[axis] = previous[axis] + (next[axis] - previous[axis]) * t;
-      }
-      slice.ahead?.occupy(w.token, previous, next, Math.min(w.token.diameter, w.lane.size(progress)));
-      remaining -= distance;
-      previous = next;
-      if (progress >= limit) break;
-    }
-  }
-
   private allowed(w: Walker, from: number, to: number, slice: Slice, start: BodyPose, priority = false, side = w.token.side): boolean {
     const a = from / w.trip.totalSteps,
       b = to / w.trip.totalSteps;
@@ -261,6 +245,12 @@ export class FootTraffic {
   }
 
   private advance(w: Walker, slice: Slice, time: number, end: number): void {
+    const retreat = w.token.retreat;
+    if (retreat && w.at) {
+      if (retreat.aside) stepAside(w, retreat.aside, slice.space, footStride(w) * (end - time), end);
+      else w.step = backOff(w, slice.space, time, end, (other) => startRetreat(other, this.tick, retreat.until));
+      return;
+    }
     const before = w.step,
       start = w.at ?? pose(w, before),
       limit = w.trip.stopAt ?? w.trip.totalSteps;
