@@ -7,6 +7,7 @@ export interface FootGate {
   section: string;
   exclusive?: boolean;
   approach?: boolean;
+  entrance?: number;
   direction: number;
   start: number;
   end: number;
@@ -72,7 +73,7 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
     const i = source.findIndex((s) => Math.abs(s[0] - p) < 1e-11);
     if (i < 0) continue;
     const turn = i > 0 && i < normal.length && normal[i - 1][0] * normal[i][0] + normal[i - 1][1] * normal[i][1] < 0.82;
-    if (!world.isJunction(node) && !turn) continue;
+    if (!turn && (!world.isJunction(node) || (!sections[i] && !sections[i - 1]))) continue;
     const from = via[index - 1]?.[1] ?? node,
       to = via[index + 1]?.[1] ?? node;
     gates.push({
@@ -97,6 +98,8 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
     const direction = Math.sign(b[1] - a[1] || b[0] - a[0] || b[2] - a[2]) || 1;
     const diameter = size(source[first][0]);
     const stacked = Math.abs(a[1] - b[1]) > 1.6 * diameter;
+    const span = arc[i] - arc[first];
+    const straight = span > 4 * diameter && span < length(a, b) * 1.015;
     // Keep space before the entrance available to an exiting walker. Several
     // floors can converge on one switchback, so admission starts up its feeder hall.
     gates.push({
@@ -104,14 +107,15 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       direction,
       exclusive: true,
       approach: true,
+      entrance: source[first][0],
       start: progressAt(Math.max(0, arc[first] - (stacked ? 24 : 6) * diameter)),
-      end: progressAt(Math.min(arc.at(-1)!, arc[i] + 2.2 * size(source[i][0])))
+      end: progressAt(Math.min(arc.at(-1)!, straight ? arc[first] + 1.7 * diameter : arc[i] + 2.2 * size(source[i][0])))
     });
     // Keep the opposing queue short of the far mouth, so the last person can exit.
     gates.push({
       section: "section:" + section,
       direction,
-      start: progressAt(Math.max(0, arc[first] - 1.6 * size(source[first][0]))),
+      start: progressAt(Math.max(0, arc[first] - (straight ? 4 : 1.6) * size(source[first][0]))),
       end: progressAt(Math.min(arc.at(-1)!, arc[i] + 1.6 * size(source[i][0])))
     });
   }

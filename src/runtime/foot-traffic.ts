@@ -1,7 +1,7 @@
 import { upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import { footPosition, type FootLane, type FootGate } from "./foot-lanes.js";
-import { openFootGates } from "./foot-right-of-way.js";
+import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
 import type { GuidedTrip } from "./navigation-trip.js";
@@ -108,7 +108,7 @@ export class FootTraffic {
     }
     if (this.allowed(w, 0, 0, { space, gates }, start)) {
       token.at = start;
-      token.held = w.lane.gates.filter((g) => g.start <= eps);
+      token.held = claimFootGates(token, w.lane.gates, gates, 0, 0);
     }
     if (!token.at && previous) {
       // A departing resident already occupies their spot while waiting at its entrance.
@@ -380,13 +380,8 @@ export class FootTraffic {
       const other = (w.token.yieldsTo ?? w.token.waitsFor) as FootAccount | undefined;
       if (other?.here) w.retry = { other, pose: other.here, after: time + 3 };
     }
-    if (next > before + eps)
-      for (const gate of w.lane.gates) {
-        if (before / w.trip.totalSteps <= gate.end + eps && next / w.trip.totalSteps >= gate.start - eps)
-          slice.gates.set(gate.section, gate.exclusive ? w.token : gate.direction);
-      }
     if (Math.abs(next - before) > eps)
-      w.token.held = w.lane.gates.filter((g) => next / w.trip.totalSteps >= g.start - eps && next / w.trip.totalSteps <= g.end + eps);
+      w.token.held = claimFootGates(w.token, w.lane.gates, slice.gates, before / w.trip.totalSteps, next / w.trip.totalSteps);
     if (limit === w.trip.totalSteps && next >= limit - eps) {
       w.done = true;
       w.step = limit;
