@@ -1,3 +1,6 @@
+import type * as SimfileUi from "../ui/index.js";
+import type { ViewerLiveSession } from "./live.js";
+
 export interface ViewerExtensionNode {
   readonly id: string;
   readonly kind: string;
@@ -45,6 +48,8 @@ export interface WorldMapRendererFrame {
   /** Optional workspace group / run identifier for matching project-level extensions. */
   readonly runId?: string;
   readonly runGroup?: string;
+  /** Present only while the viewer drives a live session; absent for recorded replays. */
+  readonly live?: ViewerLiveSession;
 }
 
 export interface WorldMapRendererInstance {
@@ -132,10 +137,13 @@ export type ActionNarrator = (
   request: ActionNarrationRequest,
 ) => ActionNarration | undefined;
 
+/** The `simfile/ui` module surface as handed to extensions. */
+export type SimfileUiModule = Readonly<typeof SimfileUi>;
+
 export interface ViewerExtensionHost {
   assetRoot(extensionId: string): string;
   /** Domain-agnostic `simfile/ui` primitives exposed for viewer extensions. */
-  readonly ui?: Readonly<Record<string, unknown>>;
+  readonly ui?: SimfileUiModule;
   /** Optional only so renderer-only v1 host harnesses remain loadable. */
   registerActionNarrator?(
     extensionId: string,
@@ -157,3 +165,14 @@ export {
   spatialObjectAtPresentationTick,
   type ViewerExtensionLocomotion,
 } from "./motion.js";
+
+export {
+  createViewerLiveSession,
+  type LiveSessionTimer,
+  type LiveSteppableSession,
+  type ViewerLiveActResult,
+  type ViewerLiveNavigationChange,
+  type ViewerLiveSession,
+  type ViewerLiveState,
+  type ViewerLiveWorldAct,
+} from "./live.js";

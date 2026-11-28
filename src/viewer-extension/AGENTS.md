@@ -7,6 +7,11 @@ extension-owned data.
 ## Structure
 
 - `index.ts` — public browser-facing renderer and narration contracts.
+- `live.ts`: the optional live channel a host passes on renderer frames while
+  it drives a live session: play, pause, step, frame subscription, world acts
+  (`variable:set`) and, when declared, navigation changes. Recorded replays never
+  carry it. `createViewerLiveSession` adapts any steppable session, such as a
+  `simfile/browser` session, without importing a runtime.
 - `motion.ts` — generic spatial lookup helpers exposed through the public
   viewer-extension entry point.
 - `projectDeclaration.ts` — strict project and recorded declaration parsing,

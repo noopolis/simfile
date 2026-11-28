@@ -1,4 +1,5 @@
 import type { WorldMapRendererFrame } from "./WorldMapRendererHost.js";
+import { activeViewerLiveSession } from "./liveSessionRegistry.js";
 import type { ViewerNode, ViewerSpatialSample } from "./types.js";
 
 export const buildWorldMapRendererFrame = (input: Readonly<{
@@ -15,7 +16,8 @@ export const buildWorldMapRendererFrame = (input: Readonly<{
   events?: WorldMapRendererFrame["events"];
   runId?: string;
   runGroup?: string;
-}>): WorldMapRendererFrame => Object.freeze({
+  live?: WorldMapRendererFrame["live"];
+}>): WorldMapRendererFrame => withLive(input.live ?? activeViewerLiveSession(), {
   nodes: input.nodes,
   onSelect: input.onSelect,
   selectedNodeId: input.selectedNodeId,
@@ -30,3 +32,8 @@ export const buildWorldMapRendererFrame = (input: Readonly<{
   ...(input.runId === undefined ? {} : { runId: input.runId }),
   ...(input.runGroup === undefined ? {} : { runGroup: input.runGroup }),
 });
+
+const withLive = (
+  live: WorldMapRendererFrame["live"],
+  frame: Omit<WorldMapRendererFrame, "live">,
+): WorldMapRendererFrame => Object.freeze(live === undefined ? frame : { ...frame, live });
