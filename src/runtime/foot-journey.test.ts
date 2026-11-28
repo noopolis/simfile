@@ -3,6 +3,8 @@ import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { FootJourney } from "./foot-journey.js";
+import { NavigationWorld } from "./navigation-world.js";
 import type { BodyPose, NavigationChange, NavigationGates, NavigationSpec } from "../schema/movement.js";
 
 const nodes: BodyPose[] = [[0, 0, 0, 0], [4, 0, 0, 0], [8, 0, 0, 0], [4, 0, 4, 0], [8, 0, 4, 0],
@@ -173,4 +175,14 @@ test("a fractional driving interval docks in the exact authored bay and records 
   const parked = frames.find(f => f.sample.bodies![0].place === "work")!.sample.bodies![0];
   assert.deepEqual(parked.at, nodes[5]);
   assert.deepEqual(parked.trail!.at(-1), nodes[5]);
+});
+
+
+test("a fractional final foot budget registers an exact arrival", () => {
+  const world = new NavigationWorld({ nodes, links, foot_spacing: .65 });
+  const journey = new FootJourney(world, {via}, false, .25, "walker", "rest");
+  const interval = journey.advance(12 - 1e-12);
+  assert.equal(interval.progressAt(1), 1);
+  assert.equal(journey.done, true);
+  assert.deepEqual(journey.pose.at?.slice(0,3), nodes[2].slice(0,3));
 });

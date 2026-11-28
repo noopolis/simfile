@@ -18,7 +18,7 @@ const packageRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url
 /** The only source the browser entry may pull in: the pure trace engine. */
 const ALLOWED_SOURCE = [
   /^src\/browser\/(index|browserWorld)\.ts$/,
-  /^src\/runtime\/(clearance-geometry|clearance-world|foot-journey|foot-lanes|foot-steering|foot-space|foot-traffic|private-foot|navigation-world|navigation-trip|clock|condition|dynamics-guard|expression|numeric|rule-actions|scheduled-services|step-tick|trace-compile|trace-session|world-act)\.ts$/,
+  /^src\/runtime\/(clearance-geometry|clearance-world|foot-journey|foot-lanes|foot-right-of-way|foot-steering|foot-space|foot-traffic|private-foot|navigation-world|navigation-trip|clock|condition|dynamics-guard|expression|numeric|rule-actions|scheduled-services|step-tick|trace-compile|trace-session|world-act)\.ts$/,
   /^src\/schema\/(identifier|model|movement|navigation|parse|semantic)\.ts$/,
   /^src\/kernel\/(course|duration|range|sha256|stochastic)\.ts$/,
   /^src\/ledger\/(markers|stable)\.ts$/,
