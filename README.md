@@ -246,6 +246,14 @@ waits in distinct stalls. Bodies leaving stalls take a stop's bay one at a
 time: a stall departure waits until two ticks after the last departure from
 that stop. Stalls apply to bodies without walking `access` or `exit` courses.
 
+A service can declare daily hours, for example
+`hours: {from: "06:00", to: "23:30", depot: north-yard}`, where `depot` is one
+of its stop ids and times are simulated clock time (`HH:MM`; a range may wrap
+past midnight). Outside its hours no rider boards; every body finishes its leg,
+keeps going along the line until it reaches the depot with nobody aboard, and
+then parks in its `stall` if it has one. Its sample carries `outOfService: true`.
+When the hours begin again, each body pulls out of its stall into the bay.
+
 A circulating service can name one of its stops as its `terminal`. Its
 `dwell_ticks` sets the layover before the next departure. While a body
 is there its sample includes `layoverUntil`, the earliest departure tick.

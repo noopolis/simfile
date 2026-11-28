@@ -140,6 +140,8 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
     const stops = new Set(spec.stops.map(stop => stop.id));
     if (stops.size !== spec.stops.length) throw Error("duplicate stop on service " + line);
     if (spec.terminal && !stops.has(spec.terminal)) throw Error("unknown terminal stop on service " + line);
+    if (spec.hours && !stops.has(spec.hours.depot)) throw Error("unknown depot stop on service " + line);
+    if (spec.hours && spec.hours.from === spec.hours.to) throw Error("empty service hours on service " + line);
     for (const [i, stop] of spec.stops.entries()) {
       const end = stop.path.at(-1)!, next = spec.stops[(i + 1) % spec.stops.length].path[0];
       if (!matchingServicePose(end.slice(1), next.slice(1))) throw Error("disconnected course at stop " + stop.id + " on service " + line);

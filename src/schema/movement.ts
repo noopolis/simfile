@@ -48,9 +48,13 @@ const unavailable = z.object({ blocked: z.literal(true) }).strict();
 export type WalkingCourse = z.infer<typeof walkingCourse>;
 const ticks = z.number().int().positive();
 const stopKey = z.string().min(1);
+const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 export const simfileServiceSchema = z.object({
   mode: z.string().trim().min(1),
   terminal: stopKey.optional(),
+  // The service runs from `from` until `to` each day. Outside them, every body finishes
+  // its way to the depot stop, sets down its riders, and parks in its stall.
+  hours: z.object({ from: clockTime, to: clockTime, depot: stopKey }).strict().optional(),
   stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course, via: via.optional() }).strict()).min(2)
 }).strict();
 const ride = z.union([unavailable, z.object({

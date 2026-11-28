@@ -8,6 +8,15 @@ interface Line {
   index: Map<string, number>;
   offsets: number[];
   duration: number;
+  hours?: { from: number; to: number; depot: number };
+}
+const daySeconds = 86400;
+const secondsOf = (time: string) => Number(time.slice(0, 2)) * 3600 + Number(time.slice(3, 5)) * 60;
+// A service with hours runs from their start until their end, wrapping past midnight.
+function open(line: Line, simTime?: number): boolean {
+  if (!line.hours || simTime === undefined) return true;
+  const t = ((simTime % daySeconds) + daySeconds) % daySeconds, { from, to } = line.hours;
+  return from < to ? t >= from && t < to : t >= from || t < to;
 }
 interface Run {
   id: string;
@@ -21,6 +30,8 @@ interface Run {
   fraction: number;
   motion?: { origin: number; steps: number[] };
   passengers: Set<string>;
+  closed?: boolean;
+  parked?: boolean;
 }
 interface Booking {
   binding: RideSpec;
@@ -56,7 +67,9 @@ export class ScheduledServices {
       const offsets: number[] = [];
       let duration = 0;
       for (const stop of spec.stops) { offsets.push(duration); duration += stop.travel_ticks; }
-      this.lines.set(id, { spec, offsets, duration, index: new Map(spec.stops.map((s, i) => [s.id, i])) });
+      const index = new Map(spec.stops.map((s, i) => [s.id, i]));
+      const hours = spec.hours && { from: secondsOf(spec.hours.from), to: secondsOf(spec.hours.to), depot: index.get(spec.hours.depot)! };
+      this.lines.set(id, { spec, offsets, duration, index, ...(hours && { hours }) });
     }
     for (const id of Object.keys(bodies).sort()) {
       const assignment = bodies[id].service;
@@ -106,7 +119,7 @@ export class ScheduledServices {
       if (booking.walk ? booking.walk.done : tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
     } else if (state.stage === "waiting" && booking.walk) setFoot(state, booking.walk.pose);
     if (state.stage === "waiting") {
-      const run = [...this.runs.values()].find(r => r.line === trip.line && !r.moving && r.index === booking.board);
+      const run = [...this.runs.values()].find(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);
       if (run) {
         booking.run = run;
         state.stage = "riding"; state.body = run.id;
@@ -180,7 +193,13 @@ export class ScheduledServices {
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
       onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
     skipped: (id: string) => number = () => 0,
-    stalled: (id: string) => boolean = () => false): void {
+    stalled: (id: string) => boolean = () => false,
+    simTime?: number,
+    park: (id: string) => void = () => {}): void {
+    for (const run of this.runs.values()) {
+      run.closed = !open(this.lines.get(run.line)!, simTime);
+      if (!run.closed) run.parked = false;
+    }
     for (const run of this.runs.values()) {
       delete run.motion;
       if (!run.moving) continue;
@@ -206,6 +225,12 @@ export class ScheduledServices {
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
       if (tick - run.since < stop.dwell_ticks) continue;
       if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index)) continue;
+      // Out of hours, a run that has reached its depot empty stays there, parked in its stall.
+      if (run.closed && run.index === this.lines.get(run.line)!.hours!.depot && !run.passengers.size) {
+        if (!run.parked) park(run.id);
+        run.parked = true;
+        continue;
+      }
       const bay = run.line + "/" + stop.id;
       if (stalled(run.id) && (this.departures.get(bay) ?? -Infinity) >= tick - 1) continue;
       const next = stops[(run.index + 1) % stops.length];
@@ -226,7 +251,7 @@ export class ScheduledServices {
     if (!run) return;
     const { mode, stops, terminal } = this.lines.get(run.line)!.spec;
     const stop = stops[run.index];
-    return { service: run.line, mode, ...(!run.moving && { stop: stop.id }),
+    return { service: run.line, mode, ...(!run.moving && { stop: stop.id }), ...(run.closed && { outOfService: true }),
       ...(!run.moving && stop.id === terminal && { layoverUntil: run.since + stop.dwell_ticks }),
       nextStop: stops[(run.index + 1) % stops.length].id, lap: run.lap,
       passengers: [...run.passengers].sort(), progress: run.fraction };

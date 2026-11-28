@@ -48,3 +48,26 @@ test("a fleet waits in its own stalls and each body pulls into the bay before it
     assert.ok(frames.some((f) => body(f).stop === "c"), "then runs the loop");
   }
 });
+
+test("outside its hours a service finishes its way to the depot and parks every body in its stall", () => {
+  // Ten simulated minutes a tick: the service runs from tick 3 (00:30) until tick 12 (02:00).
+  const frames = pilot(depotWorld({ from: "00:30", to: "02:00", depot: "a" }), 30);
+  for (const [i, stall] of stalls.entries()) {
+    const body = (f: BrowserWorldStep) => f.sample.bodies!.find((b) => b.id === "shuttle-" + i)!;
+    for (const f of frames.slice(0, 3)) {
+      assert.ok(same(body(f).at, stall), "parked before opening");
+      assert.equal(body(f).outOfService, true);
+    }
+    assert.ok(frames.slice(3, 12).some((f) => body(f).stop === "c"), "runs during its hours");
+    assert.ok(frames.slice(3, 12).every((f) => !body(f).outOfService));
+    const last = body(frames.at(-1)!);
+    assert.ok(same(last.at, stall), "back in its stall after hours: " + last.at);
+    assert.equal(last.stop, "a");
+    assert.equal(last.outOfService, true);
+  }
+});
+
+test("service hours must name a depot stop of the service", () => {
+  const spec = depotWorld({ from: "00:30", to: "02:00", depot: "nowhere" });
+  assert.throws(() => parseSimfileSource(JSON.stringify(spec)), /unknown depot stop/);
+});

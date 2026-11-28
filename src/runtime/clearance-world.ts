@@ -199,6 +199,14 @@ export class ClearanceWorld {
     return true;
   }
 
+  // Move a body from the bay it stands in to its own stall, over one tick.
+  park(id: string, tick: number): void {
+    const body = this.bodies.get(id);
+    if (!body?.stall || body.journey || samePose(body.at, body.stall, .012)) return;
+    body.journey = { path: [[0, ...body.at], [1, ...body.stall]], riders: [], destination: body.place!, departed: tick,
+      progressSteps: 0, totalSteps: slicesPerTick, motion: [0] };
+  }
+
   privateDeparture(body: string, state: TransitState, tick: number): void {
     this.bodies.get(body)?.journey?.foot?.observe(state, tick);
   }
@@ -216,7 +224,7 @@ export class ClearanceWorld {
 
   // Reserve swept space for one slice at a time. Each later mover sees the space
   // occupied at the start plus everything already traversed in this slice.
-  advance(tick: number, transit: Map<string, TransitState>): void {
+  advance(tick: number, transit: Map<string, TransitState>, simTime?: number): void {
     this.navigation?.feet?.begin(tick);
     for (const trip of this.exiting) {
       const foot = trip.foot!;
@@ -247,7 +255,8 @@ export class ClearanceWorld {
     this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
       (id, from, to, path, duration, via, onward) => this.depart({ body: id, path, via }, false, from, to, tick, duration, [], onward),
       id => this.bodies.get(id)!.skipped ?? 0,
-      id => { const body = this.bodies.get(id)!; return !!body.stall && samePose(body.at, body.stall, .012); });
+      id => { const body = this.bodies.get(id)!; return !!body.stall && samePose(body.at, body.stall, .012); },
+      simTime, id => this.park(id, tick));
   }
 
   private advanceBodies(tick: number, transit: Map<string, TransitState>): void {

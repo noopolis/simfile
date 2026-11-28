@@ -79,6 +79,8 @@ export interface BodySample {
   stop?: string;
   layoverUntil?: number;
   nextStop?: string;
+  // Outside the service's declared hours.
+  outOfService?: boolean;
   // Stops this leg passes without serving because a closure cut them off.
   skipping?: string[];
   progress?: number;

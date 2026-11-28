@@ -263,7 +263,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, WORLD_ACTOR, change.section, change.section,
       { ...change }, [clockSync.event_id]));
   }
-  ctx.runtime.clearance?.advance(tick, transit);
+  ctx.runtime.clearance?.advance(tick, transit, simTime);
   if (transitions?.length) emitServiceTransitions();
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
