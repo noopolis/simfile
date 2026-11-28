@@ -140,7 +140,10 @@ export class FootJourney {
       return reported(t, step/t.totalSteps);
     };
     const pose = this.pose;
-    if (pose.at && (!knots[0].at || knots.some(k => k.step !== knots[0].step))) {
+    const first = knots[0];
+    const moving = knots.some(k => k.step !== first.step || (k.at && first.at && k.at !== first.at &&
+      (k.at[0] !== first.at[0] || k.at[1] !== first.at[1] || k.at[2] !== first.at[2])));
+    if (pose.at && (!first.at || moving)) {
       const trail: BodyPose[] = [], times: number[] = [];
       for (const {at,time} of knots) {
         if (!at) continue;

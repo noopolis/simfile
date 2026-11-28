@@ -5,6 +5,7 @@ import type { NavigationWorld } from "./navigation-world.js";
 
 export interface FootGate {
   section: string;
+  exclusive?: boolean;
   direction: number;
   start: number;
   end: number;
@@ -13,6 +14,7 @@ export interface FootLane {
   path: ClearanceCourse;
   gates: FootGate[];
   size(progress: number): number;
+  side(lane: number): ClearanceCourse;
 }
 const length = (a: BodyPose, b: BodyPose) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 
@@ -48,8 +50,7 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       b = points[i + 1],
       span = length(a, b);
     while (g + 1 < via.length && via[g + 1][0] <= begin + 1e-11) g++;
-    const section =
-      g + 1 < via.length && begin >= via[g][0] - 1e-11 ? world.singleFile(via[g][1], via[g + 1][1]) : undefined;
+    const section = g + 1 < via.length && begin >= via[g][0] - 1e-11 ? world.singleFile(via[g][1], via[g + 1][1]) : undefined;
     const dx = b[0] - a[0],
       dz = b[2] - a[2],
       flat = Math.hypot(dx, dz);
@@ -67,13 +68,15 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
   };
   for (let index = 0; index < via.length; index++) {
     const [p, node] = via[index];
-    if (!world.isJunction(node)) continue;
     const i = source.findIndex((s) => Math.abs(s[0] - p) < 1e-11);
     if (i < 0) continue;
+    const turn = i > 0 && i < normal.length && normal[i - 1][0] * normal[i][0] + normal[i - 1][1] * normal[i][1] < 0.82;
+    if (!world.isJunction(node) && !turn) continue;
     const from = via[index - 1]?.[1] ?? node,
       to = via[index + 1]?.[1] ?? node;
     gates.push({
       section: "node:" + node,
+      exclusive: true,
       direction: from * world.nodes.length + to,
       start: progressAt(Math.max(0, arc[i] - size(p) * 1.9)),
       end: progressAt(Math.min(arc.at(-1)!, arc[i] + size(p) * 1.9))
@@ -99,8 +102,10 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       end: progressAt(Math.min(arc.at(-1)!, arc[i] + 1.6 * size(source[i][0])))
     });
   }
-  const path: ClearanceCourse = [];
+  const path: ClearanceCourse = [],
+    center: ClearanceCourse = [];
   function add(p: number, at: BodyPose, dx: number, dz: number): void {
+    center.push([p, ...at]);
     path.push([p, at[0] + dx, at[1], at[2] + dz, at[3]]);
   }
   for (let i = 0; i < points.length; i++) {
@@ -117,7 +122,19 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       add(p, poseOnCourse(source, p), normal[i][0] * widths[i], normal[i][1] * widths[i]);
     }
   }
-  return { path, gates, size };
+  const lanes = new Map<number, ClearanceCourse>([
+    [1, path],
+    [0, center]
+  ]);
+  function side(factor: number): ClearanceCourse {
+    if (!lanes.has(factor))
+      lanes.set(
+        factor,
+        path.map(([p, x, y, z, h], i) => [p, center[i][1] + (x - center[i][1]) * factor, y, center[i][3] + (z - center[i][3]) * factor, h])
+      );
+    return lanes.get(factor)!;
+  }
+  return { path, gates, size, side };
 }
 
 export function footPosition(course: ClearanceCourse, progress: number): BodyPose {

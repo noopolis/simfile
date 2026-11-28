@@ -60,14 +60,22 @@ export class FootSpace {
     return keys;
   }
 
-  free(owner: object, a: BodyPose, b: BodyPose, diameter: number): boolean {
-    const hit = (s: Sweep) =>
-      s.owner !== owner && distance(a, b, s.a, s.b) < ((s.diameter + diameter) / 2) ** 2 * (1 - 1e-9);
-    if (this.fixed && !this.fixed.free(owner, a, b, diameter)) return false;
-    if (!this.all.length) return true;
+  blocker(owner: object, a: BodyPose, b: BodyPose, diameter: number): object | undefined {
+    const hit = (s: Sweep) => s.owner !== owner && distance(a, b, s.a, s.b) < ((s.diameter + diameter) / 2) ** 2 * (1 - 1e-9);
+    const fixed = this.fixed?.blocker(owner, a, b, diameter);
+    if (fixed || !this.all.length) return fixed;
     const keys = this.keys(a, b, this.spacing);
-    if (!keys) return !this.all.some(hit);
-    return !this.large.some(hit) && !keys.some((key) => this.cells.get(key)?.some(hit));
+    if (!keys) return this.all.find(hit)?.owner;
+    const large = this.large.find(hit);
+    if (large) return large.owner;
+    for (const key of keys) {
+      const contact = this.cells.get(key)?.find(hit);
+      if (contact) return contact.owner;
+    }
+  }
+
+  free(owner: object, a: BodyPose, b: BodyPose, diameter: number): boolean {
+    return !this.blocker(owner, a, b, diameter);
   }
 
   occupy(owner: object, a: BodyPose, b: BodyPose, diameter: number): void {

@@ -83,7 +83,10 @@ function world() {
 }
 
 test("idle residents occupy their initial and final standing spots until their next actual departure", () => {
-  const session = createBrowserWorld(JSON.stringify(world()), { runId: "standing", ticks: 20 });
+  const source = world();
+  const narrow = links.map(([a, b, section]) => [a, b, section ?? ([0, 2, 5, 6].some((n) => n === a || n === b) ? "passage" : undefined)]);
+  Object.assign(source.navigation, { links: narrow.map(([a, b, name]) => (name ? [a, b, name] : [a, b])), single_file: ["passage"] });
+  const session = createBrowserWorld(JSON.stringify(source), { runId: "standing", ticks: 20 });
   const frames = [];
   while (!session.done) frames.push(session.step().sample);
   assert.equal(frames[4].transit.find((t) => t.agent === "first")?.navigation, "crowded");
@@ -91,6 +94,18 @@ test("idle residents occupy their initial and final standing spots until their n
   assert.deepEqual(frames[10].occupancy.desk, ["host"]);
   assert.deepEqual(frames.at(-1)?.occupancy.back, ["second"]);
   assert.deepEqual(frames.at(-1)?.occupancy.outside, ["host"]);
+  assert.deepEqual(frames.at(-1)?.occupancy.east, ["first"]);
+});
+
+test("an open walkway gives pedestrians room to pass an occupied standing spot", () => {
+  const source = world();
+  const session = createBrowserWorld(JSON.stringify(source), { runId: "passing", ticks: 5 });
+  const frames = [];
+  while (!session.done) frames.push(session.step().sample);
+  const [x, , z] = nodes[1];
+  const trail = frames.flatMap((f) => f.transit.find((t) => t.agent === "first")?.trail ?? []);
+  assert.ok(trail.length);
+  assert.ok(trail.every(([a, , b]) => Math.hypot(x - a, z - b) >= 0.65 - 1e-8));
   assert.deepEqual(frames.at(-1)?.occupancy.east, ["first"]);
 });
 
