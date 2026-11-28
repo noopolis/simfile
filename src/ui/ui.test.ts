@@ -9,6 +9,7 @@ import {
   Field2D,
   Grid2D,
   GridLayout,
+  HUD_SLOTS,
   NetworkGraph,
   SIMFILE_UI_CSS,
   SIMFILE_UI_ICONS,
@@ -21,6 +22,7 @@ import {
   createHudHost,
   ensureSimfileUiStyles,
   formatMetricValue,
+  hudSlotsFor,
 } from "./index.js";
 
 const UI_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -84,4 +86,23 @@ test("HUD control signature ignores callback identity and detects state changes"
   assert.notEqual(sigA, sigC);
   assert.equal(formatMetricValue(0.50912, 3), "0.509");
   assert.equal(formatMetricValue(42), "42");
+});
+
+test("HUD slots follow the world view convention and keep docks at a fixed width", () => {
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(HUD_SLOTS).map(([name, slot]) => [name, slot.position])),
+    { toolbox: "top-left", edit: "top-right", location: "top-center", view: "bottom-center", zoom: "bottom-left", playback: "bottom-right" },
+  );
+  // Corner-era overlays still render: figures and legend in the toolbox, controls in the view dock, status in playback.
+  const legacy = hudSlotsFor({
+    metrics: [{ label: "Tick", value: 1 }],
+    controls: [{ kind: "action", id: "fit", label: "Fit", onClick: () => {} }],
+    legend: { kind: "gradient", label: "Heat", gradient: "red" },
+    badge: { text: "tick 1" },
+  });
+  assert.deepEqual(legacy, { toolbox: true, edit: false, location: false, view: true, zoom: false, playback: true });
+  assert.deepEqual(hudSlotsFor(null), { toolbox: false, edit: false, location: false, view: false, zoom: false, playback: false });
+  assert.match(SIMFILE_UI_CSS, /\.sf-toolbox \{[^}]*width: min\(320px/);
+  assert.match(SIMFILE_UI_CSS, /\.sf-playback-hud \{[^}]*width: 260px/);
+  assert.match(SIMFILE_UI_CSS, /font-variant-numeric: tabular-nums/);
 });

@@ -14,6 +14,9 @@ export interface HudMetricSpec {
   readonly label: string;
   readonly value: string | number;
   readonly accent?: boolean;
+  /** Optional change over a recent window, already formatted (for example "+4"). */
+  readonly delta?: string;
+  readonly direction?: "up" | "down" | "flat";
 }
 
 export interface HudSegmentedOption {
@@ -91,15 +94,55 @@ export interface HudBadgeSpec {
   readonly tone?: "neutral" | "accent" | "warn";
 }
 
+export interface HudTitleSpec {
+  readonly name: string;
+  readonly detail?: string;
+}
+
+export interface HudPlaybackSpec {
+  readonly playing: boolean;
+  /** Primary readout, for example a clock or tick label. */
+  readonly label: string;
+  readonly detail?: string;
+  /** Omit for a read-only readout (a recorded replay driven elsewhere). */
+  readonly onToggle?: () => void;
+}
+
+/**
+ * Slots follow the world view convention: the simulation toolbox at the top
+ * left, the host's editing action at the top right, location at the top
+ * center, view controls at the bottom center, camera zoom at the bottom left
+ * and playback at the bottom right.
+ */
+export type HudSlotName = "toolbox" | "edit" | "location" | "view" | "zoom" | "playback";
+
 export interface HudOverlaySpec {
+  /** Toolbox header: the simulation's name and a one-line summary. */
+  readonly title?: HudTitleSpec | null;
+  /** Toolbox figures, drawn as fixed-width tiles. */
   readonly metrics?: readonly HudMetricSpec[];
-  readonly controls?: readonly HudControlSpec[];
+  /** Toolbox tools that act on the running simulation. */
+  readonly tools?: readonly HudControlSpec[];
+  /** Drawn inside the toolbox, under its figures. */
   readonly legend?: HudLegendSpec | null;
+  /** Top center: where the camera is, outermost first. */
+  readonly location?: readonly string[];
+  /** Top right: reserved for the host's editing action. */
+  readonly edit?: readonly HudControlSpec[];
+  /** Bottom center: camera mode and layer toggles. */
+  readonly controls?: readonly HudControlSpec[];
+  /** Bottom left: camera zoom and fit. */
+  readonly zoom?: readonly HudControlSpec[];
+  /** Bottom right: play, pause and the clock. */
+  readonly playback?: HudPlaybackSpec | null;
+  /** A short status shown in the playback dock when no playback is given. */
   readonly badge?: HudBadgeSpec | null;
 }
 
 export interface HudHost {
   update(overlay: HudOverlaySpec | null | undefined): void;
+  /** The slot element, for renderers that mount their own docks. */
+  slot(name: HudSlotName): HTMLElement;
   resetControls(): void;
   destroy(): void;
 }

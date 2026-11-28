@@ -224,11 +224,11 @@ function GenericSpatialStage({
 
     field.setScene({ bounds, items });
     hud.update({
+      title: { name: "2D spatial", detail: `Tick ${sample?.tick ?? tick}` },
       metrics: [
         { label: "Entities", value: objects.length, accent: true },
         { label: "Tick", value: sample?.tick ?? tick },
       ],
-      badge: { text: "2D Spatial" },
     });
   }, [bounds, selectedNodeId, spatialSamples, tick]);
 
@@ -356,8 +356,8 @@ export function GenericMetricsStage({
       };
     });
     hud.update({
+      title: { name: "Time series", detail: `Tick ${cursorX}` },
       metrics,
-      badge: { text: `tick ${cursorX}` },
     });
   }, [seriesMeta, tick]);
 

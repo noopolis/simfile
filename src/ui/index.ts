@@ -6,7 +6,7 @@ export {
   formatMetricValue,
   type SimfileUiTokens,
 } from "./tokens.js";
-export { computeControlSignature, createHudHost } from "./hud.js";
+export { HUD_SLOTS, computeControlSignature, createHudHost, hudSlotsFor } from "./hud.js";
 export { Field2D, type Field2DOptions } from "./field2d.js";
 export { Field3D, type Field3DOptions } from "./field3d.js";
 export { Grid2D, type Grid2DOptions } from "./grid2d.js";
@@ -46,6 +46,9 @@ export type {
   HudLegendSpec,
   HudMetricSpec,
   HudOverlaySpec,
+  HudPlaybackSpec,
+  HudSlotName,
+  HudTitleSpec,
   HudSegmentedControl,
   HudSegmentedOption,
   HudSelectControl,
