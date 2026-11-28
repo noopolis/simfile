@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
+import { poseOnCourse } from "../kernel/course.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { FootJourney } from "./foot-journey.js";
 import { NavigationWorld } from "./navigation-world.js";
-import type { BodyPose, NavigationChange, NavigationGates, NavigationSpec } from "../schema/movement.js";
+import type { BodyPose, ClearanceCourse, NavigationChange, NavigationGates, NavigationSpec } from "../schema/movement.js";
 
 const nodes: BodyPose[] = [[0, 0, 0, 0], [4, 0, 0, 0], [8, 0, 0, 0], [4, 0, 4, 0], [8, 0, 4, 0],
 [20, 0, 0, 0], [24, 0, 0, 0], [28, 0, 0, 0], [24, 0, 4, 0], [28, 0, 4, 0]];
@@ -185,4 +186,24 @@ test("a fractional final foot budget registers an exact arrival", () => {
   assert.equal(interval.progressAt(1), 1);
   assert.equal(journey.done, true);
   assert.deepEqual(journey.pose.at?.slice(0,3), nodes[2].slice(0,3));
+});
+
+test("a passenger docking mid-tick can wait aboard for a faster pedestrian already crossing the exit", () => {
+  const world = new NavigationWorld({
+    nodes: [[0, 0, 0, 0], [15, 0, 0, 0], [5, 0, 0, 0], [18, 0, 0, 0]],
+    links: [[0, 1], [2, 3]],
+    foot_spacing: 0.65
+  });
+  const walker = new FootJourney(world, { via: [[0, 0], [1, 1]] }, false, 1, "walker");
+  world.feet!.begin(1);
+  const crossing = walker.advance(48).pose;
+  const passenger = new FootJourney(world, { via: [[0, 2], [1, 3]] }, false, 12, "passenger", "rest");
+  const interval = passenger.advance(44, 4);
+  assert.ok(passenger.progress > 0);
+  const course = (pose: typeof crossing): ClearanceCourse => pose.trail!.map((at, i) => [pose.trailTimes![i], ...at]);
+  const fast = course(crossing), slow = course(interval.pose);
+  for (let t = slow[0][0]; t <= 1; t += 1 / 192) {
+    const a = poseOnCourse(fast, (4 + 44 * t) / 48), b = poseOnCourse(slow, t);
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) >= 0.65 - 1e-8);
+  }
 });

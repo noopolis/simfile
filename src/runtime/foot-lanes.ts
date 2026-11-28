@@ -40,7 +40,8 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
   });
   function sweepSize(from: number, to: number, startDiameter: number, endDiameter: number): [number, number] {
     const middle = (from + to) / 2;
-    if (startDiameter !== endDiameter && tapered.some(([start, end]) => start <= middle && middle <= end)) return [startDiameter, endDiameter];
+    if (startDiameter !== endDiameter && tapered.some(([start, end]) => start <= middle && middle <= end))
+      return [startDiameter, endDiameter];
     const diameter = Math.max(startDiameter, endDiameter);
     return [diameter, diameter];
   }
@@ -190,4 +191,14 @@ export function footPosition(course: ClearanceCourse, progress: number): BodyPos
     }
   }
   return at;
+}
+
+export function footSweep(path: ClearanceCourse, from: number, to: number, total: number): { step: number; at: BodyPose }[] {
+  const marks = [];
+  for (let i = upperBound(path, from / total); i < path.length && path[i][0] * total < to - 1e-10; i++) {
+    const step = path[i][0] * total;
+    marks.push({ step, at: footPosition(path, step / total) });
+  }
+  marks.push({ step: to, at: footPosition(path, to / total) });
+  return marks;
 }

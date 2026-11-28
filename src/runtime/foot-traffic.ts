@@ -1,6 +1,6 @@
 import { upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
-import { footPosition, type FootLane, type FootGate } from "./foot-lanes.js";
+import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
@@ -43,23 +43,12 @@ interface Walker {
 interface Slice {
   space: FootSpace;
   ahead?: FootSpace;
+  canStand?: (at: BodyPose, diameter: number) => boolean;
   gates: Map<string, number | FootAccount>;
 }
 
 function pose(walker: Walker, step: number, side = walker.token.side): BodyPose {
   return footPosition(walker.lane.side(side), step / walker.trip.totalSteps);
-}
-
-function sweep(w: Walker, from: number, to: number, side = w.token.side): { step: number; at: BodyPose }[] {
-  const total = w.trip.totalSteps,
-    path = w.lane.path;
-  const marks = [];
-  for (let i = upperBound(path, from / total); i < path.length && path[i][0] * total < to - eps; i++) {
-    const step = path[i][0] * total;
-    marks.push({ step, at: pose(w, step, side) });
-  }
-  marks.push({ step: to, at: pose(w, to, side) });
-  return marks;
 }
 
 export class FootTraffic {
@@ -199,9 +188,13 @@ export class FootTraffic {
       end = Math.min(footSlices, from + budget);
     w.knots.push({ time: from, step: w.step, at: w.at });
     for (let time = from; time < end - eps && !w.done; ) {
-      const next = Math.min(end, Math.floor(time + eps) + 1),
-        slice = this.slice(Math.floor(time + eps));
-      if (w.at && !slice.space.free(token, w.at, w.at, token.diameter) && w.step === 0) {
+      const i = Math.floor(time + eps),
+        next = Math.min(end, i + 1);
+      // Walkers already stepped for this tick cannot yield to a newly docked car.
+      // A late arrival can step off only where it could safely wait through the remainder.
+      const canStand = (at: BodyPose, size: number) => this.slices.every((s, index) => index <= i || s.space.free(token, at, at, size));
+      const slice = { ...this.slice(i), canStand };
+      if (w.at && w.step === 0 && (!slice.space.free(token, w.at, w.at, token.diameter) || !canStand(w.at, token.diameter))) {
         w.at = undefined;
         w.knots.at(-1)!.at = undefined;
       }
@@ -209,7 +202,11 @@ export class FootTraffic {
       time = next;
     }
     token.at = w.at;
-    if (w.done) this.finish(token);
+    if (w.done) {
+      if (token.hold && w.at)
+        for (let i = Math.floor(w.knots.at(-1)!.time); i < footSlices; i++) this.slice(i).space.occupy(token, w.at, w.at, token.diameter);
+      this.finish(token);
+    }
     return w.knots;
   }
 
@@ -242,7 +239,7 @@ export class FootTraffic {
     let prev = start,
       progress = a,
       diameter = w.lane.size(a);
-    for (const mark of sweep(w, from, to, side)) {
+    for (const mark of footSweep(w.lane.side(side), from, to, w.trip.totalSteps)) {
       const p = mark.step / w.trip.totalSteps,
         nextDiameter = w.lane.size(p);
       const sizes = w.lane.sweepSize(progress, p, diameter, nextDiameter);
@@ -260,7 +257,7 @@ export class FootTraffic {
       diameter = nextDiameter;
       prev = mark.at;
     }
-    return true;
+    return !slice.canStand || slice.canStand(prev, diameter);
   }
 
   private advance(w: Walker, slice: Slice, time: number, end: number): void {
@@ -344,6 +341,7 @@ export class FootTraffic {
         );
         if (
           avoid &&
+          (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p))) &&
           openFootGates(
             w.token,
             w.step,
@@ -369,7 +367,7 @@ export class FootTraffic {
       w.token.waitsFor = undefined;
       let prev = start,
         progress = before / w.trip.totalSteps;
-      for (const mark of sweep(w, before, next)) {
+      for (const mark of footSweep(w.lane.side(w.token.side), before, next, w.trip.totalSteps)) {
         const p = mark.step / w.trip.totalSteps,
           nextDiameter = w.lane.size(p);
         slice.space.occupy(w.token, prev, mark.at, ...w.lane.sweepSize(progress, p, w.token.diameter, nextDiameter));
