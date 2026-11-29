@@ -24,6 +24,7 @@ export const runReplayMetaResponse = (
   bundle: RunReplayBundle,
 ): Record<string, unknown> => ({
   runId: bundle.model.runId,
+  ...(bundle.model.meta === undefined ? {} : { meta: bundle.model.meta }),
   verdict: bundle.model.verdict,
   provenance: bundle.model.provenance,
   engineProvenance: bundle.model.engineProvenance,

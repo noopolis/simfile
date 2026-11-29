@@ -42,7 +42,7 @@ const mount = async (): Promise<void> => {
     // The default console remains available when state discovery fails.
   }
   await loadViewerExtensions();
-  if (mode === "run-replay" || mode === "run-live") {
+  if (mode === "run-replay" || mode === "run-live" || mode === "workspace") {
     reactRoot.render(<RunReplayShell />);
     return;
   }

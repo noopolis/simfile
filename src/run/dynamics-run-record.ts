@@ -325,6 +325,7 @@ export const writeDynamicsRunRecord = async (
       version: DYNAMICS_RUN_RECORD_VERSION,
       run_id: options.runId,
       name: options.simfile.name,
+      ...(options.simfile.meta === undefined ? {} : { meta: options.simfile.meta }),
       ticks: options.ticks,
       initial_tick: initial.next_tick,
       final_tick: final.next_tick,
@@ -350,11 +351,8 @@ export const writeDynamicsRunRecord = async (
     );
 
     const receiptArtifactPath = session.buildReceipt.payload.artifact_path;
-    const evidenceArtifactPath = receiptArtifactPath.startsWith("./")
-      ? receiptArtifactPath.slice(2)
-      : receiptArtifactPath;
-    const expectedArtifactPath =
-      `dynamics/sha256-${session.buildReceipt.payload.artifact_sha256}/provider.mjs`;
+    const evidenceArtifactPath = receiptArtifactPath.startsWith("./") ? receiptArtifactPath.slice(2) : receiptArtifactPath;
+    const expectedArtifactPath = `dynamics/sha256-${session.buildReceipt.payload.artifact_sha256}/provider.mjs`;
     if (evidenceArtifactPath !== expectedArtifactPath) {
       throw new Error("dynamics build receipt artifact path is not canonical");
     }
@@ -380,7 +378,9 @@ export const writeDynamicsRunRecord = async (
           world_grants: grants,
           dynamics_provenance: initial.provenance,
           ticks: options.ticks,
-          provider_events: providerEventCount
+          provider_events: providerEventCount,
+          simfile_name: options.simfile.name,
+          ...(options.simfile.meta === undefined ? {} : { meta: options.simfile.meta })
         }
       })
     });

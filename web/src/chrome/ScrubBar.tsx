@@ -195,28 +195,37 @@ export function ScrubBar({
   return (
     <footer className="scrub-bar">
       <div className="scrub-controls">
-        <button aria-label="Jump to start" onClick={jumpStart} type="button">|&lt;</button>
-        <button aria-label="Step back" onClick={() => stepBy(-1)} type="button">&lt;</button>
+        <button aria-label="Jump to start" onClick={jumpStart} type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M18 5l-8 7 8 7z" /></svg>
+        </button>
+        <button aria-label="Step back" onClick={() => stepBy(-1)} type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M18 6l-8 6 8 6z" /></svg>
+        </button>
         <button
           aria-label={playing ? "Pause" : "Play"}
-          className={playing ? "active" : ""}
+          className={playing ? "scrub-play-button active" : "scrub-play-button"}
           disabled={reducedMotion}
           onClick={togglePlay}
           title={reducedMotion ? "Playback disabled: prefers-reduced-motion is set" : undefined}
           type="button"
         >
-          {playing ? "❚❚" : "▶"}
+          {playing
+            ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
+            : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7z" /></svg>}
         </button>
-        <button aria-label="Step forward" onClick={() => stepBy(1)} type="button">&gt;</button>
-        <button aria-label="Jump to end" onClick={jumpEnd} type="button">&gt;|</button>
+        <button aria-label="Step forward" onClick={() => stepBy(1)} type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M6 6l8 6-8 6z" /></svg>
+        </button>
+        <button aria-label="Jump to end" onClick={jumpEnd} type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M6 5l8 7-8 7z" /></svg>
+        </button>
         <label className="scrub-speed">
-          <span>speed</span>
           <select
             aria-label="Playback speed"
             onChange={(event) => setSpeed(Number(event.target.value))}
             value={speed}
           >
-            {[0.5, 1, 2, 4, 8].map((option) => (
+            {[0.5, 1, 2, 4, 8, 16, 32, 64, 128].map((option) => (
               <option key={option} value={option}>{option}x</option>
             ))}
           </select>

@@ -130,7 +130,7 @@ export function StorylinePortal({
     <aside
       aria-label={`${labelFor(elementRef)} storyline`}
       className={`storyline-portal${membrane ? " storyline-portal--membrane" : ""}`}
-      style={{ right: 16 + stackIndex * PORTAL_STACK_WIDTH }}
+      style={stackIndex > 0 ? { right: 16 + stackIndex * PORTAL_STACK_WIDTH } : undefined}
     >
       <div className="storyline-header">
         <span className="storyline-title">{membrane ? membrane.label : labelFor(elementRef)}</span>

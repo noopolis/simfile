@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Bytes, utf8Bytes } from "./sha256.js";
 
 const TWO_POW_53 = 2 ** 53;
 
@@ -14,9 +14,9 @@ export interface UniformDrawInput {
 const normalizeSeed = (value: string): string => value.trim();
 
 const sampleUnitInterval = (input: string): number => {
-  const digest = createHash("sha256").update(input, "utf8").digest();
-  const value = Number(digest.readBigUInt64BE(0) >> 11n) / TWO_POW_53;
-  return value;
+  const digest = sha256Bytes(utf8Bytes(input));
+  const leading = new DataView(digest.buffer, digest.byteOffset, digest.byteLength).getBigUint64(0, false);
+  return Number(leading >> 11n) / TWO_POW_53;
 };
 
 export const drawUniform = ({

@@ -1,3 +1,6 @@
+import type * as SimfileUi from "../ui/index.js";
+import type { ViewerLiveSession } from "./live.js";
+
 export interface ViewerExtensionNode {
   readonly id: string;
   readonly kind: string;
@@ -34,6 +37,19 @@ export interface WorldMapRendererFrame {
   }>[];
   /** Existing replay cursor identity; extensions may join it to their opaque record. */
   readonly cursor?: Readonly<{ eventId?: string; index: number; max: number }>;
+  /** Optional neutral simulation metadata declared in Simfile `meta`. */
+  readonly meta?: Readonly<{ name?: string; title?: string; description?: string }>;
+  /** Optional recorded timeline events so extensions can render causal step data without custom server endpoints. */
+  readonly events?: readonly Readonly<{
+    readonly eventId: string;
+    readonly type: string;
+    readonly payload?: unknown;
+  }>[];
+  /** Optional workspace group / run identifier for matching project-level extensions. */
+  readonly runId?: string;
+  readonly runGroup?: string;
+  /** Present only while the viewer drives a live session; absent for recorded replays. */
+  readonly live?: ViewerLiveSession;
 }
 
 export interface WorldMapRendererInstance {
@@ -43,7 +59,7 @@ export interface WorldMapRendererInstance {
 }
 
 /** Generic shell surfaces that a matched renderer can replace completely. */
-export type ViewerPrimarySurface = "primary-metrics";
+export type ViewerPrimarySurface = "primary-metrics" | "sidebar";
 
 export interface WorldMapRendererDefinition {
   readonly id: string;
@@ -53,6 +69,11 @@ export interface WorldMapRendererDefinition {
   presentationTick?(frame: WorldMapRendererFrame): number | undefined;
   matches(frame: WorldMapRendererFrame): boolean;
   mount(
+    host: HTMLElement,
+    frame: WorldMapRendererFrame,
+  ): WorldMapRendererInstance;
+  /** Optional custom sidebar panel for domain KPIs, entity inspectors, or notes. */
+  mountSidebar?(
     host: HTMLElement,
     frame: WorldMapRendererFrame,
   ): WorldMapRendererInstance;
@@ -116,8 +137,13 @@ export type ActionNarrator = (
   request: ActionNarrationRequest,
 ) => ActionNarration | undefined;
 
+/** The `simfile/ui` module surface as handed to extensions. */
+export type SimfileUiModule = Readonly<typeof SimfileUi>;
+
 export interface ViewerExtensionHost {
   assetRoot(extensionId: string): string;
+  /** Domain-agnostic `simfile/ui` primitives exposed for viewer extensions. */
+  readonly ui?: SimfileUiModule;
   /** Optional only so renderer-only v1 host harnesses remain loadable. */
   registerActionNarrator?(
     extensionId: string,
@@ -139,3 +165,14 @@ export {
   spatialObjectAtPresentationTick,
   type ViewerExtensionLocomotion,
 } from "./motion.js";
+
+export {
+  createViewerLiveSession,
+  type LiveSessionTimer,
+  type LiveSteppableSession,
+  type ViewerLiveActResult,
+  type ViewerLiveNavigationChange,
+  type ViewerLiveSession,
+  type ViewerLiveState,
+  type ViewerLiveWorldAct,
+} from "./live.js";

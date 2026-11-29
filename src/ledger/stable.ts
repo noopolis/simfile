@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../kernel/sha256.js";
 
 export type Provenance = "mechanical" | "agentic" | "external";
 
@@ -149,4 +149,4 @@ export const stableEventLine = <TPayload = unknown>(
 ): string => stableStringify(createCanonicalEventEnvelope(input));
 
 export const createEventDigest = (input: LedgerEventEnvelopeInput<unknown>): string =>
-  createHash("sha256").update(stableEventLine(input)).digest("hex");
+  sha256Hex(stableEventLine(input));

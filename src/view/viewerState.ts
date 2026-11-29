@@ -7,7 +7,7 @@ export interface ViewerStateConfig {
 
 export const buildViewerState = (
   config: ViewerStateConfig,
-  effectiveMode: ViewerStateConfig["mode"] | "run-replay" | "run-live",
+  effectiveMode: ViewerStateConfig["mode"] | "run-replay" | "run-live" | "workspace",
   now = new Date(),
 ): Record<string, unknown> => ({
   mode: effectiveMode,

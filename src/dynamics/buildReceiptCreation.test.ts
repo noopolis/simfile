@@ -135,7 +135,9 @@ test("creates receipt directly from prepared TypeScript build with package-root 
     assert.deepEqual(typeSurface.files.filter((file) => !file.path.startsWith("./src/dynamics/"))
       .map((file) => file.path), [
       "./src/kernel/duration.ts", "./src/runtime/clock.ts", "./src/schema/identifier.ts",
+      "./src/schema/meta.ts",
       "./src/schema/model.ts",
+      "./src/schema/movement.ts",
       ...["authority", "definition", "index", "invoke", "observation", "own-data",
         "recommendation", "rejection", "schema-value", "schema", "synchrony", "types"]
         .map((file) => `./src/world-surface/${file}.ts`),
@@ -146,9 +148,9 @@ test("creates receipt directly from prepared TypeScript build with package-root 
         "checkpointDynamicsSnapshot", "checkpointRelations", "checkpointRestore",
         "checkpointRuntime", "checkpointSnapshot", "clockAuthority", "controllerAuthority",
         "decisionClaim", "decisionRegistry", "decisionRegistryInput", "decisionRegistrySnapshot",
-        "decisionResultReadAdmission", "grantAttestation", "grantComposition", "grants",
-        "hostileJson", "index", "ledger", "observe", "readLedgerSnapshot", "requestLedger",
-        "requestLedgerInspection", "requestLedgerSnapshot", "runtime", "runtimeComposition"]
+        "decisionResultReadAdmission", "grantAttestation", "grants",
+        "hostileJson", "ledger", "observe", "readLedgerSnapshot", "requestLedger",
+        "requestLedgerInspection", "requestLedgerSnapshot", "runtime"]
         .map((file) => `./src/world/${file}.ts`),
     ]);
     assert.equal(prepared.inputs.some((input) =>

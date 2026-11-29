@@ -30,6 +30,10 @@
       "types": "./dist/observe/index.d.ts",
       "import": "./dist/observe/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
+    },
     "./runtime": {
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
@@ -69,6 +73,10 @@
     "./viewer-extension/descriptor": {
       "types": "./dist/viewer-extension/descriptor.d.ts",
       "import": "./dist/viewer-extension/descriptor.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js"
     },
     "./test-support/locked-port": {
       "types": "./dist/test-support/lockedPort.d.ts",

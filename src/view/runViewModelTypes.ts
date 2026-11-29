@@ -81,10 +81,17 @@ export interface RunProvenanceEntry {
   value: string;
 }
 
+export interface RunMetaInfo {
+  name?: string;
+  title?: string;
+  description?: string;
+}
+
 export interface RunViewModel {
   version: "simfile.run-view-model.v1";
   runId: string;
   createdAt: string;
+  meta?: RunMetaInfo;
   engine?: string;
   /**
    * The honesty-critical disclosure (docs/VIEW_DESIGN.md / the run-replay badge):

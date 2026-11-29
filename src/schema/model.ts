@@ -4,10 +4,13 @@ import { cloneDynamicsJsonObject } from "../dynamics/canonicalJson.js";
 import { DYNAMICS_BUILD_CONTRACT } from "../dynamics/buildInput.js";
 import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
-import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/index.js";
+import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
+import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
+import { navigationSchema, simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
+export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 const parsedWorldIdSchema = z.unknown().transform((value, context): WorldId => {
   try {
@@ -95,7 +98,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 });
 
 export const simfileEventKinds = [
-  "clock.sync", "presence.arrived", "presence.left", "rule.fired",
+  "clock.sync", "presence.arrived", "presence.left", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
   "world.message", "world.dm", "world.act", "marker.seen",
 ] as const;
 
@@ -139,18 +142,6 @@ export const simfileClockSchema = z.object({
   tick: simfileDurationSchema,
   sim_per_tick: simfileDurationSchema.optional(),
   phases: z.record(simfileIdentifierSchema, z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)).default({})
-}).strict();
-
-export const simfilePlaceSchema = z.object({
-  label: z.string().min(1).optional(),
-  kind: z.enum(["room", "square"]).default("room")
-}).strict();
-
-export const simfileRouteSchema = z.object({
-  from: simfileIdentifierSchema,
-  to: simfileIdentifierSchema,
-  travel_ticks: z.number().int().positive(),
-  direction: z.enum(["bidirectional", "one_way"]).default("bidirectional")
 }).strict();
 
 const simfileMeasureSchema = z.object({
@@ -293,13 +284,8 @@ export const simfileRuleActionSchema = z.union([
     variable: simfileIdentifierSchema,
     value: z.number()
   }).strict(),
-  z.object({
-    action: z.literal("move"),
-    agent: z.string().min(1),
-    to: simfileIdentifierSchema
-  }).strict()
+  simfileMoveSchema
 ]);
-
 export const simfileRuleSchema = z.object({
   fire: z.enum(["once", "per_crossing"]).default("per_crossing"),
   when: simfileWhenSchema,
@@ -346,27 +332,23 @@ export const simfileProbeSchema = z.object({
   within: simfileDurationSchema.optional()
 }).superRefine((value, context) => {
   if (value.within !== undefined && value.after === undefined) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "within requires after",
-      path: ["within"]
-    });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "within requires after", path: ["within"] });
   }
   if (value.after !== undefined && value.within === undefined) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "after requires within",
-      path: ["after"]
-    });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "after requires within", path: ["after"] });
   }
 }).strict();
 
 export const simfileSchema = z.object({
   simfile_version: z.literal("0.1"),
-  name: simfileIdentifierSchema,
+  name: simfileIdentifierSchema.optional(),
+  meta: simfileMetaSchema.optional(),
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
+  navigation: navigationSchema.optional(),
+  services: z.record(z.string().min(1), simfileServiceSchema).optional(),
+  bodies: z.record(z.string().min(1), simfileBodySchema).optional(),
   routes: z.record(simfileIdentifierSchema, simfileRouteSchema).default({}),
   presence: z.record(z.string().min(1), simfileIdentifierSchema).default({}),
   variables: z.record(simfileIdentifierSchema, simfileVariableSchema).default({}),
@@ -379,14 +361,17 @@ export const simfileSchema = z.object({
   telemetry: simfileTelemetrySchema.optional(),
   markers: z.record(simfileIdentifierSchema, simfileMarkerSchema).default({}),
   probes: z.record(simfileIdentifierSchema, simfileProbeSchema).default({})
-}).strict().superRefine((value, context) => {
+}).strict().transform((value, context) => {
+  const name = resolveSimfileName(value.name, value.meta, context);
   if (value.dynamics && value.clock.seed.length > DYNAMICS_LIMITS.identifier_code_units) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: `dynamics clock.seed must not exceed ${DYNAMICS_LIMITS.identifier_code_units} code units`,
       path: ["clock", "seed"]
     });
+    return z.NEVER;
   }
+  return { ...value, name };
 });
 
 export type Simfile = z.infer<typeof simfileSchema>;

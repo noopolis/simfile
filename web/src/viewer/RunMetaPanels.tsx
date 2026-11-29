@@ -63,10 +63,17 @@ export interface RunMetaEngineProvenance {
   label: string;
 }
 
+export interface RunMetaInfo {
+  name?: string;
+  title?: string;
+  description?: string;
+}
+
 export interface RunMeta {
   live?: boolean;
   notYetComputed?: string[];
   runId?: string;
+  meta?: RunMetaInfo;
   verdict?: RunMetaVerdict;
   provenance?: {
     artifacts: RunMetaProvenanceArtifact[];
@@ -90,59 +97,94 @@ export interface RunMeta {
   simSecondsPerTick?: number;
 }
 
+const compactProvenanceLabel = (provenance: RunMetaEngineProvenance): string => {
+  if (provenance.mode === "scripted") return "Scripted";
+  if (provenance.mode === "live-pending") return "Live · unsealed";
+  if (provenance.mode === "unknown") return "Engine unknown";
+  if (provenance.mode === "mixed") return "Mixed engines";
+  const names = [...new Set(provenance.engines.map((entry) => entry.engine))];
+  return names.length > 0 ? `Live · ${names.join(", ")}` : "Live engine";
+};
+
 /**
- * The unmissable topbar badge that disclosed which run this is: a canned,
- * deterministic screenplay (`"scripted"`) or a real engine driving live
- * agents (`"real-engine"`) — plus the honest `"mixed"`/`"unknown"` states
- * when the run's own provenance data does not cleanly resolve to one or the
- * other. This is the fix for a real confusion that already happened (a
- * scripted demo mistaken for live agents), so it renders `meta.engineProvenance.label`
- * verbatim rather than a shortened/softened version — the label itself is
- * already worded to be unambiguous ("authored screenplay, not emergent
- * dialogue" for scripted; the engine name for real).
+ * Compact, unmistakable single-row topbar disclosure of whether a run is
+ * scripted or driven by a live engine. The full disclosure sentence is kept on
+ * the tooltip and inside the provenance drawer when clicked.
  */
-export function EngineProvenanceBadge({ provenance }: { provenance: RunMetaEngineProvenance }) {
+export function EngineProvenanceBadge({
+  provenance,
+  onClick,
+}: {
+  provenance: RunMetaEngineProvenance;
+  onClick?: () => void;
+}) {
+  const engineList = provenance.engines
+    .map((entry) => (entry.agent ? `${entry.agent}: ${entry.engine}` : entry.engine))
+    .join(", ");
+  const tooltip = engineList ? `${provenance.label} (${engineList})` : provenance.label;
+  const label = compactProvenanceLabel(provenance);
+  if (onClick) {
+    return (
+      <button
+        aria-label="Engine provenance disclosure"
+        className={`engine-badge engine-badge-${provenance.mode}`}
+        onClick={onClick}
+        title={tooltip}
+        type="button"
+      >
+        {label}
+      </button>
+    );
+  }
   return (
     <span
       aria-label="Engine provenance disclosure"
       className={`engine-badge engine-badge-${provenance.mode}`}
-      title={provenance.engines.map((entry) => (entry.agent ? `${entry.agent}: ${entry.engine}` : entry.engine)).join(", ")}
+      title={tooltip}
     >
-      {provenance.label}
+      {label}
     </span>
   );
 }
 
-/** The compact verdict strip in the topbar: participants/turns/chains/memory/failures/artifacts at a glance. */
+/** Compact single-row verdict pill; clicking opens the full provenance and verification panel. */
 export function VerdictStrip({ meta, onOpenProvenance }: { meta: RunMeta; onOpenProvenance: () => void }) {
   if (meta.live || !meta.verdict) {
     return (
       <span className="verdict-strip verdict-strip-pending" aria-label="Run verdict not yet computed">
-        verdict: not yet computed — the run must seal before its verdict can be recorded
+        unsealed
       </span>
     );
   }
   const { verdict } = meta;
+  const summary = verdict.healthy
+    ? `${verdict.artifactsVerified}/${verdict.artifactsTotal} verified`
+    : `${verdict.failures} failure${verdict.failures === 1 ? "" : "s"} · ${verdict.artifactsVerified}/${verdict.artifactsTotal}`;
+  const detailTitle = [
+    `${verdict.turnCount} turns`,
+    `${verdict.chainsComplete} chains complete`,
+    `${verdict.memoryEvents} memory events`,
+    `${verdict.memoryRecalls} recalls`,
+    `${verdict.artifactsVerified}/${verdict.artifactsTotal} artifacts verified`,
+  ].join(" · ");
   return (
     <button
       aria-label="Open provenance panel"
       className={`verdict-strip ${verdict.healthy ? "healthy" : "unhealthy"}`}
       onClick={onOpenProvenance}
+      title={detailTitle}
       type="button"
     >
       <span className="verdict-dot" aria-hidden="true">{verdict.healthy ? "●" : "▲"}</span>
-      <span>{verdict.turnCount} turns</span>
-      <span>{verdict.chainsComplete} chains complete{verdict.chainsIncomplete > 0 ? ` · ${verdict.chainsIncomplete} incomplete` : ""}</span>
-      <span>{verdict.memoryEvents} memory events · {verdict.memoryRecalls} recalls</span>
-      {verdict.failures > 0 ? <span className="verdict-failures">{verdict.failures} failures</span> : null}
-      <span>{verdict.artifactsVerified}/{verdict.artifactsTotal} artifacts verified</span>
+      <span>{summary}</span>
     </button>
   );
 }
 
-/** The provenance drawer: per-artifact sha256 + ok, and the reconciliation entries (participants, turn sequence, chains, contract). */
+/** The provenance drawer: engine disclosure, verdict breakdown, sha-256 artifacts, and reconciliation entries. */
 export function ProvenancePanel({ meta, onClose }: { meta: RunMeta; onClose: () => void }) {
   if (!meta.provenance || !meta.runId) return null;
+  const { verdict } = meta;
   return (
     <aside className="provenance-panel" aria-label="Run provenance">
       <div className="provenance-header">
@@ -150,6 +192,22 @@ export function ProvenancePanel({ meta, onClose }: { meta: RunMeta; onClose: () 
         <button aria-label="Close provenance panel" onClick={onClose} type="button">×</button>
       </div>
       <div className="provenance-body">
+        <section>
+          <h3>engine disclosure</h3>
+          <p className="provenance-disclosure">{meta.engineProvenance.label}</p>
+          {verdict ? (
+            <dl className="provenance-entries">
+              <div><dt>turns</dt><dd>{verdict.turnCount}</dd></div>
+              <div>
+                <dt>chains</dt>
+                <dd>{verdict.chainsComplete} complete{verdict.chainsIncomplete > 0 ? ` · ${verdict.chainsIncomplete} incomplete` : ""}</dd>
+              </div>
+              <div><dt>memory</dt><dd>{verdict.memoryEvents} events · {verdict.memoryRecalls} recalls</dd></div>
+              <div><dt>artifacts</dt><dd>{verdict.artifactsVerified}/{verdict.artifactsTotal} verified</dd></div>
+              {verdict.failures > 0 ? <div><dt>failures</dt><dd>{verdict.failures}</dd></div> : null}
+            </dl>
+          ) : null}
+        </section>
         <section>
           <h3>artifacts · sha-256 verified</h3>
           <ul className="provenance-artifacts">

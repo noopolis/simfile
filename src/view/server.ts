@@ -23,6 +23,7 @@ import {
   runReplayMetaResponse,
   type RunReplayBundle,
 } from "./runReplayBundle.js";
+import { createWorkspaceServerSession } from "./workspaceServer.js";
 
 export interface ViewerServerConfig {
   extensions?: readonly ViewerExtensionMount[];
@@ -59,7 +60,7 @@ const sendState = (
   req: IncomingMessage,
   res: ServerResponse,
   config: ViewerServerConfig,
-  effectiveMode: ViewerServerConfig["mode"] | "run-replay" | "run-live",
+  effectiveMode: ViewerServerConfig["mode"] | "run-replay" | "run-live" | "workspace",
 ): void => {
   if (req.url === undefined) return;
   sendJson(res, buildViewerState(config, effectiveMode));
@@ -141,7 +142,10 @@ const sendEvents = async (_req: IncomingMessage, res: ServerResponse, config: Vi
 export const createViewerServer = async (config: ViewerServerConfig): Promise<ViewerServerHandle> => {
   const initialRunReplay = await loadRunReplayBundle(config);
   const runLive = initialRunReplay === null ? await loadRunLiveBundle(config) : null;
-  const extensions = config.extensions ?? [];
+  const workspace = initialRunReplay === null && runLive === null
+    ? await createWorkspaceServerSession(config)
+    : null;
+  const extensions = workspace ? workspace.extensions : (config.extensions ?? []);
   const extensionById = new Map(extensions.map((extension) =>
     [extension.id, extension] as const));
   let latestPlaybackDiagnostics: Record<string, number | boolean> | null = null;
@@ -183,8 +187,11 @@ export const createViewerServer = async (config: ViewerServerConfig): Promise<Vi
 
     if (path === "/api/state") {
       const sealed = runLive !== null && extensionState().status === "recorded";
-      sendState(req, res, config,
-        initialRunReplay || sealed ? "run-replay" : runLive ? "run-live" : config.mode);
+      const effectiveMode = initialRunReplay || sealed ? "run-replay"
+        : runLive ? "run-live"
+          : workspace ? "workspace"
+            : config.mode;
+      sendState(req, res, config, effectiveMode);
       return;
     }
 
@@ -280,6 +287,10 @@ export const createViewerServer = async (config: ViewerServerConfig): Promise<Vi
         world: recordedWorldResponse(replay),
         runMeta: runReplayMetaResponse(replay),
       });
+      return;
+    }
+
+    if (workspace && await workspace.handleRequest(req, res, path)) {
       return;
     }
 

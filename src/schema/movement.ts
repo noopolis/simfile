@@ -1,0 +1,97 @@
+import { z } from "zod";
+
+import { simfileIdentifierSchema } from "./identifier.js";
+
+export const simfilePlaceSchema = z.object({
+  label: z.string().min(1).optional(),
+  kind: z.enum(["room", "square"]).default("room")
+}).strict();
+
+const finite = z.number().finite();
+export const bodyPoseSchema = z.tuple([finite, finite, finite, finite]);
+const size = finite.positive();
+export const simfileBodySchema = z.object({
+  place: simfileIdentifierSchema.optional(),
+  service: z.object({ line: z.string().min(1), start: z.string().min(1) }).strict().optional(),
+  at: bodyPoseSchema,
+  // The body's own parking pose. A body parked there pulls into the start of a path before departing.
+  stall: bodyPoseSchema.optional(),
+  size: z.tuple([size, size, size])
+}).strict().refine(body => !!body.service || !!body.place, { message: "a stationary body requires a place" });
+const station = z.tuple([finite.min(0).max(1), finite, finite, finite, finite]);
+const course = z.array(station).min(2).refine(points =>
+  points[0]?.[0] === 0 && points.at(-1)?.[0] === 1 &&
+  points.every((point, i) => !i || point[0] > points[i - 1]![0]),
+{ message: "path progress must increase from zero to one" });
+const node = z.number().int().nonnegative();
+const key = z.string().min(1);
+const gate = z.tuple([finite.min(0).max(1), node]);
+const via = z.array(gate).min(2).refine(points => points.every((p, i) => !i || p[0] > points[i - 1][0]),
+  { message: "navigation gate progress must increase" });
+export const navigationChangeSchema = z.object({ tick: node, section: key, closed: z.boolean() }).strict();
+export const navigationSchema = z.object({
+  nodes: z.array(bodyPoseSchema).min(2),
+  links: z.array(z.union([z.tuple([node, node]), z.tuple([node, node, key])])).min(1),
+  foot_spacing: size.optional(),
+  foot_starts: z.record(key, node).optional(),
+  foot_places: z.record(key, z.record(key, node)).optional(),
+  foot_clearance: z.record(z.string().regex(/^(0|[1-9][0-9]*)$/), size).optional(),
+  single_file: z.array(key).optional(),
+  changes: z.array(navigationChangeSchema).optional()
+}).strict();
+export type NavigationSpec = z.infer<typeof navigationSchema>;
+export type NavigationChange = z.infer<typeof navigationChangeSchema>;
+export type NavigationGates = z.infer<typeof via>;
+const footGates = z.object({ via, reverse_via: via.optional() }).strict();
+const walkingCourse = footGates.extend({ by_agent: z.record(key, footGates).optional() }).strict();
+const unavailable = z.object({ blocked: z.literal(true) }).strict();
+export type WalkingCourse = z.infer<typeof walkingCourse>;
+const ticks = z.number().int().positive();
+const stopKey = z.string().min(1);
+const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+export const simfileServiceSchema = z.object({
+  mode: z.string().trim().min(1),
+  terminal: stopKey.optional(),
+  // The service runs from `from` until `to` each day. Outside them, every body finishes
+  // its way to the depot stop, sets down its riders, and parks in its stall.
+  hours: z.object({ from: clockTime, to: clockTime, depot: stopKey }).strict().optional(),
+  stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course, via: via.optional() }).strict()).min(2)
+}).strict();
+const ride = z.union([unavailable, z.object({
+  access: walkingCourse.optional(), exit: walkingCourse.optional(),
+  line: stopKey, board: stopKey, alight: stopKey,
+  access_ticks: z.number().int().nonnegative(), exit_ticks: z.number().int().nonnegative()
+}).strict()]);
+export type ServiceSpec = z.infer<typeof simfileServiceSchema>;
+export type RideBinding = z.infer<typeof ride>;
+export type RideSpec = Exclude<RideBinding, { blocked: true }>;
+const clearance = z.union([unavailable, z.object({
+  access: walkingCourse.optional(), exit: walkingCourse.optional(),
+  body: z.string().min(1), path: course, reverse_path: course.optional(), via: via.optional(), reverse_via: via.optional()
+}).strict()]);
+export type BodyPose = z.infer<typeof bodyPoseSchema>;
+export type BodySpec = z.infer<typeof simfileBodySchema>;
+export type ClearanceCourse = z.infer<typeof course>;
+export type RouteClearance = z.infer<typeof clearance>;
+
+export const simfileRouteSchema = z.object({
+  from: simfileIdentifierSchema,
+  to: simfileIdentifierSchema,
+  mode: z.string().trim().min(1).optional(),
+  ride: ride.optional(),
+  walk: z.union([unavailable, walkingCourse]).optional(),
+  clearance: z.record(z.string().min(1), clearance).optional(),
+  travel_ticks: z.number().int().positive(),
+  direction: z.enum(["bidirectional", "one_way"]).default("bidirectional")
+}).strict();
+
+export const simfileMoveSchema = z.object({
+  action: z.literal("move"),
+  route: simfileIdentifierSchema.optional(),
+  agent: z.string().min(1),
+  with: z.array(z.string().min(1)).min(1).optional(),
+  to: simfileIdentifierSchema
+}).strict().refine(move => {
+  const riders = [move.agent, ...(move.with ?? [])];
+  return new Set(riders).size === riders.length;
+}, { path: ["with"], message: "each rider must appear once per move" });

@@ -1,0 +1,151 @@
+import type { NavigationChange } from "../schema/movement.js";
+import { parseSimfileSource } from "../schema/parse.js";
+import { createSimfileTraceSession } from "../runtime/trace-session.js";
+import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
+
+/** Largest Simfile source the browser entry will parse, in UTF-16 code units. */
+export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
+
+/** Largest run a browser session may be bounded to. */
+export const BROWSER_WORLD_MAX_TICKS = 100_000;
+
+export interface BrowserWorldOptions {
+  /** Run identity stamped on every event (`simfile:<runId>:<seq>`). */
+  runId: string;
+  /** Seed for deterministic random draws. Defaults to the Simfile's `clock.seed`, like `simfile run`. */
+  seed?: string;
+  /** Total ticks this run is bounded to; `step` refuses to go past it. */
+  ticks: number;
+}
+
+export interface BrowserWorldStep {
+  /** The stepped tick's clock, variables, occupancy, and transit. */
+  sample: RuntimeVariableSample;
+  /** Every native event minted during the stepped tick, in seq order. */
+  events: RuntimeTraceEvent[];
+  /** One result per act submitted in this call, in submission order. */
+  actResults: WorldActResult[];
+}
+
+export interface BrowserWorldSession {
+  readonly runId: string;
+  readonly seed: string;
+  readonly ticks: number;
+  /** The tick the next `step` call will advance. */
+  readonly tick: number;
+  /** True once every tick has been stepped. */
+  readonly done: boolean;
+  /** Non-fatal semantic warnings from native Simfile validation. */
+  readonly warnings: readonly string[];
+  /** Validates the batch, then returns the next boundary's closed sections without advancing the clock. */
+  scheduleNavigation(changes: readonly NavigationChange[]): string[];
+  /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
+  step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
+  finish(): RuntimeTraceEvent[];
+}
+
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks"]);
+const RUNTIME_NAME = "simfile/browser";
+
+const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("createBrowserWorld options must be an object");
+  }
+  for (const key of Object.keys(options)) {
+    if (!OPTION_KEYS.has(key)) {
+      throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
+    }
+  }
+  const { runId, seed, ticks } = options;
+  if (typeof runId !== "string" || runId.length === 0) {
+    throw new TypeError("createBrowserWorld runId must be a non-empty string");
+  }
+  if (seed !== undefined && (typeof seed !== "string" || seed.length === 0)) {
+    throw new TypeError("createBrowserWorld seed must be a non-empty string when provided");
+  }
+  if (!Number.isInteger(ticks) || ticks < 0 || ticks > BROWSER_WORLD_MAX_TICKS) {
+    throw new RangeError(`createBrowserWorld ticks must be an integer between 0 and ${BROWSER_WORLD_MAX_TICKS}`);
+  }
+  return { runId, seed, ticks };
+};
+
+const readSource = (source: string): string => {
+  if (typeof source !== "string") {
+    throw new TypeError("createBrowserWorld source must be Simfile YAML text");
+  }
+  if (source.length > BROWSER_WORLD_MAX_SOURCE_CODE_UNITS) {
+    throw new RangeError(`createBrowserWorld source exceeds ${BROWSER_WORLD_MAX_SOURCE_CODE_UNITS} code units`);
+  }
+  return source;
+};
+
+/**
+ * Parses and validates Simfile YAML with the native schema, then returns a
+ * fresh stepping session over the native trace engine. Nothing is shared
+ * between sessions: clock, variables, presence, transit, rule latches, the
+ * act ledger, and event seq all start over.
+ *
+ * A Simfile that declares a `dynamics` module is refused: a dynamics provider
+ * is trusted local Node code, never browser code.
+ */
+export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
+  const text = readSource(source);
+  const { runId, seed: requestedSeed, ticks } = readOptions(options);
+  const { simfile, warnings } = parseSimfileSource(text);
+  const seed = requestedSeed ?? simfile.clock.seed;
+  const session = createSimfileTraceSession(simfile, { runId, seed, ticks }, RUNTIME_NAME);
+  let faulted = false;
+
+  const guard = <T>(run: () => T): T => {
+    if (faulted) {
+      throw new Error("browser world session faulted on an earlier call; create a fresh session");
+    }
+    try {
+      return run();
+    } catch (error) {
+      faulted = true;
+      throw error;
+    }
+  };
+
+  const step = (acts: readonly QueuedWorldAct[] = []): BrowserWorldStep => {
+    if (!Array.isArray(acts)) {
+      throw new TypeError("browser world step acts must be an array when provided");
+    }
+    if (session.nextTick >= session.ticks) {
+      throw new Error(`run closed: all ${session.ticks} ticks have been stepped`);
+    }
+    // Malformed acts throw here, before any act is registered or the tick
+    // advances, so a rejected call leaves the session exactly as it was.
+    const submitted = session.ingestWorldActs(acts);
+    return guard(() => {
+      const { sample, events } = session.step();
+      return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
+    });
+  };
+
+  return {
+    runId,
+    seed,
+    ticks,
+    get tick() {
+      return session.nextTick;
+    },
+    get done() {
+      return session.nextTick >= session.ticks;
+    },
+    warnings: Object.freeze([...warnings]),
+    step,
+    scheduleNavigation(changes) {
+      if (faulted) throw new Error("browser world session faulted on an earlier call; create a fresh session");
+      return session.scheduleNavigation(changes);
+    },
+    finish: () => {
+      if (session.nextTick < session.ticks) {
+        throw new Error(`run still open: ${session.ticks - session.nextTick} ticks have not been stepped`);
+      }
+      return guard(() => session.finish());
+    }
+  };
+};

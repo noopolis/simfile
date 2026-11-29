@@ -1,6 +1,8 @@
 import { parseRange } from "../kernel/range.js";
 import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, SimfileVariable } from "../schema/model.js";
 import type { TransitState } from "./types.js";
+import type { RideBinding, RouteClearance } from "../schema/movement.js";
+import { ClearanceWorld } from "./clearance-world.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 
@@ -43,12 +45,23 @@ export interface RuleRuntime {
   variableIds: string[];
 }
 
+export interface TravelRoute {
+  id: string;
+  ticks: number;
+  mode?: string;
+  clearance?: Record<string, RouteClearance>;
+  ride?: RideBinding;
+  walk?: Simfile["routes"][string]["walk"];
+  reverse?: boolean;
+}
+
 export interface CompiledTraceRuntime {
+  clearance?: ClearanceWorld;
   initialPresence: Record<string, string>;
   /** Fallback mutable transit state for callers of the live per-tick seam. */
   transit: Map<string, TransitState>;
-  /** Directional from/to key to deterministic travel time. */
-  travelTicksByRoute: Map<string, number>;
+  /** The selected route and duration for a directional move. */
+  travelRoutes: Map<string, TravelRoute>;
   initialState: Record<string, number>;
   placeIds: string[];
   ranges: Map<string, RangeSpec>;
@@ -62,7 +75,7 @@ export interface CompiledTraceRuntime {
   variableScopes: Map<string, string>;
 }
 
-export const routeKey = (from: string, to: string): string => `${from}\u0000${to}`;
+export const routeKey = (from: string, to: string, route = ""): string => [from, to, route].join("\u0000");
 
 export const parseVariableSpecs = (
   simfile: Simfile,
@@ -229,23 +242,25 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
   }
 
   const { order, specs: derivedExpressions } = parseDerivedSpecs(variables);
-  const travelTicksByRoute = new Map<string, number>();
-  for (const [, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
-    const forward = routeKey(route.from, route.to);
-    if (!travelTicksByRoute.has(forward)) {
-      travelTicksByRoute.set(forward, route.travel_ticks);
-    }
-    if (route.direction === "bidirectional") {
-      const reverse = routeKey(route.to, route.from);
-      if (!travelTicksByRoute.has(reverse)) {
-        travelTicksByRoute.set(reverse, route.travel_ticks);
-      }
-    }
+  const travelRoutes = new Map<string, TravelRoute>();
+  for (const [id, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
+    const index = (from: string, to: string, reverse = false) => {
+      const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode ?? (route.ride && "line" in route.ride ? simfile.services?.[route.ride.line]?.mode : undefined),
+        ...(route.ride && { ride: route.ride, reverse }),
+        ...(route.walk && { walk: route.walk, reverse }),
+        ...(route.clearance && { clearance: route.clearance, reverse }) };
+      travelRoutes.set(routeKey(from, to, id), travel);
+      const byStops = routeKey(from, to);
+      if (!travelRoutes.has(byStops)) travelRoutes.set(byStops, travel);
+    };
+    index(route.from, route.to);
+    if (route.direction === "bidirectional") index(route.to, route.from, true);
   }
   return {
     initialPresence: { ...simfile.presence },
+    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation) }),
     transit: new Map(),
-    travelTicksByRoute,
+    travelRoutes,
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
     ranges,

@@ -6,6 +6,37 @@ This folder owns the public Simfile v0.1 validation surface.
 
 - `identifier.ts` owns the shared generic Simfile identifier pattern, schema, and parser helpers.
 - `model.ts` defines the structural Zod schema and exported TypeScript types.
+- `movement.ts` defines places, routes and individual or shared moves for the model.
+
+Optional `bodies` start at a named place with `size` [length, width, height]
+and `at` [x, y, z, heading in radians]. A route's `clearance` maps the leading
+actor of a move to its body and path. Each path row is
+[progress, x, y, z, heading], with increasing progress from zero to one.
+A bidirectional route can supply a separate `reverse_path`. A binding of
+`{blocked: true}` leaves the party at its original place.
+
+Optional `services` declare circulating bodies. A line has a `mode` and an
+ordered list of stops. Each stop names its `id`, `dwell_ticks`, `travel_ticks`
+and a physical `path` to the next stop. The final path returns to the first.
+A line can name a stop as its `terminal`. Its dwell determines the layover
+and a return visit marks a completed lap.
+A body with `service: {line, start}` starts at that stop's pose. A route
+can bind a `ride: {line, board, alight, access_ticks, exit_ticks}` to this
+service, or mark its ride blocked when neither endpoint is connected.
+
+An optional `navigation` declares posed nodes, directed links with optional
+section ids, and tick-indexed section changes. A body's clearance course or a
+scheduled service leg can join the network with `via` progress/node pairs.
+`navigation.ts` checks that these markers lie on the authored path and follow
+real directed links. A route's optional walking course, a scheduled ride's
+access and exit, and the two stationary ends of a private path can use this
+same graph. The public README specifies live changes and pedestrian samples.
+
+Navigation can declare `foot_spacing`, local diameters in `foot_clearance`, initially occupied nodes in
+`foot_starts`, and `single_file` section IDs. Each walking binding can
+declare individual `by_agent` gates for actors starting or ending apart.
+`foot_places` maps an actor and destination to the node occupied on an otherwise unbound arrival.
+
 - `parse.ts` parses YAML or JSON text into the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

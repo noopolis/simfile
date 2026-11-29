@@ -14,4 +14,5 @@ This folder holds deterministic ledger primitives with no process or network I/O
 - `principal.ts` owns the envelope principal grammar. That grammar is a cross-repository contract
   and MUST NOT be widened locally; a simfile controller belongs in the `system:` trust class.
 
-Helpers are pure and intentionally small for isolated unit testing.
+Helpers are pure and intentionally small for isolated unit testing. `stable.ts` and `markers.ts` are part
+of the `simfile/browser` bundle and must not import a Node builtin; digests use `../kernel/sha256.ts`.

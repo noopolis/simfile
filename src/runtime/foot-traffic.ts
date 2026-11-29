@@ -1,0 +1,391 @@
+import type { BodyPose } from "../schema/movement.js";
+import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
+import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
+import { protectExit } from "./foot-exit.js";
+import { WalkableGround } from "./foot-ground.js";
+import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
+import { steerFoot } from "./foot-steering.js";
+import { FootSpace } from "./foot-space.js";
+import type { GuidedTrip } from "./navigation-trip.js";
+
+export const footSlices = 48;
+const eps = 1e-10;
+export interface FootKnot {
+  time: number;
+  step: number;
+  at?: BodyPose;
+}
+export interface FootAccount {
+  actor: string;
+  born: number;
+  hold: boolean;
+  diameter: number;
+  side: number;
+  crowded?: boolean;
+  yieldsTo?: object;
+  clearFor?: FootAccount;
+  waitsFor?: FootAccount;
+  resting?: boolean;
+  here?: BodyPose;
+  at?: BodyPose;
+  held: FootGate[];
+  course(): { trip: GuidedTrip; lane: FootLane };
+  plan?: FootKnot[];
+  stuck?: number;
+  retreat?: Retreat;
+}
+interface Walker {
+  token: FootAccount;
+  trip: GuidedTrip;
+  lane: FootLane;
+  step: number;
+  at?: BodyPose;
+  done: boolean;
+  knots: FootKnot[];
+  retry?: { other: FootAccount; pose: BodyPose; after: number };
+}
+interface Slice {
+  space: FootSpace;
+  ahead?: FootSpace;
+  canStand?: (at: BodyPose, diameter: number) => boolean;
+  gates: Map<string, number | FootAccount>;
+}
+
+function pose(walker: Walker, step: number, side = walker.token.side): BodyPose {
+  return footPosition(walker.lane.side(side), step / walker.trip.totalSteps);
+}
+
+export class FootTraffic {
+  private readonly active = new Set<FootAccount>();
+  private readonly stationary = new Map<string, { at: BodyPose; owner: object; diameter: number }>();
+  private readonly maximum: number;
+  private readonly ground = new WalkableGround();
+  private fixed?: FootSpace;
+  private slices: Slice[] = [];
+  private tick = -1;
+
+  constructor(
+    readonly spacing: number,
+    starts: Record<string, number> | undefined,
+    nodes: BodyPose[],
+    private readonly clearances: Record<string, number> = {}
+  ) {
+    this.maximum = Object.values(clearances).reduce((max, size) => Math.max(max, size), spacing);
+    const occupied = new FootSpace(this.maximum);
+    for (const [id, node] of Object.entries(starts ?? {})) {
+      const at = nodes[node],
+        owner = { here: at };
+      const diameter = this.nodeSize(node);
+      if (!occupied.free(owner, at, at, diameter)) throw new Error("overlapping initial foot position for " + id);
+      this.stationary.set(id, { at, owner, diameter });
+      this.ground.addSpot(at);
+      occupied.occupy(owner, at, at, diameter);
+    }
+  }
+
+  nodeSize(node: number): number {
+    return this.clearances[node] ?? this.spacing;
+  }
+
+  join(actor: string, hold: boolean, course: FootAccount["course"]): FootAccount {
+    const previous = this.stationary.get(actor);
+    this.vacate(actor);
+    const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, side: 1, held: [] };
+    const w = this.walker(token),
+      start = pose(w, 0);
+    // The passing lanes the walkers already use are walkable too; single-file links have none.
+    for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
+    token.diameter = w.lane.size(0);
+    const space = new FootSpace(this.maximum),
+      gates = new Map<string, number | FootAccount>();
+    for (const { at, owner, diameter } of this.stationary.values()) space.occupy(owner, at, at, diameter);
+    for (const other of this.active) {
+      if (other.at) space.occupy(other, other.at, other.at, other.diameter);
+      for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
+    }
+    if (this.allowed(w, 0, 0, { space, gates }, start)) {
+      token.at = start;
+      token.held = claimFootGates(token, w.lane.gates, gates, 0, 0);
+    }
+    if (!token.at && previous) {
+      // A departing resident already occupies their spot while waiting at its entrance.
+      token.at = previous.at;
+      token.diameter = previous.diameter;
+    }
+    this.active.add(token);
+    return token;
+  }
+
+  arrive(actor: string, at: BodyPose, diameter: number): boolean {
+    const target = new FootSpace(this.maximum),
+      owner = { here: at, resting: true };
+    target.occupy(owner, at, at, diameter);
+    for (const [id, other] of this.stationary)
+      if (id !== actor && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
+    for (const other of this.active)
+      if (other.actor !== actor && other.at && !target.free(other, other.at, other.at, other.diameter)) return false;
+    this.stationary.set(actor, { at, owner, diameter });
+    return true;
+  }
+
+  vacate(actor: string): void {
+    this.stationary.delete(actor);
+  }
+
+  release(token: FootAccount): void {
+    this.active.delete(token);
+    if (this.stationary.get(token.actor)?.owner === token) this.stationary.delete(token.actor);
+  }
+
+  private finish(token: FootAccount): void {
+    this.active.delete(token);
+    token.held = [];
+    token.here = token.at;
+    token.resting = true;
+    if (token.hold && token.at) this.stationary.set(token.actor, { at: token.at, owner: token, diameter: token.diameter });
+  }
+
+  private walker(token: FootAccount): Walker {
+    const { trip, lane } = token.course(),
+      step = trip.progressSteps;
+    return { token, trip, lane, step, at: token.at, done: step >= trip.totalSteps - eps, knots: [] };
+  }
+
+  begin(tick: number): void {
+    this.tick = tick;
+    this.slices = [];
+    this.fixed = new FootSpace(this.maximum);
+    for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
+    resolveJams(this.active, this.fixed, this.maximum, tick, this.ground);
+    const movers = [...this.active]
+      .sort((a, b) => a.born - b.born || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0))
+      .map((t) => this.walker(t));
+    if (!movers.length) return;
+    for (const w of movers) {
+      w.knots.push({ time: 0, step: w.step, at: w.at });
+      w.token.plan = w.knots;
+    }
+    for (let i = 0; i < footSlices; i++) {
+      const slice = this.slice(i);
+      for (const w of movers)
+        if (w.at && (!w.done || w.token.hold)) {
+          w.token.here = w.at;
+          slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
+          for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
+        }
+      for (const w of movers)
+        if (!w.done) {
+          this.advance(w, slice, i, i + 1);
+          if (!w.done && w.at && !w.token.crowded) protectExit(w, slice.ahead);
+        }
+    }
+    for (const w of movers) {
+      const t = w.token;
+      t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
+      w.token.at = w.at;
+      if (!w.done && w.step < Math.min(w.trip.stopAt ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
+      if (w.done) this.finish(w.token);
+    }
+  }
+
+  private slice(i: number): Slice {
+    return (this.slices[i] ??= { space: new FootSpace(this.maximum, this.fixed), ahead: new FootSpace(this.maximum), gates: new Map() });
+  }
+
+  // Mid-tick vehicle arrivals share the reservations made by walkers at the start of the tick.
+  run(token: FootAccount, from: number, budget: number): FootKnot[] {
+    if (token.plan && from === 0) return token.plan;
+    const w = this.walker(token),
+      end = Math.min(footSlices, from + budget);
+    w.knots.push({ time: from, step: w.step, at: w.at });
+    for (let time = from; time < end - eps && !w.done; ) {
+      const i = Math.floor(time + eps),
+        next = Math.min(end, i + 1);
+      // Walkers already stepped for this tick cannot yield to a newly docked car.
+      // A late arrival can step off only where it could safely wait through the remainder.
+      const canStand = (at: BodyPose, size: number) => this.slices.every((s, index) => index <= i || s.space.free(token, at, at, size));
+      const slice = { ...this.slice(i), canStand };
+      if (w.at && w.step === 0 && (!slice.space.free(token, w.at, w.at, token.diameter) || !canStand(w.at, token.diameter))) {
+        w.at = undefined;
+        w.knots.at(-1)!.at = undefined;
+      }
+      this.advance(w, slice, time, next);
+      time = next;
+    }
+    token.at = w.at;
+    if (w.done) {
+      if (token.hold && w.at)
+        for (let i = Math.floor(w.knots.at(-1)!.time); i < footSlices; i++) this.slice(i).space.occupy(token, w.at, w.at, token.diameter);
+      this.finish(token);
+    }
+    return w.knots;
+  }
+
+  private allowed(w: Walker, from: number, to: number, slice: Slice, start: BodyPose, priority = false, side = w.token.side): boolean {
+    const a = from / w.trip.totalSteps,
+      b = to / w.trip.totalSteps;
+    if (!openFootGates(w.token, w.step, w.lane.gates, slice.gates, a, b, priority)) return false;
+    let prev = start,
+      progress = a,
+      diameter = w.lane.size(a);
+    for (const mark of footSweep(w.lane.side(side), from, to, w.trip.totalSteps)) {
+      const p = mark.step / w.trip.totalSteps,
+        nextDiameter = w.lane.size(p);
+      const sizes = w.lane.sweepSize(progress, p, diameter, nextDiameter);
+      progress = p;
+      const contact = slice.space.blocker(w.token, prev, mark.at, ...sizes);
+      if (contact) {
+        if (priority) {
+          w.token.yieldsTo = contact;
+          if ("actor" in contact) (contact as FootAccount).clearFor = w.token;
+        }
+        return false;
+      }
+      const ahead = slice.ahead?.blocker(w.token, prev, mark.at, ...sizes) as FootAccount | undefined;
+      if (ahead && ahead.yieldsTo !== w.token && to > from) return false;
+      diameter = nextDiameter;
+      prev = mark.at;
+    }
+    return !slice.canStand || slice.canStand(prev, diameter);
+  }
+
+  private advance(w: Walker, slice: Slice, time: number, end: number): void {
+    const retreat = w.token.retreat;
+    if (retreat && w.at) {
+      if (retreat.aside) stepAside(w, retreat.aside, slice.space, footStride(w) * (end - time), end);
+      else w.step = backOff(w, slice.space, time, end, (other) => startRetreat(other, this.tick, retreat.until));
+      return;
+    }
+    const before = w.step,
+      start = w.at ?? pose(w, before),
+      limit = w.trip.stopAt ?? w.trip.totalSteps;
+    if (w.at && w.retry && time < w.retry.after && w.retry.other.here === w.retry.pose && !w.retry.other.resting) {
+      w.token.crowded = true;
+      slice.space.occupy(w.token, start, start, w.token.diameter);
+      w.knots.push({ time: end, step: before, at: start });
+      return;
+    }
+    w.retry = undefined;
+    w.token.crowded = false;
+    if (!w.at && !this.allowed(w, before, before, slice, start)) {
+      w.token.crowded = true;
+      w.knots.push({ time: end, step: before });
+      return;
+    }
+    if (!w.at) {
+      w.at = start;
+      w.knots.push({ time, step: before, at: start });
+    }
+    let next = Math.min(limit, before + end - time);
+    if (limit - next <= eps) next = limit;
+    w.token.yieldsTo = undefined;
+    if (next > before && !this.allowed(w, before, next, slice, start, true)) {
+      const wanted = next,
+        original = w.token.side;
+      let best = before,
+        side = original;
+      // A person can pass on either side of an occupied spot on a broad link.
+      // All alternatives coincide on a single-file section and at exact destinations.
+      const alternatives = w.token.yieldsTo ? [original, 1, 0, -1, 1.85, -1.85] : [original];
+      for (const lane of new Set(alternatives)) {
+        if (lane !== original && this.allowed(w, before, wanted, slice, start, false, lane)) {
+          best = wanted;
+          side = lane;
+          break;
+        }
+        let lo = best,
+          hi = wanted;
+        if (lo > before && !this.allowed(w, before, lo, slice, start, false, lane)) continue;
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          if (this.allowed(w, before, mid, slice, start, false, lane)) lo = mid;
+          else hi = mid;
+        }
+        if (lo > best + eps) {
+          best = lo;
+          side = lane;
+        }
+      }
+      next = best;
+      w.token.side = side;
+      w.token.crowded = next < wanted - eps;
+    }
+    let steered = false;
+    if (next <= before + eps && (w.token.yieldsTo || w.token.clearFor)) {
+      const other = (w.token.yieldsTo ?? w.token.clearFor) as FootAccount | undefined;
+      if (
+        other?.here &&
+        Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5
+      ) {
+        const yielding = !!(
+          !other.resting &&
+          other.actor &&
+          (other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))
+        );
+        const avoid = steerFoot(
+          w.lane,
+          before / w.trip.totalSteps,
+          limit / w.trip.totalSteps,
+          2 / w.trip.totalSteps,
+          start,
+          other.here,
+          w.token.diameter,
+          yielding,
+          w.token,
+          slice.space
+        );
+        if (
+          avoid &&
+          (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p))) &&
+          openFootGates(
+            w.token,
+            w.step,
+            w.lane.gates,
+            slice.gates,
+            Math.min(before / w.trip.totalSteps, avoid.p),
+            Math.max(before / w.trip.totalSteps, avoid.p)
+          )
+        ) {
+          const sizes = w.lane.sweepSize(before / w.trip.totalSteps, avoid.p, w.token.diameter, w.lane.size(avoid.p));
+          slice.space.occupy(w.token, start, avoid.at, ...sizes);
+          w.at = avoid.at;
+          w.token.here = avoid.at;
+          w.token.diameter = w.lane.size(avoid.p);
+          next = avoid.p * w.trip.totalSteps;
+          w.step = next;
+          steered = true;
+          w.knots.push({ time: end, step: next, at: avoid.at });
+        }
+      }
+    }
+    if (!steered && next > before + eps) {
+      w.token.waitsFor = undefined;
+      let prev = start,
+        progress = before / w.trip.totalSteps;
+      for (const mark of footSweep(w.lane.side(w.token.side), before, next, w.trip.totalSteps)) {
+        const p = mark.step / w.trip.totalSteps,
+          nextDiameter = w.lane.size(p);
+        slice.space.occupy(w.token, prev, mark.at, ...w.lane.sweepSize(progress, p, w.token.diameter, nextDiameter));
+        progress = p;
+        w.token.diameter = nextDiameter;
+        w.knots.push({ time: Math.min(end, time + mark.step - before), step: mark.step, at: mark.at });
+        prev = mark.at;
+      }
+      w.at = prev;
+      w.token.here = prev;
+      w.step = next;
+    } else if (!steered) slice.space.occupy(w.token, start, start, w.token.diameter);
+    if (!steered && next <= before + eps && w.token.crowded) {
+      const other = (w.token.yieldsTo ?? w.token.waitsFor) as FootAccount | undefined;
+      if (other?.here) w.retry = { other, pose: other.here, after: time + 3 };
+    }
+    if (Math.abs(next - before) > eps)
+      w.token.held = claimFootGates(w.token, w.lane.gates, slice.gates, before / w.trip.totalSteps, next / w.trip.totalSteps);
+    if (limit === w.trip.totalSteps && next >= limit - eps) {
+      w.done = true;
+      w.step = limit;
+      w.knots.at(-1)!.step = limit;
+    }
+    if (!w.done && w.knots.at(-1)!.time < end - eps) w.knots.push({ time: end, step: w.step, at: w.at });
+  }
+}

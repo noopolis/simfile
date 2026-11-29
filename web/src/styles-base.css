@@ -1,26 +1,28 @@
 :root {
   color-scheme: dark;
-  --bg: #0b0b0b;
-  --ink: #f3eee7;
-  --sub: #d1c7b8;
-  --mute: #a59d94;
-  --faint: #6b6560;
-  --green: #7c5cff;
-  --green-hi: #a78bfa;
-  --coral: #d4604a;
-  --cyan: #7c5cff;
-  --line: rgba(124, 92, 255, 0.55);
-  --line-soft: rgba(124, 92, 255, 0.18);
-  --line-bright: rgba(124, 92, 255, 0.45);
-  --tint: rgba(124, 92, 255, 0.06);
+  --bg: #090c0b;
+  --panel: #101412;
+  --scene: #0c1018;
+  --ink: #eef3ef;
+  --sub: #bdc8c0;
+  --mute: #919e95;
+  --faint: #748178;
+  --green: #78dca1;
+  --green-hi: #a5edc1;
+  --coral: #ef8b74;
+  --cyan: #78dca1;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --line-bright: rgba(255, 255, 255, 0.16);
+  --tint: rgba(120, 220, 161, 0.10);
   --border: rgba(255, 255, 255, 0.07);
   --dashed: rgba(255, 255, 255, 0.05);
   --accent: var(--green);
   --accent-hi: var(--green-hi);
-  --role-declared: #e8b64c;
-  --role-derived: #5ec8d8;
-  --role-refused: #e2604a;
-  font-family: "JetBrains Mono", "SF Mono", "Menlo", "Cascadia Code", "Consolas", ui-monospace, monospace;
+  --role-declared: #f0c986;
+  --role-derived: #6ea8fe;
+  --role-refused: #ef8b74;
+  font-family: Geist, system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--ink);
 }
@@ -72,6 +74,8 @@ button {
 .viewer-shell {
   height: 100%;
   min-height: 0;
+  max-width: 100%;
+  overflow: hidden;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--bg);
@@ -96,47 +100,98 @@ button {
 }
 
 .topbar {
-  min-height: 54px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 24px;
+  min-height: 50px;
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 12px;
   align-items: center;
-  padding: 12px 20px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
 
-.topbar-title,
-.topbar-actions {
+.topbar-title {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.topbar-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mute);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.topbar-sidebar-toggle:hover,
+.topbar-sidebar-toggle[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+}
+
+.topbar-sidebar-toggle svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.topbar-divider {
+  color: var(--line-bright);
+  font-weight: 300;
 }
 
 .sigil,
-.brand,
-.run-name {
+.brand {
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.16em;
 }
 
 .sigil {
-  font-size: 15px;
+  font-size: 16px;
   letter-spacing: 0;
 }
 
 .version {
   color: var(--mute);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
 }
 
 .run-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
 }
 
 .subtitle {

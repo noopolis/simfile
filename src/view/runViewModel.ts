@@ -8,11 +8,28 @@ import {
   readUpReceiptEngines,
   readWorldTelemetry
 } from "./runRawArtifacts.js";
-import type { RunViewModel } from "./runViewModelTypes.js";
+import type { RunMetaInfo, RunViewModel } from "./runViewModelTypes.js";
 
 const stringField = (world: Record<string, unknown>, key: string): string | undefined => {
   const value = world[key];
   return typeof value === "string" ? value : undefined;
+};
+
+const readRunMetaInfo = (world: Record<string, unknown> | undefined): RunMetaInfo | undefined => {
+  if (!world) return undefined;
+  const rawMeta = world.meta;
+  const metaRecord = rawMeta !== null && typeof rawMeta === "object" && !Array.isArray(rawMeta)
+    ? rawMeta as Record<string, unknown>
+    : undefined;
+  const name = (metaRecord ? stringField(metaRecord, "name") : undefined) ?? stringField(world, "simfile_name");
+  const title = metaRecord ? stringField(metaRecord, "title") : undefined;
+  const description = metaRecord ? stringField(metaRecord, "description") : undefined;
+  if (name === undefined && title === undefined && description === undefined) return undefined;
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description })
+  };
 };
 
 /**
@@ -53,10 +70,13 @@ export const buildRunViewModel = async (runDir: string): Promise<RunViewModel> =
   const engineEntries: EngineEntry[] =
     upReceiptEngines ?? (observed.manifest.engine ? [{ engine: observed.manifest.engine }] : []);
 
+  const meta = readRunMetaInfo(world);
+
   return {
     version: "simfile.run-view-model.v1",
     runId: observed.manifest.run_id,
     createdAt: observed.manifest.created_at,
+    ...(meta === undefined ? {} : { meta }),
     engine: observed.manifest.engine,
     engineProvenance: computeEngineProvenance(engineEntries, decisionSource),
     world: world
