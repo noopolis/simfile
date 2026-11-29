@@ -37,6 +37,9 @@ const bundleBrowserEntry = async (): Promise<{ code: string; metafile: Metafile 
     target: "es2022",
     write: false,
     metafile: true,
+    // Comments are dropped so the source scan below only sees code: zod mentions `import()` in a comment.
+    minifyWhitespace: true,
+    legalComments: "none",
     logLevel: "silent"
   });
   assert.deepEqual(result.errors, []);
