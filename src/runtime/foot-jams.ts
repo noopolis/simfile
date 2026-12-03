@@ -6,7 +6,7 @@ import type { FootAccount, FootKnot } from "./foot-traffic.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
 // one party backs out of the way, at most for the given number of ticks.
-export const jamTicks = 3;
+export const jamTicks = 2;
 export const retreatTicks = 12;
 const eps = 1e-10;
 
@@ -72,10 +72,14 @@ export function chooseYielders(
     const order = [...(inTheWay.length ? inTheWay : group).sort(younger), ...group.filter((m) => !inTheWay.includes(m)).sort(younger)];
     // The first party in that order whose yield frees another: a released claim, or a
     // free spot off the way that lets a partner it blocks take its next steps.
+    // On open corners with no exclusive claims and dense crowds, fall back to backing off
+    // the youngest blocking walker so the cycle always unwinds instead of deadlocking.
     let pick: { yielder: FootAccount; aside?: BodyPose } | undefined;
+    let fallback: FootAccount | undefined;
     for (const m of order) {
       const blocked = group.filter((n) => n !== m && edges.get(n)!.some((e) => e.other === m));
       if (!blocked.length) continue;
+      fallback ??= m;
       const claim = blocked.some((n) => edges.get(n)!.some((e) => e.other === m && !e.physical) && m.held.length);
       const aside = room(m, group.filter((n) => n !== m), blocked);
       if (aside || claim) {
@@ -84,6 +88,7 @@ export function chooseYielders(
       }
     }
     if (pick) chosen.push(pick);
+    else if (fallback) chosen.push({ yielder: fallback });
   }
   return chosen;
 }

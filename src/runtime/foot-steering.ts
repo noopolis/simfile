@@ -92,7 +92,8 @@ export function steerFoot(
   if (yieldWay) {
     for (const back of behind) if (length(start, back.at) <= diameter * 0.7) consider(back.at);
   }
-  for (const radius of [0.45, 0.19])
+  const radii = yieldWay ? [0.72, 0.45, 0.19] : [0.45, 0.19];
+  for (const radius of radii)
     for (let i = 0; i < 16; i++) {
       const angle = (Math.PI * i) / 8;
       consider([start[0] + diameter * radius * Math.cos(angle), start[1], start[2] + diameter * radius * Math.sin(angle), start[3]]);

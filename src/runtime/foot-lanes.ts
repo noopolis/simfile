@@ -178,8 +178,20 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
   }
   for (let i = 0; i < points.length; i++) {
     const w = i && i < widths.length ? Math.min(widths[i - 1], widths[i]) : 0;
-    const dx = w ? (normal[i - 1][0] + normal[i][0]) / 2 : 0;
-    const dz = w ? (normal[i - 1][1] + normal[i][1]) / 2 : 0;
+    let dx = 0,
+      dz = 0;
+    if (w) {
+      // Miter open bends (clamped for sharp hairpins) so opposing right-hand streams
+      // and the lateral steering ribbon stay wide around corners instead of pinching inward.
+      const sx = normal[i - 1][0] + normal[i][0],
+        sz = normal[i - 1][1] + normal[i][1],
+        len = Math.hypot(sx, sz);
+      if (len > 1e-6) {
+        const scale = Math.min(1.5 / len, 2 / (len * len));
+        dx = sx * scale;
+        dz = sz * scale;
+      }
+    }
     add(source[i][0], points[i], dx * w, dz * w);
     if (!widths[i]) continue;
     const span = arc[i + 1] - arc[i],

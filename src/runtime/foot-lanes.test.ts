@@ -221,3 +221,92 @@ test("slim lanes:1 and singleFile passages stay narrow with exclusive corner coo
   }
   assert.equal(a.done && b.done, true);
 });
+
+test("eight opposing pedestrians meeting at a 90-degree sidewalk and crossing corner clear without permanent stalls", () => {
+  const spacing = 0.65;
+  const nodes: BodyPose[] = [
+    [-2, 0, -2, 0],
+    [-2, 0, -0.7, 0],
+    [-2, 0, 0.7, 0],
+    [-2, 0, 2, 0],
+    [0, 0, 0, 0],
+    [10, 0, 0, 0],
+    [10, 0, 10, 0],
+    [8, 0, 12, 0],
+    [9.3, 0, 12, 0],
+    [10.7, 0, 12, 0],
+    [12, 0, 12, 0]
+  ];
+  const world = new NavigationWorld({
+    nodes,
+    links: [
+      [0, 4, "w0"],
+      [4, 0, "w0"],
+      [1, 4, "w1"],
+      [4, 1, "w1"],
+      [2, 4, "w2"],
+      [4, 2, "w2"],
+      [3, 4, "w3"],
+      [4, 3, "w3"],
+      [4, 5, "sidewalk", { lanes: 2 }],
+      [5, 4, "sidewalk", { lanes: 2 }],
+      [5, 6, "crossing", { lanes: 3 }],
+      [6, 5, "crossing", { lanes: 3 }],
+      [6, 7, "s0"],
+      [7, 6, "s0"],
+      [6, 8, "s1"],
+      [8, 6, "s1"],
+      [6, 9, "s2"],
+      [9, 6, "s2"],
+      [6, 10, "s3"],
+      [10, 6, "s3"]
+    ],
+    foot_spacing: spacing
+  });
+  // Four walkers heading east then south, four walkers heading north then west, meeting at corner node 5.
+  const walkers = [
+    new FootJourney(world, { via: [[0, 0], [0.12, 4], [0.5, 5], [0.88, 6], [1, 7]] }, false, 12, "e0", "rest"),
+    new FootJourney(world, { via: [[0, 1], [0.12, 4], [0.5, 5], [0.88, 6], [1, 8]] }, false, 10, "e1", "rest"),
+    new FootJourney(world, { via: [[0, 2], [0.12, 4], [0.5, 5], [0.88, 6], [1, 9]] }, false, 11, "e2", "rest"),
+    new FootJourney(world, { via: [[0, 3], [0.12, 4], [0.5, 5], [0.88, 6], [1, 10]] }, false, 9, "e3", "rest"),
+    new FootJourney(world, { via: [[0, 7], [0.12, 6], [0.5, 5], [0.88, 4], [1, 0]] }, false, 11, "w0", "release"),
+    new FootJourney(world, { via: [[0, 8], [0.12, 6], [0.5, 5], [0.88, 4], [1, 1]] }, false, 10, "w1", "release"),
+    new FootJourney(world, { via: [[0, 9], [0.12, 6], [0.5, 5], [0.88, 4], [1, 2]] }, false, 12, "w2", "release"),
+    new FootJourney(world, { via: [[0, 10], [0.12, 6], [0.5, 5], [0.88, 4], [1, 3]] }, false, 9, "w3", "release")
+  ];
+  // Corner miter preserves full lateral separation at the 90-degree bend instead of pinching inward.
+  const lane = footLane(walkers[0].trip, world);
+  const cornerCenter = footPosition(lane.side(0), 0.5);
+  const cornerRight = footPosition(lane.side(1), 0.5);
+  const cornerOffset = Math.hypot(cornerRight[0] - cornerCenter[0], cornerRight[2] - cornerCenter[2]);
+  assert.ok(cornerOffset >= spacing * 0.85, `corner lateral offset should not pinch: ${cornerOffset}`);
+
+  const stallStreak = new Map<FootJourney, number>();
+  let maxStall = 0;
+  for (let tick = 1; tick <= 40 && walkers.some((w) => !w.done); tick++) {
+    const before = walkers.map((w) => w.trip.progressSteps);
+    world.feet!.begin(tick);
+    walkers.forEach((w) => w.advance(48));
+    const active = walkers.map((w) => w.pose.at).filter((at): at is BodyPose => !!at);
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        const d = Math.hypot(active[i][0] - active[j][0], active[i][1] - active[j][1], active[i][2] - active[j][2]);
+        assert.ok(d >= spacing - 1e-6, `tick ${tick} overlap ${d}`);
+      }
+    }
+    walkers.forEach((w, idx) => {
+      if (w.done || !w.pose.at) {
+        stallStreak.set(w, 0);
+        return;
+      }
+      const next = Math.abs(w.trip.progressSteps - before[idx]) < 0.5 ? (stallStreak.get(w) ?? 0) + 1 : 0;
+      stallStreak.set(w, next);
+      if (next > maxStall) maxStall = next;
+    });
+  }
+  assert.ok(
+    walkers.every((w) => w.done),
+    `all 8 walkers should finish smoothly (unfinished: ${walkers.filter((w) => !w.done).length}, maxStall: ${maxStall})`
+  );
+  assert.ok(maxStall <= 5, `no permanent stalls at corner (maxStall: ${maxStall})`);
+});
