@@ -68,12 +68,39 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
       b = points[i + 1],
       span = length(a, b);
     while (g + 1 < via.length && via[g + 1][0] <= begin + 1e-11) g++;
-    const section = g + 1 < via.length && begin >= via[g][0] - 1e-11 ? world.singleFile(via[g][1], via[g + 1][1]) : undefined;
+    const inLink = g + 1 < via.length && begin >= via[g][0] - 1e-11;
+    const fromNode = inLink ? via[g][1] : undefined;
+    const toNode = inLink ? via[g + 1][1] : undefined;
+    let section = inLink ? world.singleFile(fromNode!, toNode!) : undefined;
+    const profile = inLink ? world.walkwayProfile(fromNode!, toNode!) : undefined;
     const dx = b[0] - a[0],
       dz = b[2] - a[2],
       flat = Math.hypot(dx, dz);
     arc.push(arc[i] + span);
-    widths.push(section || !flat ? 0 : Math.min(Math.min(size(begin), size(source[i + 1][0])) * 0.57, flat * 0.48));
+    const diameter = Math.min(size(begin), size(source[i + 1][0]));
+    const slim =
+      (profile?.lanes !== undefined && profile.lanes <= 1) ||
+      (profile?.width !== undefined && profile.width <= diameter * 1.05);
+    if (!section && slim && inLink) {
+      section = "narrow:" + Math.min(fromNode!, toNode!) + "-" + Math.max(fromNode!, toNode!);
+    }
+    let offset = 0;
+    if (!section && flat) {
+      const byLanes =
+        profile?.lanes !== undefined
+          ? profile.lanes === 2
+            ? diameter * 0.65
+            : diameter * Math.min(1.15, 0.55 * (profile.lanes - 1))
+          : undefined;
+      const byWidth =
+        profile?.width !== undefined ? Math.min(profile.width * 0.5, diameter * 1.15) : undefined;
+      const raw =
+        byLanes !== undefined && byWidth !== undefined
+          ? Math.min(byLanes, byWidth)
+          : (byLanes ?? byWidth ?? diameter * 0.57);
+      offset = Math.min(raw, flat * 0.48);
+    }
+    widths.push(offset);
     normal.push(flat ? [-dz / flat, dx / flat] : [0, 0]);
     sections.push(section);
   }
@@ -88,8 +115,15 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
     const [p, node] = via[index];
     const i = source.findIndex((s) => Math.abs(s[0] - p) < 1e-11);
     if (i < 0) continue;
+    const narrow = !!(
+      sections[i] ||
+      sections[i - 1] ||
+      (i > 0 && widths[i - 1] === 0) ||
+      (i < widths.length && widths[i] === 0)
+    );
+    if (!narrow) continue;
     const turn = i > 0 && i < normal.length && normal[i - 1][0] * normal[i][0] + normal[i - 1][1] * normal[i][1] < 0.82;
-    if (!turn && (!world.isJunction(node) || (!sections[i] && !sections[i - 1]))) continue;
+    if (!turn && !world.isJunction(node)) continue;
     const from = via[index - 1]?.[1] ?? node,
       to = via[index + 1]?.[1] ?? node;
     gates.push({
@@ -144,8 +178,20 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
   }
   for (let i = 0; i < points.length; i++) {
     const w = i && i < widths.length ? Math.min(widths[i - 1], widths[i]) : 0;
-    const dx = w ? (normal[i - 1][0] + normal[i][0]) / 2 : 0;
-    const dz = w ? (normal[i - 1][1] + normal[i][1]) / 2 : 0;
+    let dx = 0,
+      dz = 0;
+    if (w) {
+      // Miter open bends (clamped for sharp hairpins) so opposing right-hand streams
+      // and the lateral steering ribbon stay wide around corners instead of pinching inward.
+      const sx = normal[i - 1][0] + normal[i][0],
+        sz = normal[i - 1][1] + normal[i][1],
+        len = Math.hypot(sx, sz);
+      if (len > 1e-6) {
+        const scale = Math.min(1.5 / len, 2 / (len * len));
+        dx = sx * scale;
+        dz = sz * scale;
+      }
+    }
     add(source[i][0], points[i], dx * w, dz * w);
     if (!widths[i]) continue;
     const span = arc[i + 1] - arc[i],

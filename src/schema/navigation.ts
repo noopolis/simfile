@@ -7,7 +7,8 @@ export function validateNavigation(world: Simfile): void {
   const links = new Map<number, Set<number>>();
   const sections = new Set<string>();
   if (network) {
-    for (const [from, to, section] of network.links) {
+    for (const [from, to, third] of network.links) {
+      const section = typeof third === "string" ? third : undefined;
       if (!network.nodes[from] || !network.nodes[to] || from === to) {
         throw new Error("invalid navigation link endpoints");
       }
