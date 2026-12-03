@@ -78,10 +78,22 @@ function separatingEdge(first: Envelope, second: Envelope): boolean {
   return false;
 }
 
+export function sweptEnvelopes(size: BodySpec["size"], poses: readonly BodyPose[]): Envelope[] {
+  if (poses.length <= 2) return [sweptEnvelope(size, poses)];
+  const segments: Envelope[] = [];
+  for (let i = 1; i < poses.length; i++) segments.push(sweptEnvelope(size, [poses[i - 1], poses[i]]));
+  return segments;
+}
+
 export function overlaps(a: Envelope, b: Envelope): boolean {
   if (a.maxX <= b.minX || b.maxX <= a.minX || a.maxZ <= b.minZ || b.maxZ <= a.minZ ||
       a.maxY <= b.minY || b.maxY <= a.minY) return false;
   return !separatingEdge(a, b) && !separatingEdge(b, a);
+}
+
+export function overlapsAny(a: readonly Envelope[], b: readonly Envelope[]): boolean {
+  for (const first of a) for (const second of b) if (overlaps(first, second)) return true;
+  return false;
 }
 
 export const samePose = (a: BodyPose, b: BodyPose, tolerance = 1e-8): boolean =>

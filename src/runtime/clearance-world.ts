@@ -6,7 +6,7 @@ import { guidance, refreshNavigation, reported, type GuidedTrip } from "./naviga
 import type { NavigationGates } from "../schema/movement.js";
 import { ScheduledServices } from "./scheduled-services.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
-import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
+import { courseHorizon, courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
 import type { BodySample, TransitState } from "./types.js";
 
@@ -28,7 +28,7 @@ interface Journey extends GuidedTrip {
   forecast?: Forecast;
 }
 interface Passage { space: Envelope; heading: number }
-interface Forecast { step: number; segments: Passage[]; next?: Envelope }
+interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
 interface Body {
   id: string;
   size: BodySpec["size"];
@@ -83,7 +83,7 @@ function approaching(body: Body): Forecast {
     previousProgress = progress;
   }
   const end = Math.min(trip.stopAt ?? trip.totalSteps, trip.progressSteps + 1) / trip.totalSteps;
-  const next = segments.length ? sweptEnvelope(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
+  const next = segments.length ? sweptEnvelopes(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
   trip.forecast = { step: trip.progressSteps, segments, next };
   return trip.forecast;
 }
@@ -129,8 +129,8 @@ function yieldingBodies(active: readonly Body[], slice: number): { held: Set<Bod
       }
       // Give a body already in the crossing room to exit. Otherwise keep the stable departure order.
       if (secondInside && !firstInside) {
-        if (b.some(q => overlaps(q.space, passages[i].next!))) { held.add(first); addWait(first, second); break; }
-      } else if (a.some(p => overlaps(p.space, passages[j].next!))) { held.add(second); addWait(second, first); }
+        if (b.some(q => passages[i].next!.some(s => overlaps(q.space, s)))) { held.add(first); addWait(first, second); break; }
+      } else if (a.some(p => passages[j].next!.some(s => overlaps(p.space, s)))) { held.add(second); addWait(second, first); }
     }
   }
   return { held, waiters };
@@ -295,9 +295,9 @@ export class ClearanceWorld {
     for (let i = 0; i < active.length; i++) active[i].deadlock = deadlockNodes[i].deadlock;
     const rank = (b: Body) => b.deadlock?.role === "winner" ? 0 : b.deadlock?.role === "loser" ? 2 : 1;
     active.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
-    const occupied = new Map<string, Envelope>();
+    const occupied = new Map<string, readonly Envelope[]>();
     for (let slice = 0; slice < slicesPerTick; slice++) {
-      for (const body of this.bodies.values()) occupied.set(body.id, body.footprint);
+      for (const body of this.bodies.values()) occupied.set(body.id, [body.footprint]);
       const { held: yieldToTraffic } = yieldingBodies(active, slice);
       for (const body of active) {
         const trip = body.journey!;
@@ -330,12 +330,12 @@ export class ClearanceWorld {
         body.waiting = yieldToTraffic.has(body) || (trip.stopAt !== undefined && step <= trip.progressSteps);
         const exactDock = docking && to.some((value, axis) => value !== body.at[axis]);
         if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
-          const swept = sweptEnvelope(body.size, poses);
+          const swept = sweptEnvelopes(body.size, poses);
           const squeezePartners = body.deadlock?.role === "winner" && body.deadlock.squeeze ? body.deadlock.partners : undefined;
           for (const [other, space] of occupied) {
-            if (other === body.id || squeezePartners?.has(other) || !overlaps(swept, space)) continue;
+            if (other === body.id || squeezePartners?.has(other) || !overlapsAny(swept, space)) continue;
             const otherBody = this.bodies.get(other);
-            if (otherBody && overlaps(body.footprint, space) &&
+            if (otherBody && overlapsAny([body.footprint], space) &&
               Math.hypot(to[0] - otherBody.at[0], to[2] - otherBody.at[2]) > Math.hypot(body.at[0] - otherBody.at[0], body.at[2] - otherBody.at[2]) + 1e-6) continue;
             body.waiting = true; break;
           }

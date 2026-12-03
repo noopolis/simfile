@@ -1,6 +1,6 @@
 import type { BodyPose, BodySpec, ClearanceCourse } from "../schema/movement.js";
 import type { Envelope } from "./clearance-geometry.js";
-import { overlaps, poseOnCourse, sweptEnvelope } from "./clearance-geometry.js";
+import { overlaps, overlapsAny, poseOnCourse, sweptEnvelope } from "./clearance-geometry.js";
 import { seededHash } from "./seeded-random.js";
 
 export const roadStallTicks = 2;
@@ -19,7 +19,7 @@ export interface RoadBodyNode {
   stalledTicks?: number;
   deadlock?: RoadDeadlockState;
   canDrive: boolean;
-  nextSwept?: Envelope;
+  nextSwept?: readonly Envelope[];
 }
 
 // Tarjan's strongly connected components over the road wait graph.
@@ -85,7 +85,7 @@ export function resolveRoadDeadlocks(
     const wait = new Set<string>();
     if (u.nextSwept) {
       for (const v of driving) {
-        if (v.id !== u.id && overlaps(u.nextSwept, v.footprint)) wait.add(v.id);
+        if (v.id !== u.id && u.nextSwept.some(s => overlaps(s, v.footprint))) wait.add(v.id);
       }
     }
     const yieldTargets = yieldWaiters.get(u.id);
@@ -146,15 +146,15 @@ export function stepRoadBackOff(
   progressSteps: number,
   totalSteps: number,
   budget: number,
-  occupied: Map<string, Envelope>
+  occupied: Map<string, readonly Envelope[]>
 ): { at: BodyPose; footprint: Envelope; progressSteps: number } | undefined {
   if (progressSteps <= 0) return;
   const backStep = Math.max(0, progressSteps - budget);
   const backTo = poseOnCourse(path, backStep / totalSteps);
   const swept = sweptEnvelope(size, [at, backTo]);
   for (const [other, space] of occupied) {
-    if (other !== id && overlaps(swept, space)) return;
+    if (other !== id && overlapsAny([swept], space)) return;
   }
-  occupied.set(id, swept);
+  occupied.set(id, [swept]);
   return { at: backTo, footprint: sweptEnvelope(size, [backTo]), progressSteps: backStep };
 }

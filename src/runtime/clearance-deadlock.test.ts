@@ -87,3 +87,49 @@ test("head-on car and bicycle standoff on a shared narrow lane unblocks cleanly"
   assert.ok(arrival(steps, "car") !== undefined, "car should clear head-on standoff");
   assert.ok(arrival(steps, "bike") !== undefined, "bicycle should clear head-on standoff");
 });
+
+test("multi-pose L-turn slice out of and into a tight multi-bike rack clears parked neighbors", () => {
+  // Mirrors Canal Ward bicycle racks (scale 0.7): bike 1.204x0.434, stall pitch 0.574 (0.14m side gap).
+  const rackBike: BodySpec["size"] = [1.204, 0.434, 0.924];
+  const exitPath: Path = [
+    [0, 0, 0, -2.155, Math.PI / 2],
+    [0.25, 0, 0, -0.85, Math.PI / 2],
+    [0.35, -0.15, 0, -0.58, 2.356],
+    [0.45, -0.38, 0, -0.47, Math.PI],
+    [1, -6, 0, -0.47, Math.PI]
+  ];
+  const enterPath: Path = [
+    [0, 6, 0, 2.155, Math.PI],
+    [0.55, 0.38, 0, 2.155, Math.PI],
+    [0.65, 0.15, 0, 2.045, -2.356],
+    [0.75, 0, 0, 1.775, -Math.PI / 2],
+    [1, 0, 0, 0.47, -Math.PI / 2]
+  ];
+  const source = {
+    simfile_version: "0.1",
+    name: "rack-clearance",
+    clock: { seed: "rack", tick: "1s" },
+    variables: { open: { scope: "global", initial: 1, range: "0..1" } },
+    places: { a: {}, b: {}, c: {}, d: {}, parked: {} },
+    presence: { "wisp-047": "a", "wisp-101": "c" },
+    bodies: {
+      "wisp-047": { place: "a", at: exitPath[0].slice(1), size: rackBike },
+      "left-neighbor": { place: "parked", at: [-0.574, 0, -2.155, Math.PI / 2], size: rackBike },
+      "right-neighbor": { place: "parked", at: [0.574, 0, -2.155, Math.PI / 2], size: rackBike },
+      "wisp-101": { place: "c", at: enterPath[0].slice(1), size: rackBike },
+      "dest-neighbor": { place: "parked", at: [0.574, 0, 0.47, -Math.PI / 2], size: rackBike }
+    },
+    routes: {
+      leave: { from: "a", to: "b", travel_ticks: 1, direction: "one_way", clearance: { "wisp-047": { body: "wisp-047", path: exitPath } } },
+      arrive: { from: "c", to: "d", travel_ticks: 1, direction: "one_way", clearance: { "wisp-101": { body: "wisp-101", path: enterPath } } }
+    },
+    rules: {
+      "go-leave": { fire: "once", when: { variable: "open", above: 0 }, do: [{ action: "move", agent: "wisp-047", route: "leave", to: "b" }] },
+      "go-arrive": { fire: "once", when: { variable: "open", above: 0 }, do: [{ action: "move", agent: "wisp-101", route: "arrive", to: "d" }] }
+    }
+  };
+  const world = createBrowserWorld(JSON.stringify(source), { runId: "rack-clearance", ticks: 6 });
+  const steps = Array.from({ length: 6 }, () => world.step());
+  assert.ok(steps.some(s => s.events.some(e => e.kind === "presence.arrived" && e.actor === "wisp-047")), "wisp-047 should exit tight rack cleanly");
+  assert.ok(steps.some(s => s.events.some(e => e.kind === "presence.arrived" && e.actor === "wisp-101")), "wisp-101 should enter tight rack cleanly");
+});
