@@ -111,3 +111,66 @@ test("two crowds meeting on a single-file bridge and stair clear it, stepping as
   assert.equal(arrived.size, 2 * crowd, "everyone reaches the far end: " + JSON.stringify([...arrived]));
   assert.ok(Math.max(...arrived.values()) <= 60, "the corridor clears within 60 ticks: " + JSON.stringify([...arrived]));
 });
+
+test("dense opposing pedestrian standoff on a multi-lane walkway clears with zero permanent hangs", () => {
+  const crowd = 6;
+  const nodes: BodyPose[] = [
+    [-12, 0, 0, 0],
+    [-4, 0, 0, 0],
+    [4, 0, 0, 0],
+    [12, 0, 0, 0]
+  ];
+  const links: NavigationSpec["links"] = [
+    [0, 1, "west-approach", { lanes: 2 }],
+    [1, 0, "west-approach", { lanes: 2 }],
+    [1, 2, "center-walk", { lanes: 2 }],
+    [2, 1, "center-walk", { lanes: 2 }],
+    [2, 3, "east-approach", { lanes: 2 }],
+    [3, 2, "east-approach", { lanes: 2 }]
+  ];
+  const people = Array.from({ length: crowd }, (_, i) => i);
+  const spot = (x: number, hub: number, i: number) => {
+    nodes.push([x, 0, (i - (crowd - 1) / 2) * 1.1, 0]);
+    links.push([hub, nodes.length - 1], [nodes.length - 1, hub]);
+    return nodes.length - 1;
+  };
+  const course = (ids: number[]) => ids.map((n, i) => [Math.round((i / (ids.length - 1)) * 100) / 100, n]);
+  const east = Object.fromEntries(people.map((i) => ["w" + i, { via: course([spot(-15, 0, i), 0, 1, 2, 3, spot(15, 3, i)]) }]));
+  const west = Object.fromEntries(people.map((i) => ["e" + i, { via: course([spot(15, 3, i), 3, 2, 1, 0, spot(-15, 0, i)]) }]));
+  const spec = {
+    simfile_version: "0.1",
+    name: "dense-opposing-standoff",
+    clock: { seed: "seed", tick: "1m" },
+    places: { west: {}, east: {} },
+    presence: Object.fromEntries(people.flatMap((i) => [["w" + i, "west"], ["e" + i, "east"]])),
+    routes: {
+      eastward: { from: "west", to: "east", travel_ticks: 8, walk: { via: east.w0.via, by_agent: east } },
+      westward: { from: "east", to: "west", travel_ticks: 8, walk: { via: west.e0.via, by_agent: west } }
+    },
+    navigation: { nodes, links, foot_spacing: spacing },
+    rules: {
+      leave: {
+        fire: "once",
+        when: { event: "clock.sync" },
+        do: people.flatMap((i) => [
+          { action: "move", route: "eastward", agent: "w" + i, to: "east" },
+          { action: "move", route: "westward", agent: "e" + i, to: "west" }
+        ])
+      }
+    }
+  };
+  const source = JSON.stringify(spec),
+    options = { runId: "dense-standoff", seed: "s", ticks: 45 };
+  const session = createBrowserWorld(source, options),
+    frames = [];
+  while (!session.done) frames.push(session.step());
+  const trace = runSimfileTrace(parseSimfileSource(source).simfile, options);
+  assert.deepEqual(trace.samples, frames.map((f) => f.sample), "browser and native sessions agree");
+  const arrived = new Map<string, number>();
+  for (const e of trace.events)
+    if (e.kind === "presence.arrived") {
+      const { agent, tick } = e.payload as { agent: string; tick: number };
+      if (tick > 0) arrived.set(agent, tick);
+    }
+  assert.equal(arrived.size, 2 * crowd, "all 12 opposing walkers should arrive without hanging: " + JSON.stringify([...arrived]));
+});

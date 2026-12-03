@@ -2,6 +2,7 @@ import type { BodyPose } from "../schema/movement.js";
 import { footPosition, type FootLane } from "./foot-lanes.js";
 import { FootSpace } from "./foot-space.js";
 import type { WalkableGround } from "./foot-ground.js";
+import { seededHash } from "./seeded-random.js";
 import type { FootAccount, FootKnot } from "./foot-traffic.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
@@ -59,17 +60,25 @@ const younger = (a: FootAccount, b: FootAccount) => b.born - a.born || (a.actor 
 
 // In every mutual wait, the youngest party standing in another's physical way yields.
 // A wait made only of reservations releases the youngest party's claims instead.
+// When walkers stay stalled past 3 ticks, seeded-random tie-breaking rotates who yields.
 export function chooseYielders(
   jammed: FootAccount[],
   blame: (token: FootAccount) => JamEdge[],
-  room: (token: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => BodyPose | undefined
+  room: (token: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => BodyPose | undefined,
+  tick = 0
 ): { yielder: FootAccount; aside?: BodyPose }[] {
   const edges = new Map(jammed.map((t) => [t, blame(t)] as const));
   const chosen: { yielder: FootAccount; aside?: BodyPose }[] = [];
   for (const group of cycles(jammed, edges)) {
     const members = new Set(group);
     const inTheWay = group.filter((m) => group.some((n) => edges.get(n)!.some((e) => e.other === m && e.physical && members.has(n))));
-    const order = [...(inTheWay.length ? inTheWay : group).sort(younger), ...group.filter((m) => !inTheWay.includes(m)).sort(younger)];
+    const onSingleFile = group.some((m) => m.course().lane.gates.some((g) => !g.exclusive));
+    const prolonged = !onSingleFile && group.some((m) => (m.stuck ?? 0) > 3);
+    const epoch = Math.floor(tick / 4);
+    const compare = prolonged
+      ? (a: FootAccount, b: FootAccount) => seededHash(epoch, b.actor, 3) - seededHash(epoch, a.actor, 3) || younger(a, b)
+      : younger;
+    const order = [...(inTheWay.length ? inTheWay : group).sort(compare), ...group.filter((m) => !inTheWay.includes(m)).sort(compare)];
     // The first party in that order whose yield frees another: a released claim, or a
     // free spot off the way that lets a partner it blocks take its next steps.
     // On open corners with no exclusive claims and dense crowds, fall back to backing off
@@ -100,7 +109,8 @@ export function asideSpot(
   partners: FootAccount[],
   space: FootSpace,
   ground: WalkableGround,
-  frees: (spot: BodyPose) => boolean = () => true
+  frees: (spot: BodyPose) => boolean = () => true,
+  tick = 0
 ): BodyPose | undefined {
   const at = token.at;
   if (!at) return;
@@ -122,9 +132,14 @@ export function asideSpot(
   const inTheWay = (spot: BodyPose) =>
     paths.some(({ points, size }) =>
       points.some((a, i) => i > 0 && Math.abs(a[1] - spot[1]) < 1 && segment(spot, points[i - 1], a) < (size + token.diameter) / 2 + 0.05));
+  const candidates: BodyPose[] = [];
+  const wantMultiple = (token.stuck ?? 0) > 3;
+  let nearestDist = Infinity;
   // Only spots on walkable ground count, nearest first.
   for (const spot of ground.near(at, 2.5 * token.diameter, 0.1)) {
-    if (Math.hypot(spot[0] - at[0], spot[2] - at[2]) < 0.45 * token.diameter) continue;
+    const dist = Math.hypot(spot[0] - at[0], spot[2] - at[2]);
+    if (dist < 0.45 * token.diameter) continue;
+    if (wantMultiple && dist > nearestDist + 0.35 * token.diameter) break;
     if (space.blocker(token, spot, spot, token.diameter) || inTheWay(spot)) continue;
     // The spot must be reachable without stepping into anyone on the way.
     let previous = at,
@@ -134,8 +149,14 @@ export function asideSpot(
       if (space.closer(token, previous, point, token.diameter)) clear = false;
       previous = point;
     }
-    if (clear && frees(spot)) return spot;
+    if (clear && frees(spot)) {
+      if (!wantMultiple) return spot;
+      if (!candidates.length) nearestDist = dist;
+      candidates.push(spot);
+      if (candidates.length >= 4) break;
+    }
   }
+  if (candidates.length) return candidates[seededHash(tick, token.actor, 9) % candidates.length];
 }
 
 // The distance one step of progress covers here, so stepping aside keeps walking pace.
@@ -305,9 +326,13 @@ export function resolveJams(active: Set<FootAccount>, fixed: FootSpace, maximum:
       });
     });
   };
-  const room = (t: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => asideSpot(t, partners, space, ground, frees(t, blocked));
-  for (const { yielder, aside } of chooseYielders(jammed, (t) => jamBlame(t, space, gates, active), room))
-    startRetreat(yielder, tick, tick + retreatTicks, aside);
+  const room = (t: FootAccount, partners: FootAccount[], blocked: FootAccount[]) =>
+    asideSpot(t, partners, space, ground, frees(t, blocked), tick);
+  for (const { yielder, aside } of chooseYielders(jammed, (t) => jamBlame(t, space, gates, active), room, tick)) {
+    const onSingleFile = yielder.course().lane.gates.some((g) => !g.exclusive);
+    const duration = onSingleFile ? retreatTicks : retreatTicks - 2 + (seededHash(tick, yielder.actor, 5) % 5);
+    startRetreat(yielder, tick, tick + duration, aside);
+  }
 }
 
 export function startRetreat(token: FootAccount, since: number, until: number, aside?: BodyPose): void {

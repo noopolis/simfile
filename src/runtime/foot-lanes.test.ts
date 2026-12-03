@@ -269,10 +269,10 @@ test("eight opposing pedestrians meeting at a 90-degree sidewalk and crossing co
     new FootJourney(world, { via: [[0, 1], [0.12, 4], [0.5, 5], [0.88, 6], [1, 8]] }, false, 10, "e1", "rest"),
     new FootJourney(world, { via: [[0, 2], [0.12, 4], [0.5, 5], [0.88, 6], [1, 9]] }, false, 11, "e2", "rest"),
     new FootJourney(world, { via: [[0, 3], [0.12, 4], [0.5, 5], [0.88, 6], [1, 10]] }, false, 9, "e3", "rest"),
-    new FootJourney(world, { via: [[0, 7], [0.12, 6], [0.5, 5], [0.88, 4], [1, 0]] }, false, 11, "w0", "release"),
-    new FootJourney(world, { via: [[0, 8], [0.12, 6], [0.5, 5], [0.88, 4], [1, 1]] }, false, 10, "w1", "release"),
-    new FootJourney(world, { via: [[0, 9], [0.12, 6], [0.5, 5], [0.88, 4], [1, 2]] }, false, 12, "w2", "release"),
-    new FootJourney(world, { via: [[0, 10], [0.12, 6], [0.5, 5], [0.88, 4], [1, 3]] }, false, 9, "w3", "release")
+    new FootJourney(world, { via: [[0, 7], [0.12, 6], [0.5, 5], [0.88, 4], [1, 0]] }, false, 11, "w0", "rest"),
+    new FootJourney(world, { via: [[0, 8], [0.12, 6], [0.5, 5], [0.88, 4], [1, 1]] }, false, 10, "w1", "rest"),
+    new FootJourney(world, { via: [[0, 9], [0.12, 6], [0.5, 5], [0.88, 4], [1, 2]] }, false, 12, "w2", "rest"),
+    new FootJourney(world, { via: [[0, 10], [0.12, 6], [0.5, 5], [0.88, 4], [1, 3]] }, false, 9, "w3", "rest")
   ];
   // Corner miter preserves full lateral separation at the 90-degree bend instead of pinching inward.
   const lane = footLane(walkers[0].trip, world);
