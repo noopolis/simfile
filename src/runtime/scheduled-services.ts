@@ -119,7 +119,11 @@ export class ScheduledServices {
       if (booking.walk ? booking.walk.done : tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
     } else if (state.stage === "waiting" && booking.walk) setFoot(state, booking.walk.pose);
     if (state.stage === "waiting") {
-      const run = [...this.runs.values()].find(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);
+      const here = [...this.runs.values()].filter(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);
+      const run = here.find(r => line.spec.capacity === undefined || r.passengers.size < line.spec.capacity);
+      // Full while a full vehicle stands at the stop; waiting again once it has gone.
+      if (!run && here.length) state.full = true;
+      else delete state.full;
       if (run) {
         booking.run = run;
         state.stage = "riding"; state.body = run.id;
@@ -186,6 +190,17 @@ export class ScheduledServices {
       state.arrivalTick = tick;
       this.bookings.delete(id);
     } else state.arrivalTick = tick + Math.max(1, Math.ceil(total - completed));
+  }
+
+  /** The walk of a rider still walking to its stop or waiting there, which it can leave the ride from. */
+  footOf(id: string, state: TransitState): FootJourney | undefined {
+    const booking = this.bookings.get(id);
+    return booking?.walk && (state.stage === "access" || state.stage === "waiting") ? booking.walk : undefined;
+  }
+
+  /** The rider gives up its ride. */
+  leave(id: string): void {
+    this.bookings.delete(id);
   }
 
   advance(tick: number, transit: Map<string, TransitState>,

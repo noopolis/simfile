@@ -6,7 +6,7 @@ const holdOf = (state: TransitState): string | undefined =>
   state.navigation === "blocked" || state.navigation === "crowded" ? state.navigation
     : state.awaitingPlace ? "awaiting_place"
       : state.awaitingEntry ? "awaiting_entry"
-        : state.stage === "waiting" ? "waiting" : undefined;
+        : state.stage === "waiting" ? state.full ? "full" : "waiting" : undefined;
 
 export const observeHere = (actor: string, presence: Readonly<Record<string, string>>,
   transit: ReadonlyMap<string, TransitState>): HereObservation | undefined => {
@@ -15,8 +15,9 @@ export const observeHere = (actor: string, presence: Readonly<Record<string, str
   const state = transit.get(actor);
   if (!state) return undefined;
   const hold = holdOf(state);
+  const passed = state.through?.filter((mark) => (state.progress ?? 0) >= mark.progress - 1e-9).map((mark) => mark.place);
   return { travelling: { from: state.from, to: state.to,
-    ...(state.progress !== undefined && { progress: Math.round(state.progress * 1000) / 1000 }), ...(hold && { hold }) } };
+    ...(state.progress !== undefined && { progress: Math.round(state.progress * 1000) / 1000 }), ...(hold && { hold }), ...(passed && { passed }) } };
 };
 
 const entryKey = (entry: AgendaEntry): string => `${entry.goal}:${entry.day}`;
@@ -42,9 +43,11 @@ const hereNotices = (before: HereObservation | undefined, after: HereObservation
   }
   const { to, hold } = after.travelling;
   if (!before || "place" in before) return [{ kind: "here.left", sense, place: to }, ...(hold ? [{ kind: "here.held" as const, sense, place: to, hold }] : [])];
+  const passed = (after.travelling.passed ?? []).slice(before.travelling.to === to ? (before.travelling.passed ?? []).length : 0)
+    .map((place): Notice => ({ kind: "here.passed", sense, place }));
   const held = before.travelling.hold;
-  if (held === hold) return [];
-  return [hold ? { kind: "here.held", sense, place: to, hold } : { kind: "here.moving", sense, place: to }];
+  if (held === hold) return passed;
+  return [...passed, hold ? { kind: "here.held", sense, place: to, hold } : { kind: "here.moving", sense, place: to }];
 };
 
 /**
