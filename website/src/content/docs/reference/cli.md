@@ -97,7 +97,7 @@ example:composed -- --context <local-docker-context>`.
 | `--out <dir>` | no | Output directory; defaults to `runs/<run-id>`. |
 | `--seed <seed>` | no | Effective seed; defaults to `clock.seed`. |
 | `--run-id <id>` | no | Run ID; defaults to a filesystem-safe form of the effective seed. |
-| `--acts <path>` | local only | JSON array of queued `variable:set` world acts. |
+| `--acts <path>` | local only | JSON array of queued `variable:set` and `affordance:go` world acts. |
 | `--clock <iso>` | local only | Deterministic override for the wall-clock instant used to create the run record. |
 | `--moltnet-artifact <kind>` | local only | Add a harness-derived `transcript` or `delivery` artifact. |
 | `--spawnfile-report <value>` | local only | Add Spawnfile binding validation from a path or inline JSON. |
@@ -150,6 +150,8 @@ after Simfile's public capability probe succeeds. See
 ```
 
 `at_tick` must be a non-negative integer within the run. `act_id` is non-empty and at most 128 characters. The target variable must declare the same actor under `fed_by`; out-of-range, non-finite, duplicate, unauthorized, late, and unknown-variable acts are rejected and reported in the kernel `report.json`.
+
+An agent actor moves with `"action": "affordance:go"` and an `input` of `{to, route?, mode?}` in place of `variable` and `value`. See [the go act](/reference/goals#the-go-act).
 
 ## `observe`
 

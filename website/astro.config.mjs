@@ -91,6 +91,7 @@ export default defineConfig({
             { label: 'Simfile Schema', slug: 'reference/simfile' },
             { label: 'CLI', slug: 'reference/cli' },
             { label: 'Movement and Navigation', slug: 'reference/navigation' },
+            { label: 'Actors and Goals', slug: 'reference/goals' },
             { label: 'Browser Runtime', slug: 'reference/browser' },
           ],
         },

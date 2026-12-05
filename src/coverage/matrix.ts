@@ -33,7 +33,7 @@ export type CoverageStatus =
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
   | { kind: "primitive"; primitive: CoveragePrimitive }
-  | { kind: "authoring"; form: "map" | "derived-walking" };
+  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -230,7 +230,42 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "derived-walking" },
-    claim: "`examples/small-town` and `fixtures/maps/tram-street` drop their walk-only routes and keep every event and sample but the route name.",
+    claim: "`fixtures/maps/small-town-walks` (small-town before goals) and `fixtures/maps/tram-street` drop their walk-only routes and keep every event and sample but the route name.",
+    specRef: "docs/GOALS_AND_TRIPS.md#build-order",
+    status: "implemented",
+    evidence: "src/browser/smallTownExample.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "The goal-seeker gives the same act for the same sensed situation, weighs declared mode preferences, learns habit, and draws a stochastic margin per goal and day.",
+    specRef: "docs/GOALS_AND_TRIPS.md#deciding-when-to-leave",
+    status: "implemented",
+    evidence: "src/runtime/goal-seeker.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "Goals on the one world clock open per kept day, cross midnight, and end met, late or missed; a silent agent's goal ends missed with no fallback.",
+    specRef: "docs/GOALS_AND_TRIPS.md#goals-and-time",
+    status: "implemented",
+    evidence: "src/runtime/goal-engine.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "Deterministic, stochastic and agent actors read the same granted senses and the same notices; ungranted senses and unauthorized go acts are refused; ledgers repeat whatever order actors are written in.",
+    specRef: "docs/GOALS_AND_TRIPS.md#the-behavior-contract",
+    status: "implemented",
+    evidence: "src/runtime/goal-engine.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "An agent's go acts from `simfile run --acts` move it and land in the sealed ledger as agentic world.act events.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-2",
+    status: "implemented",
+    evidence: "src/run/run-driver.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "`examples/small-town` runs its commuters from goals, not commute rules, identically in the browser and the native run.",
     specRef: "docs/GOALS_AND_TRIPS.md#build-order",
     status: "implemented",
     evidence: "src/browser/smallTownExample.test.ts"

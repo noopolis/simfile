@@ -33,6 +33,9 @@ clock:
 | `services` | no | Map of line ID to circulating service. See [movement](/reference/navigation#terminals-and-laps). |
 | `bodies` | no | Map of body ID to a physical body. See [movement](/reference/navigation#parking-stalls). |
 | `presence` | no | Map of agent ID to its initial place; defaults to `{}`. |
+| `movement` | no | `walk_speed`, the default speed of walks derived from the map. See [walks without routes](/reference/navigation#walks-without-routes). |
+| `actors` | no | Map of actor ID to its walking speed, policy, grants and goals. See [actors and goals](/reference/goals). |
+| `policies` | no | Map of policy ID to a built-in policy (`goal-seeker`). See [actors and goals](/reference/goals#the-goal-seeker-policy). |
 | `variables` | no | Map of variable ID to variable record; defaults to `{}`. |
 | `generators` | no | Map of generator ID to generator record; defaults to `{}`. |
 | `rules` | no | Map of rule ID to rule record; defaults to `{}`. |
@@ -257,6 +260,9 @@ world.dm
 world.act
 wake.recommended
 marker.seen
+goal.met
+goal.late
+goal.missed
 ```
 
 ### Composition

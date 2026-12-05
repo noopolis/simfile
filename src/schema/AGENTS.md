@@ -9,7 +9,13 @@ This folder owns the public Simfile v0.1 validation surface.
 - `movement.ts` defines places, routes and individual or shared moves for the model.
   A place's optional `at` is the node it stands at (a point name before a map lowers).
 - `actors.ts` holds top-level `movement` (`walk_speed`, 0.3 to 3 m/s) and `actors`
-  (each actor's own `walk_speed`).
+  (each actor's own `walk_speed`, `policy`, `grants` and `goals`).
+- `goals.ts` holds the goal record, the closed actor senses (`sense:agenda`,
+  `sense:here`) and affordances (`affordance:go`), and `policies` with the one
+  built-in kind, `goal-seeker`, and its closed parameters.
+- `goals-semantic.ts` checks actors against policies, places and grants: a
+  policy that reads a sense or uses an affordance its actor is not granted is
+  refused.
 - `walking.ts` answers, from the source alone, an actor's walking speed and the
   node it stands at in a place (its `foot_places` spot, its `foot_starts` spot at
   its starting place, else the place's `at`). The runtime derives walks from it.

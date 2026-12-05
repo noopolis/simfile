@@ -57,6 +57,18 @@ the equivalence and opt-in scaling tests.
   party at its slowest member's pace. `trace-compile.ts` exposes it through the
   `travel` resolver: a named route, else a declared route for the pair, else
   a derived walk. A world with no walking speed derives nothing.
+- Goals (`docs/GOALS_AND_TRIPS.md`, reference `reference/goals`): `goal-types.ts`
+  is the behavior contract (situation, senses, notices, the `go` act);
+  `goal-time.ts` the one clock's days, openings, deadlines and outcomes;
+  `goal-agenda.ts` one actor's goal instances; `goal-senses.ts` reads
+  `sense:here` and derives notices from two readings of granted senses;
+  `goal-seeker.ts` is the pure built-in policy with habit and mode
+  preferences; `goal-engine.ts` settles arrivals, openings and give-ups,
+  asks mechanical policies at the end of a tick, lands their acts after
+  agentic ones, lowers every `go` onto `departParty` in `rule-actions.ts`,
+  and serves `observe` with the grant check. `world-act.ts` validates and
+  ledgers an agent's `affordance:go` act.
+- `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and
   `variableScopes` (declared scope per variable) — both consumed by

@@ -58,6 +58,7 @@ Run it again and the ledger is byte for byte the same. Add `--seed another-seed`
 - **Recorded causes:** every event carries the ids of the events that caused it.
 - **Measurement from outside:** probes score a run; `simfile observe` rebuilds causal chains from a sealed run.
 - **Movement:** walkers keep their distance, trams and buses keep timetables, closures force detours.
+- **Goals:** actors hold a place and a time and decide when to leave, by built-in policy or as agents, with the same senses and acts.
 - **A replay console:** `simfile view` scrubs a run backward and forward, map, events and variables together.
 - **A browser engine:** `simfile/browser` steps the same world one tick at a time in a web page.
 

@@ -20,15 +20,16 @@ const markerEvents = world.finish();
 
 - `createBrowserWorld(source, { runId, seed?, ticks, files? })` parses and validates the YAML with the native schema and returns a fresh session. `seed` defaults to the Simfile's `clock.seed`. Nothing carries over between sessions.
 - A Simfile with `map: ./street.geojson` needs the map's text in `files`, keyed by the reference exactly as written: `files: { "./street.geojson": text }`. Without it the call throws `map file ./street.geojson was not provided; pass its text in files["./street.geojson"]`. Only a map file is read from `files`.
+- `observe(actor, sense)` reads one granted sense of an actor with [goals](/reference/goals#senses), as its policy or its agent reads it; an ungranted sense is refused `not_granted`.
 - `step(acts?)` advances exactly one tick and returns that tick's `sample` (clock, phase, variables, occupancy, transit), its native `events`, and one `actResults` entry per act submitted in that call.
-- Acts go through the native `world.act` rules: `duplicate`, `run_closed`, `unknown_variable`, `not_authorized`, `not_finite`, `out_of_range`. An `act_id` stays a duplicate for the whole session, on any tick, whatever its first outcome was. An act for a later tick is queued and applied on that tick; an act for a tick already stepped is `run_closed`. A malformed act throws and leaves the session untouched.
+- Acts go through the native `world.act` rules: `duplicate`, `run_closed`, `unknown_variable`, `unknown_place`, `unknown_route`, `not_authorized`, `not_finite`, `out_of_range`. An agent actor's [`affordance:go`](/reference/goals#the-go-act) act is one of them. An `act_id` stays a duplicate for the whole session, on any tick, whatever its first outcome was. An act for a later tick is queued and applied on that tick; an act for a tick already stepped is `run_closed`. A malformed act throws and leaves the session untouched.
 - `scheduleNavigation([{ tick, section, closed }])` replaces a section change at an unstepped tick and returns the sorted sections that will be closed at the next tick. An empty array reads that projection while paused. The clock records actual changes as `navigation.closed` or `navigation.opened`. Samples report `closedSections` and bodies can report `navigation` as `detour` or `blocked`.
 - `finish()` returns the run's `marker.seen` events once every tick is stepped. Markers are scanned over the whole run, so they are not part of any single step.
 - Stepping every tick and then calling `finish()` yields the same events, samples, and act results as `runSimfileTrace` for the same source, run id, seed, ticks, and act submission order.
 
 Limits of this entry point:
 
-- Trace mechanics only: clock and phases, variables, generators, derived variables, rules, places, routes, presence, transit, markers, and queued acts. A Simfile that declares `dynamics` is refused. A dynamics provider is trusted local Node code and is never loaded or bundled for the browser.
+- Trace mechanics only: clock and phases, variables, generators, derived variables, rules, places, routes, presence, transit, actors and goals, markers, and queued acts. A Simfile that declares `dynamics` is refused. A dynamics provider is trusted local Node code and is never loaded or bundled for the browser.
 - No file reads (a map file comes in through `files`), network, ledger, run records, viewer artifacts, Spawnfile or Moltnet composition, world server, or probes report. Use the CLI for those.
 - Precision is the native default of 6 decimals. Source is capped at 1,048,576 UTF-16 code units and a run at 100,000 ticks. A map file does not count toward the source cap; it has its own cap of 16,777,216 code units.
 - The session keeps no timer. The caller decides when to call `step`.
