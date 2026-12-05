@@ -183,6 +183,13 @@ Schema conventions, chosen for readability:
   expand in the lexer; the schema sees only canonical records. Former sugar
   keys (`once_at`, `say_in`, `say_to`, `when_above`,
   `when_below`) are validation errors that point at the canonical form.
+- Movement space has an authored form and a lowered form. A `map` (inline
+  points and ways, or a GeoJSON file beside the Simfile) is what people
+  write; it lowers deterministically to `navigation` nodes, links, gate
+  markers and service courses, the only form the engine runs. The lowered
+  form stays authorable for generated worlds and keyframe-exact tests, but a
+  world uses one or the other, never both, so each world still has one
+  reading. Keys stay genre-neutral: `points` and `ways`, not streets or rooms.
 - No flow mappings in documented examples — anything with keys gets block
   form. Short flow sequences of scalars (`uniform: [-0.01, 0.03]`) are
   allowed; expanding a two-number list to block form would hurt readability,

@@ -1,10 +1,217 @@
 ---
 title: Movement and Navigation
-description: Routes, services, bodies, navigation networks and foot traffic in a Simfile.
+description: Maps, routes, services, bodies, navigation networks and foot traffic in a Simfile.
 ---
 
 These keys describe how actors and bodies move between places. They run the
 same way in `simfile run --local` and in the [browser runtime](/reference/browser).
+
+## Maps
+
+A `map` names the points of a world and the ways between them: streets,
+corridors, trails, tracks, anything walked or driven along. Walks,
+stops, standing places and bodies then refer to points by name. Simfile turns
+the map into the navigation network described further down this page, the
+low-level form, before anything runs. Both forms run the same engine.
+
+A map is written inline for a small world, or kept in its own GeoJSON file for
+a large or generated one. Units are metres and headings are degrees.
+
+### Inline map
+
+```yaml
+map:
+  points:
+    oak: [25, 12]          # [x, z]
+    market: [60, 50]       # ground level, y = 0
+    works: [114, 3, 16]    # [x, y, z]
+    depot: [130, 0, 16, 90] # [x, y, z, heading in degrees]
+  ways:
+    - oak - market - works
+    - market > depot
+    - chain: works - depot
+      name: canal-bridge
+      lanes: 1
+      width: 1.2
+```
+
+`points` maps a point name to `[x, z]`, `[x, y, z]` or `[x, y, z, heading]`.
+Names use the Simfile identifier form. `ways` is a list. Each entry is a
+chain, or a record with the chain in `chain` and any of `name`, `section`,
+`lanes` and `width`.
+
+### Way chains
+
+```text
+chain := point (" - " point | " > " point)+
+```
+
+Tokens are separated by whitespace. `a - b` is two-way: it joins
+`a` to `b` and `b` to `a`. `a > b` is one-way, from `a` to `b`. A chain joins
+each neighbouring pair in turn, so `a - b > c` is two-way from `a` to `b` and
+one-way from `b` to `c`. Operators need whitespace on both sides, because
+names can contain dashes: `oak-lane - market` joins two points, while
+`oak-lane-market` is one name.
+
+Ways that share a point meet there; that is how junctions are made. There
+is no other way to connect two ways.
+
+A way record's options apply to every link of its chain:
+
+- `name` names the way. Its links form a section of that name, so a
+  closure such as `changes: [{tick: 40, section: canal-bridge, closed: true}]`
+  closes the whole way, and `single_file: [canal-bridge]` narrows it.
+  Several ways may share a name; they then close together.
+- `section` puts the links in a section with another name, for example to
+  close several differently named ways as one.
+- `lanes` (a whole number of at least 1) and `width` (metres) describe the
+  walkway, as in [walkway lanes](#walkway-lanes).
+
+### Map file
+
+```yaml
+map: ./street.geojson
+```
+
+`map` can instead name a GeoJSON file, relative to the Simfile. The reference
+starts with `./`, ends in `.geojson` or `.json`, and does not leave the
+Simfile's folder. A world uses either an inline map or a map file, never both:
+`map` is one or the other.
+
+The file is a `FeatureCollection` in local planar metres. GeoJSON positions
+are `[x, z]` or `[x, z, elevation]`, so the second number is the Simfile's
+`z` and the third is its `y`.
+
+- A `Point` feature is a named point. It needs a `name` property and may
+  carry `elevation` (metres) and `heading` (degrees). A third coordinate is
+  also an elevation; if both are given they must agree.
+- A `LineString` feature is a way through its coordinates. Its optional
+  properties are `name`, `section`, `lanes`, `width` and `oneway`. With
+  `oneway: true` it runs only in coordinate order; otherwise it is two-way.
+- A way vertex at the exact position of a named point passes through that
+  point. Any other vertex is an unnamed point. Unnamed points join ways
+  like named ones but cannot be referred to from the Simfile.
+- Other properties are ignored, so a map exported from elsewhere can keep its
+  own tags. Other geometry types are refused.
+
+The command line reads the file itself. The [browser runtime](/reference/browser)
+cannot read files, so the caller passes the text:
+`createBrowserWorld(source, { runId, ticks, files: { "./street.geojson": text } })`.
+
+### Size limits
+
+The browser keeps its limit of 1,048,576 UTF-16 code units for the Simfile
+itself. A map file does not count toward it. A map file has its own limit of
+16,777,216 code units, enforced in the command line and in the browser alike.
+
+### Naming points
+
+In a world with a map, every place that used a node number takes a point name:
+
+| Key | With a map |
+| --- | --- |
+| `navigation.foot_starts` | `{ana: oak-1}` |
+| `navigation.foot_places` | `{ana: {market: stall-1}}` |
+| `navigation.foot_clearance` | `{gate: 1.1}` |
+| walking `via` and `reverse_via` | `[oak-1, oak-lane, market]` |
+| `via` beside an authored `path` | `[corner, bridge-end]` |
+| `bodies.*.at` and `bodies.*.stall` | `west-platform` |
+| a service stop | `{id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3}` |
+
+`navigation` keeps its other keys (`foot_spacing`, `single_file`, `changes`
+and the rest) but declares no `nodes` or `links`: the map generates them.
+
+A walking course is the list of points it passes. Each point's progress is its
+distance along the course divided by the course's length. Consecutive points
+must be joined by a way in the walking direction; a two-way route is
+checked in reverse too.
+
+A `via` beside an authored clearance `path` lists points the path passes. Each
+is found on the path, in order, within 3 centimetres, and its progress is
+where the path passes it.
+
+A body at a point takes the point's position and heading.
+
+### Service courses
+
+A service stop with `at` names the point where the body stops. Simfile derives
+each leg: the shortest way along the ways, in their direction, from this
+stop's point to the next one's, and from the last stop back to the first.
+Ties go to the way through lower-numbered generated nodes. The leg passes
+every point on that way, so a closure reroutes the body as described under
+[navigation network and closures](#navigation-network-and-closures).
+
+Progress along a leg is distance travelled divided by the leg's length.
+Headings come from the ways: at each point a body faces along the longer
+of the two segments that meet there, so it stays square to a long way and
+turns on the short pieces between; where both are equally long it faces
+halfway between them. A terminal turn is therefore a short one-way loop:
+
+```yaml
+ways:
+  - west-platform > east-platform > east-loop > east-return > west-return > west-loop > west-platform
+```
+
+A point with its own heading keeps it, and every course through it uses it.
+Points no course passes face heading 0 unless given one.
+
+### Lowering
+
+Simfile lowers a map in a fixed way, so the same map always gives the same
+network, however its points and ways are ordered in the source:
+
+1. Every point becomes a node `[x, y, z, heading]`, heading in radians.
+   Nodes are sorted by `x`, then `z`, then `y`.
+2. Every pair in a chain becomes a directed link, two for `-` and one for `>`.
+   Links are sorted by their node numbers and carry the way's section and
+   `lanes`/`width` options.
+3. Point names in `navigation`, routes, bodies and stops become node numbers,
+   walking progress becomes distance along the course, and each `at` stop
+   gets its derived `path` and `via`.
+
+The result is checked by the same rules as a hand-written network.
+
+### Low-level form
+
+A world without `map` may still write `navigation.nodes`, `links`, node
+numbers, `[progress, node]` markers and stop `path` keyframes directly, with
+headings in radians. This is the form a map lowers to. Use it for generated
+worlds and for tests that pin exact keyframes; write maps by hand. A world
+with a map cannot mix in node numbers.
+
+### Map errors
+
+Errors name the field they come from, for example
+`map.ways.1: unknown point mrket`.
+
+| Rule | Message |
+| --- | --- |
+| A chain with one point | `a way joins at least two points` |
+| A missing operator | `expected - or > between oak and market` |
+| A missing point | `expected a point name after -` |
+| Something that is not a name or operator | `"oak>market" is not a point name; put spaces around - and >` |
+| A name not in `points` | `unknown point mrket` |
+| A way from a point to itself | `a way cannot join oak to itself` |
+| The same directed pair twice | `oak > market is already declared by map.ways.0` |
+| Two points at one position | `points oak and elm share the position [25, 0, 12]` |
+| A point name repeated inline | YAML refuses the duplicate key: `Map keys must be unique` |
+| A point declared twice in a map file | `point oak is declared twice, by features.0 and features.3` |
+| An unnamed `Point` feature | `a Point feature needs a name property` |
+| Another geometry type | `a map holds Point and LineString features, not Polygon` |
+| A map file that is not JSON | `map file ./street.geojson is not valid JSON` |
+| A map file missing in the browser | `map file ./street.geojson was not provided; pass its text in files["./street.geojson"]` |
+| A map file missing on disk | `cannot read map file ./street.geojson` |
+| A map file over its limit | `map file ./street.geojson exceeds 16777216 code units` |
+| `nodes` or `links` beside a map | `a world with a map generates navigation.nodes and links; remove them` |
+| A node number in a map world | `expected a point name, not 12` |
+| A stop with both `at` and `path` | `a stop takes at or path, not both` |
+| A line mixing `at` and `path` stops | `every stop of a line takes at, or every stop takes path` |
+| A stop `via` beside `at` | `a stop with at derives its via` |
+| No way between two stops | `no way leads from east-platform to market-west` |
+| Two neighbouring stops at one point | `stops west and market are both at west-platform` |
+| A point passed in two directions | `point east-loop is passed heading 90 and heading 270; give it a heading` |
+| A `via` point off its path | `point bridge-end is not on the path after progress 0.25` |
+| A walking pair with no way | `no way leads from oak to works` |
 
 ## Named routes
 
@@ -55,6 +262,7 @@ Services without a terminal count laps from each body's starting stop.
 
 ## Navigation network and closures
 
+This is the low-level form a [map](#maps) lowers to.
 An optional `navigation` network connects physical body poses for detours.
 Each `nodes` row is `[x, y, z, heading]`. Each directed `links` row is
 `[fromNode, toNode]` with an optional third value naming a shared section.
