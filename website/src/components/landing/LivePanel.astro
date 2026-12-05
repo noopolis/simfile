@@ -3,6 +3,7 @@
 // engine running it, an activity strip with one bar per tick, and the event at the
 // cursor with its causes. `scripts/landing/live/` loads `simfile/browser` and steps
 // these exact files.
+import SeedMark from '../SeedMark.astro';
 import { example } from '../../scripts/landing/live/example';
 import { jsonLine, yamlLine } from './highlight';
 const files = example.shown.map((file, index) => ({
@@ -41,7 +42,7 @@ const files = example.shown.map((file, index) => ({
       <canvas data-canvas aria-label="Map of the town: walkers, tram stops and the trams" role="img"></canvas>
       <span class="inset inset-clock" data-clock>tick 0 · 00:00</span>
       <span class="inset inset-seed">seed <b data-seed>small-town-1</b> <button type="button" data-reseed>new seed</button></span>
-      <span class="inset inset-status" data-status>loading the engine</span>
+      <span class="inset inset-status"><span data-mark><SeedMark running /></span><span data-status>loading the engine</span></span>
     </div>
   </div>
   <div class="live-timeline">

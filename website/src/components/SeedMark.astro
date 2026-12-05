@@ -1,0 +1,7 @@
+---
+// The animated Simfile mark; still unless `running`. Markup lives in seedMark.ts so scripts share it.
+import { seedMarkSvg } from './seedMark';
+interface Props { running?: boolean; size?: number }
+const { running = false, size = 16 } = Astro.props;
+---
+<Fragment set:html={seedMarkSvg({ running, size })} />

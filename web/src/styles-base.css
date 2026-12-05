@@ -116,7 +116,12 @@ button {
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
 }
+
+.brand .seed-mark { align-self: center; position: relative; top: 0; }
 
 .brand b {
   color: var(--ink);
