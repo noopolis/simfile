@@ -1,60 +1,17 @@
 import type { BodyPose } from "../schema/movement.js";
-import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
+import { footSweep } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
 import { WalkableGround } from "./foot-ground.js";
-import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
+import { backOff, footStride, resolveJams, startRetreat, stepAside } from "./foot-jams.js";
 import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
-import type { GuidedTrip } from "./navigation-trip.js";
+import { footSlices, pose, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
-export const footSlices = 48;
 const eps = 1e-10;
-export interface FootKnot {
-  time: number;
-  step: number;
-  at?: BodyPose;
-}
-export interface FootAccount {
-  actor: string;
-  born: number;
-  hold: boolean;
-  diameter: number;
-  side: number;
-  crowded?: boolean;
-  yieldsTo?: object;
-  clearFor?: FootAccount;
-  waitsFor?: FootAccount;
-  resting?: boolean;
-  here?: BodyPose;
-  at?: BodyPose;
-  held: FootGate[];
-  course(): { trip: GuidedTrip; lane: FootLane };
-  plan?: FootKnot[];
-  stuck?: number;
-  retreat?: Retreat;
-}
-interface Walker {
-  token: FootAccount;
-  trip: GuidedTrip;
-  lane: FootLane;
-  step: number;
-  at?: BodyPose;
-  done: boolean;
-  knots: FootKnot[];
-  retry?: { other: FootAccount; pose: BodyPose; after: number };
-}
-interface Slice {
-  space: FootSpace;
-  ahead?: FootSpace;
-  canStand?: (at: BodyPose, diameter: number) => boolean;
-  gates: Map<string, number | FootAccount>;
-}
-
-function pose(walker: Walker, step: number, side = walker.token.side): BodyPose {
-  return footPosition(walker.lane.side(side), step / walker.trip.totalSteps);
-}
+export { footSlices };
+export type { FootAccount, FootKnot };
 
 export class FootTraffic {
   private readonly active = new Set<FootAccount>();
