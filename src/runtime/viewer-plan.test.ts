@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { parseSimfileSource } from "../schema/parse.js";
+import { runSimfileTrace } from "./trace-run.js";
+import { buildViewerPlan, buildViewerPlanSamples, thinTrail } from "./viewer-plan.js";
+
+const examplePath = path.resolve(fileURLToPath(new URL("../../examples/tram-street/Simfile", import.meta.url)));
+
+const load = async () => {
+  const { simfile } = parseSimfileSource(await readFile(examplePath, "utf8"));
+  return { simfile, trace: runSimfileTrace(simfile, { runId: "plan", seed: "tram-street-1", ticks: 40 }) };
+};
+
+describe("viewer plan", () => {
+  it("lays out the street plan in metres with one band per undirected link", async () => {
+    const { simfile } = await load();
+    const plan = buildViewerPlan(simfile)!;
+    assert.equal(plan.nodes.length, simfile.navigation!.nodes.length);
+    assert.deepEqual(plan.nodes[1], [30, 27]);
+    assert.equal(plan.links.length, simfile.navigation!.links.length / 2);
+    assert.ok(plan.links.every((link) => link.width === 3));
+    assert.deepEqual(plan.lines.map((line) => [line.id, line.mode, line.stops.map((stop) => stop.id)]), [
+      ["line-1", "tram", ["west", "market-east", "east", "market-west"]],
+    ]);
+    assert.deepEqual(plan.bodies, [{ id: "tram-1", line: "line-1", size: [18, 2.4] }]);
+    const oak = plan.places.find((place) => place.id === "oak")!;
+    assert.deepEqual(oak, { at: [30, 12], id: "oak", kind: "room", label: "Oak Lane", room_id: "room:tram-street:oak" });
+    assert.equal(plan.places.find((place) => place.id === "market")?.kind, "square");
+  });
+
+  it("follows every walker and body through the recorded ticks", async () => {
+    const { simfile, trace } = await load();
+    const samples = buildViewerPlanSamples(simfile, trace)!;
+    assert.equal(samples.length, trace.samples.length);
+    const first = samples[0]!;
+    assert.deepEqual(first.walkers.map((walker) => walker.id), ["ana", "bo", "cy", "dee", "eli", "fox", "gus", "hal"]);
+    assert.deepEqual(first.walkers.find((walker) => walker.id === "ana")?.at, [25, 12, 0]);
+    assert.equal(first.bodies[0]?.id, "tram-1");
+    for (const sample of samples) {
+      for (const walker of sample.walkers) {
+        assert.ok(walker.trail.length >= 2 && walker.trail.length <= 12);
+        assert.deepEqual(walker.trail.at(-1), walker.at);
+        if (walker.times) assert.equal(walker.times.length, walker.trail.length);
+      }
+    }
+    const states = new Set(samples.flatMap((sample) => sample.walkers.map((walker) => walker.state)));
+    assert.ok(states.has("walking") && states.has("home"));
+  });
+
+  it("thins long trails but keeps both ends", () => {
+    const points = Array.from({ length: 49 }, (_, index) => index);
+    const thinned = thinTrail(points, 5);
+    assert.deepEqual(thinned, [0, 12, 24, 36, 48]);
+    assert.deepEqual(thinTrail([1, 2], 5), [1, 2]);
+  });
+
+  it("has no plan without navigation", async () => {
+    const { simfile } = await load();
+    const flat = { ...simfile, navigation: undefined };
+    assert.equal(buildViewerPlan(flat), undefined);
+    assert.equal(buildViewerPlanSamples(flat, { ...(await load()).trace }), undefined);
+  });
+});
