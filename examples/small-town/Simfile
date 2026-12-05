@@ -28,7 +28,7 @@ movement: { walk_speed: 1.55 }
 # Four residents commute. Each holds a goal, a place and a time, never a departure order,
 # and leaves when its own estimate says: the timetable or the map at first, then habit.
 policies:
-  commuter: { kind: goal-seeker, margin: 30s, modes: { tram: 2 } }
+  commuter: { kind: goal_seeker, margin: 30s, modes: { tram: 2 } }
 actors:
   cy: { policy: commuter, grants: &commuter { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: library, by: "00:04" }] }
   dee: { policy: commuter, grants: *commuter, goals: [{ at: works, by: "00:03" }] }

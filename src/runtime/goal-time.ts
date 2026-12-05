@@ -42,11 +42,16 @@ export const dayOf = (simTime: number): number => Math.floor(simTime / SECONDS_P
 export const activeOn = (goal: CompiledGoal, day: number): boolean =>
   !goal.days || goal.days.on.includes(day % goal.days.every);
 
-/** The deadline of an instance opening at `opens`: the first `by` at or after it. */
-export const deadlineAfter = (goal: CompiledGoal, opens: number): number | undefined => {
+/**
+ * The deadline of a goal's instance on `day`: that day's `by`, or the next day's when `by`
+ * comes before the goal's own opening time (`not_before`, else midnight), so
+ * "home by 01:00, not before 23:00" crosses midnight. A late previous goal never moves it:
+ * the actor then leaves as soon as it can and arrives late, or misses the goal.
+ */
+export const deadlineOn = (goal: CompiledGoal, day: number): number | undefined => {
   if (goal.by === undefined) return undefined;
-  const sameDay = dayOf(opens) * SECONDS_PER_DAY + goal.by;
-  return sameDay >= opens ? sameDay : sameDay + SECONDS_PER_DAY;
+  const start = day * SECONDS_PER_DAY;
+  return goal.by >= (goal.notBefore ?? 0) ? start + goal.by : start + SECONDS_PER_DAY + goal.by;
 };
 
 /** When an open instance gives up: `give_up` after its deadline, or after its opening without one. */

@@ -3,13 +3,28 @@ import type { Simfile } from "./model.js";
 
 /** Senses and affordances each built-in policy kind reads and acts through. */
 export const POLICY_NEEDS = {
-  "goal-seeker": { senses: ["sense:agenda", "sense:here"], affordances: ["affordance:go"] }
+  goal_seeker: { senses: ["sense:agenda", "sense:here"], affordances: ["affordance:go"] }
 } as const;
 
 const DEFAULT_GIVE_UP_SECONDS = 3600;
 
-/** Cross-record checks for actors, policies and goals. */
-export const validateGoals = (simfile: Simfile): void => {
+/** The modes ways in this world can have: `walk`, and every service's and route's declared mode. */
+const worldModes = (simfile: Simfile): Set<string> => new Set(["walk",
+  ...Object.values(simfile.services ?? {}).map((service) => service.mode),
+  ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])]);
+
+/** Cross-record checks for actors, policies and goals; returns warnings. */
+export const validateGoals = (simfile: Simfile): string[] => {
+  const warnings: string[] = [];
+  if (Object.hasOwn(simfile.routes, "walk")) throw new Error("route id walk is reserved for the walk derived from the map; give the route another id");
+  const modes = worldModes(simfile);
+  for (const [id, policy] of Object.entries(simfile.policies ?? {})) {
+    const listed = Object.entries(policy.modes ?? {});
+    for (const [mode] of listed)
+      if (!modes.has(mode)) throw new Error(`policy ${id} prefers unknown mode ${mode}; this world's modes are ${[...modes].sort().join(", ")}`);
+    if (listed.length > 0 && [...modes].every((mode) => (policy.modes?.[mode] ?? 1) === 0))
+      throw new Error(`policy ${id} gives every mode a preference of 0, so it can never travel`);
+  }
   for (const [id, actor] of Object.entries(simfile.actors ?? {})) {
     if (actor.policy !== undefined && actor.policy !== "agent" && !simfile.policies?.[actor.policy])
       throw new Error(`actor ${id} uses unknown policy ${actor.policy}`);
@@ -22,6 +37,8 @@ export const validateGoals = (simfile: Simfile): void => {
       const giveUp = goal.give_up === undefined ? DEFAULT_GIVE_UP_SECONDS : parseDurationSeconds(goal.give_up);
       if (giveUp < late) throw new Error(`actor ${id} goal ${index} gives up before it counts as late; give_up must be at least late`);
     }
+    if (actor.policy === "agent" && actor.goals && !actor.grants?.affordances.includes("affordance:go"))
+      warnings.push(`actor "${id}" is an agent with goals but is not granted affordance:go, so it can never act on them`);
     const policy = actor.policy === undefined || actor.policy === "agent" ? undefined : simfile.policies?.[actor.policy];
     if (!policy) continue;
     const granted = actor.grants ?? { senses: [], affordances: [] };
@@ -31,4 +48,5 @@ export const validateGoals = (simfile: Simfile): void => {
     for (const affordance of needs.affordances)
       if (!granted.affordances.includes(affordance)) throw new Error(`policy ${actor.policy} acts by ${affordance}, which actor ${id} is not granted`);
   }
+  return warnings;
 };

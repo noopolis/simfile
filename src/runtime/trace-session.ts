@@ -5,6 +5,7 @@ import { parseClockSpec } from "./clock.js";
 import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
 import { clampAndRound } from "./numeric.js";
 import { GoalEngine, type ObserveResult } from "./goal-engine.js";
+import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
@@ -45,8 +46,8 @@ export interface SimfileTraceSession {
   readonly variables: Record<string, number>;
   /** Validates and queues acts through the native world.act rules. */
   ingestWorldActs(acts: readonly QueuedWorldAct[]): WorldActResult[];
-  /** One granted sense of an actor with goals, as its policy or its agent reads it. */
-  observe(actor: string, sense: string): ObserveResult;
+  /** One granted sense of an actor with goals, as its policy or its agent reads it; an agent's agenda carries its notices after `since`. */
+  observe(actor: string, sense: string, since?: number): ObserveResult;
   /** Upserts future changes and projects the closed set at the next boundary without stepping. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick. Throws once every tick has been stepped. */
@@ -92,7 +93,7 @@ export const createSimfileTraceSession = (
       places,
       routeReaches: (id, to) => {
         const route = simfile.routes[id];
-        return !!route && (route.to === to || (route.direction === "bidirectional" && route.from === to));
+        return id === DERIVED_WALK || (!!route && (route.to === to || (route.direction === "bidirectional" && route.from === to)));
       }
     }
   });
@@ -179,7 +180,7 @@ export const createSimfileTraceSession = (
       throw new Error("this Simfile declares no navigation network");
     },
     ingestWorldActs: (acts) => worldActs.ingest(acts, nextTick),
-    observe: (actor, sense) => engine.observe(actor, sense, presence, transit),
+    observe: (actor, sense, since) => engine.observe(actor, sense, presence, transit, since),
     step,
     finish
   };

@@ -26,7 +26,7 @@ web page through `simfile/browser`. It is the live world on
 [simfile.org](https://simfile.org).
 
 Four residents commute from goals, not rules: each holds a place and a time
-(`hal` at the works by 00:02) and its `goal-seeker` policy leaves when its
+(`hal` at the works by 00:02) and its `goal_seeker` policy leaves when its
 estimate says, preferring the tram. The goals end `goal.met` or
 `goal.late` in the ledger. The rest of the town moves by rules.
 

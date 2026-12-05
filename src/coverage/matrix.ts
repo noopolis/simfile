@@ -237,7 +237,7 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "goals" },
-    claim: "The goal-seeker gives the same act for the same sensed situation, weighs declared mode preferences, learns habit, and draws a stochastic margin per goal and day.",
+    claim: "The goal_seeker gives the same act for the same sensed situation, weighs declared mode preferences, learns habit, and draws a stochastic margin per goal and day.",
     specRef: "docs/GOALS_AND_TRIPS.md#deciding-when-to-leave",
     status: "implemented",
     evidence: "src/runtime/goal-seeker.test.ts"

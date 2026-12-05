@@ -12,7 +12,7 @@ This folder owns the public Simfile v0.1 validation surface.
   (each actor's own `walk_speed`, `policy`, `grants` and `goals`).
 - `goals.ts` holds the goal record, the closed actor senses (`sense:agenda`,
   `sense:here`) and affordances (`affordance:go`), and `policies` with the one
-  built-in kind, `goal-seeker`, and its closed parameters.
+  built-in kind, `goal_seeker`, and its closed parameters.
 - `goals-semantic.ts` checks actors against policies, places and grants: a
   policy that reads a sense or uses an affordance its actor is not granted is
   refused.

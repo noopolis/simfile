@@ -5,7 +5,7 @@ import type { AgendaEntry, Decision, Situation, TravelOption } from "./goal-type
 
 const DEFAULT_LEARN = 0.5;
 
-/** A goal-seeker's private memory: smoothed travel ticks per origin, destination and way. */
+/** A goal_seeker's private memory: smoothed travel ticks per origin, destination and way. */
 export interface HabitStore {
   habit: Map<string, number>;
 }
@@ -55,7 +55,7 @@ export const learnHabit = (store: HabitStore, key: string, prior: number, actual
 const deadline = (entry: AgendaEntry): number => entry.by ?? entry.opens!;
 
 /**
- * The built-in goal-seeker. It works toward the open or coming goal with the earliest
+ * The built-in goal_seeker. It works toward the open or coming goal with the earliest
  * deadline that is somewhere else, picks the way whose estimate (its habit, else the
  * map's free-flow time) divided by its mode preference is least, and leaves when
  * now >= by - estimate - margin, never before the goal opens and never more than `early`
@@ -75,10 +75,12 @@ export const decideGoalSeeker = (
     .sort((a, b) => deadline(a) - deadline(b) || a.opens! - b.opens! || a.day - b.day || a.goal - b.goal)[0];
   if (!target) return { acts: [] };
   const spt = map.secondsPerTick;
+  // A way the world just refused for this place is not tried again in this decision.
+  const refused = new Set(situation.refused.filter((entry) => entry.input.to === target.at).map((entry) => entry.input.route));
   let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
   for (const option of map.options(here.place, target.at)) {
     const preference = policy.preference(option.mode);
-    if (preference <= 0) continue;
+    if (preference <= 0 || refused.has(option.key)) continue;
     const estimate = (store.habit.get(habitKey(here.place, target.at, option.key)) ?? option.ticks) * spt;
     const perceived = estimate / preference;
     if (!best || perceived < best.perceived) best = { option, estimate, perceived };
@@ -89,6 +91,6 @@ export const decideGoalSeeker = (
   const leaveAt = target.by === undefined ? target.opens! : Math.max(target.opens!, target.by - best.estimate - ahead);
   const leaveTick = Math.ceil(leaveAt / spt - 1e-9);
   if (leaveTick > situation.now.tick + 1) return { acts: [], next: leaveTick - 1 };
-  const { route, mode } = best.option;
-  return { acts: [{ affordance: "affordance:go", input: { to: target.at, ...(route ? { route } : { mode }) } }] };
+  // The act names the chosen way itself, so the way travelled is the way chosen and the habit it learns.
+  return { acts: [{ affordance: "affordance:go", input: { to: target.at, route: best.option.key } }] };
 };

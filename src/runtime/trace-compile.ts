@@ -5,7 +5,7 @@ import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { parseClockSpec } from "./clock.js";
 import { createDerivedWalking } from "./derived-walk.js";
-import type { TravelOption } from "./goal-types.js";
+import { DERIVED_WALK, type TravelOption } from "./goal-types.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
@@ -286,10 +286,10 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
       const declared = travelRoutes.get(routeKey(from, to, id));
       if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
       const mode = declared.mode ?? (declared.walk ? "walk" : "route");
-      return [{ option: { key: id, route: id, mode, ticks: declared.ticks }, travel: declared }];
+      return [{ option: { key: id, mode, ticks: declared.ticks }, travel: declared }];
     });
     const walk = derived?.(riders, from, to);
-    return walk ? [...options, { option: { key: "walk", mode: "walk", ticks: walk.ticks }, travel: { id: "", ticks: walk.ticks, walk: walk.walk } }] : options;
+    return walk ? [...options, { option: { key: DERIVED_WALK, mode: "walk", ticks: walk.ticks }, travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk } }] : options;
   };
   return {
     initialPresence: { ...simfile.presence },

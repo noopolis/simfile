@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { parseDurationSeconds } from "../kernel/duration.js";
+
 import { simfileIdentifierSchema } from "./identifier.js";
 
 /** Duration literals as the rest of the schema writes them (`30s`, `8m`, `1.5h`). */
@@ -50,18 +52,20 @@ export const simfileGoalSchema = z.object({
 
 const marginSchema = z.union([
   goalDurationSchema,
-  z.object({ uniform: z.tuple([goalDurationSchema, goalDurationSchema]) }).strict(),
+  z.object({ uniform: z.tuple([goalDurationSchema, goalDurationSchema]) }).strict()
+    .refine(({ uniform: [low, high] }) => parseDurationSeconds(low) <= parseDurationSeconds(high),
+      { message: "a uniform margin runs from its smaller duration to its larger", path: ["uniform"] }),
   z.object({ normal: z.tuple([goalDurationSchema, goalDurationSchema]) }).strict(),
   z.object({ exponential: goalDurationSchema }).strict()
 ]);
 
 /**
- * The built-in `goal-seeker`: leaves when now >= by - estimate - margin. Its parameter
+ * The built-in `goal_seeker`: leaves when now >= by - estimate - margin. Its parameter
  * schema is closed: `estimate` (habit), `margin` (fixed, or drawn per trip), `learn`
  * (how far one trip moves a habit) and `modes` (preference per mode, 1 when unlisted).
  */
 export const goalSeekerPolicySchema = z.object({
-  kind: z.literal("goal-seeker"),
+  kind: z.literal("goal_seeker"),
   estimate: z.literal("habit").default("habit"),
   margin: marginSchema.optional(),
   learn: z.number().min(0).max(1).optional(),

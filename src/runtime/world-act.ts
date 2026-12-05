@@ -1,6 +1,7 @@
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import type { RangeSpec } from "./numeric.js";
 import { clampAndRound } from "./numeric.js";
+import type { GoAttempt } from "./goal-engine.js";
 import type { QueuedGoAct, QueuedWorldAct, RuntimeTraceEvent, WorldActResult, WorldActRejectionCode } from "./types.js";
 
 /** Simfile's single generic act kind. Its only action is `variable:set`. */
@@ -56,9 +57,12 @@ const assertWellFormedQueuedWorldAct = (act: QueuedWorldAct): void => {
 export interface GoActAuthority {
   mayGo(actor: string): boolean;
   places: ReadonlySet<string>;
-  /** Whether a declared route reaches this place. */
+  /** Whether a way id reaches this place: a declared route that does, or the derived walk. */
   routeReaches(route: string, to: string): boolean | undefined;
 }
+
+/** The keys a `go` input takes now. `through` and `lookup` are reserved for later slices and refused until then. */
+const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode"]);
 
 export interface WorldActValidationContext {
   ticks: number;
@@ -95,6 +99,7 @@ export const validateWorldAct = (
 
   if (act.action === "affordance:go") {
     if (!ctx.go?.mayGo(act.actor)) return "not_authorized";
+    if (Object.keys(act.input).some((key) => !GO_INPUT_KEYS.has(key))) return "invalid_input";
     if (!ctx.go.places.has(act.input.to)) return "unknown_place";
     if (act.input.route !== undefined && !ctx.go.routeReaches(act.input.route, act.input.to)) return "unknown_route";
     return undefined;
@@ -213,8 +218,8 @@ export interface ApplyWorldActsContext {
   resultsByActId: ReadonlyMap<string, WorldActResult>;
   nextSeq: number;
   emit: (event: RuntimeTraceEvent) => void;
-  /** Sets an agent off after its `go` is ledgered; returns the next seq. */
-  go?: (act: QueuedGoAct, eventId: string, seq: number) => number;
+  /** Tries to set an agent off; its departure events cite the act's event and come back unemitted. */
+  go?: (act: QueuedGoAct, eventId: string, seq: number) => GoAttempt;
 }
 
 /**
@@ -245,10 +250,17 @@ export const applyWorldActsAtTick = (
           act_id: act.act_id, action: act.action, value: { ...act.input } },
         streamId: DEFAULT_EMITTER_STREAM_ID, principalId: act.principal_id, causeEventIds: act.cause_event_ids ?? []
       }) as RuntimeTraceEvent;
-      ctx.emit(event);
       const result = ctx.resultsByActId.get(act.act_id);
+      const attempt: GoAttempt = ctx.go ? ctx.go(act, event.event_id, seq + 1) : { code: "no_way" };
+      // A go that cannot start is refused at its tick, like any other act refusal: no event.
+      if (attempt.code) {
+        if (result) Object.assign(result, { accepted: false, code: attempt.code, apply_tick: tick });
+        continue;
+      }
+      ctx.emit(event);
+      attempt.events.forEach(ctx.emit);
       if (result) Object.assign(result, { event_id: event.event_id, apply_tick: tick });
-      seq = ctx.go ? ctx.go(act, event.event_id, seq + 1) : seq + 1;
+      seq = attempt.seq;
       continue;
     }
     const range = ctx.ranges.get(act.variable);

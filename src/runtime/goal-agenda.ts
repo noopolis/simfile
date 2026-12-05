@@ -1,4 +1,4 @@
-import { activeOn, arrivalOutcome, dayOf, deadlineAfter, givesUpAt, type CompiledGoal } from "./goal-time.js";
+import { activeOn, arrivalOutcome, dayOf, deadlineOn, givesUpAt, type CompiledGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY, type AgendaEntry, type AgendaObservation, type GoalState } from "./goal-types.js";
 
 /** One goal on one day: it opens, then ends met, late or missed. */
@@ -37,13 +37,14 @@ export class ActorAgenda {
   advance(simTime: number, here: string | undefined): GoalOutcome[] {
     const today = dayOf(simTime);
     for (; this.nextDay <= today + 1; this.nextDay += 1)
-      for (const goal of this.goals) if (activeOn(goal, this.nextDay)) this.instances.push({ goal, day: this.nextDay, state: "upcoming" });
+      for (const goal of this.goals) {
+        if (!activeOn(goal, this.nextDay)) continue;
+        const by = deadlineOn(goal, this.nextDay);
+        this.instances.push({ goal, day: this.nextDay, state: "upcoming", ...(by !== undefined && { by }) });
+      }
     const outcomes: GoalOutcome[] = [];
     this.instances.forEach((instance, i) => {
-      if (instance.state === "upcoming" && instance.opens === undefined) {
-        instance.opens = this.openingOf(instance, i);
-        if (instance.opens !== undefined) instance.by = deadlineAfter(instance.goal, instance.opens);
-      }
+      if (instance.state === "upcoming" && instance.opens === undefined) instance.opens = this.openingOf(instance, i);
       if (instance.state === "upcoming" && instance.opens !== undefined && simTime >= instance.opens) {
         instance.state = "open";
         if (here === instance.goal.at) outcomes.push(this.close(instance, "met", simTime, simTime));
@@ -59,9 +60,13 @@ export class ActorAgenda {
     return outcomes;
   }
 
-  /** The actor arrived at `place`: the open goal there with the earliest deadline is met or late. */
+  /**
+   * The actor arrived at `place`: the open goal there with the earliest deadline is met or
+   * late. One whose give-up time has come is not: it ends missed.
+   */
   arrive(place: string, simTime: number): GoalOutcome | undefined {
-    const open = this.instances.filter((instance) => instance.state === "open" && instance.goal.at === place)
+    const open = this.instances.filter((instance) => instance.state === "open" && instance.goal.at === place
+      && simTime < givesUpAt(instance.goal, instance.opens!, instance.by))
       .sort((a, b) => (a.by ?? a.opens!) - (b.by ?? b.opens!))[0];
     return open && this.close(open, arrivalOutcome(open.goal, open.by, simTime), simTime, simTime);
   }

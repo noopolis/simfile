@@ -56,3 +56,34 @@ export const deriveNotices = (before: ActorObservations, after: ActorObservation
   ...(after["sense:agenda"] ? agendaNotices(before["sense:agenda"], after["sense:agenda"]) : []),
   ...(after["sense:here"] !== undefined || before["sense:here"] !== undefined ? hereNotices(before["sense:here"], after["sense:here"]) : [])
 ];
+
+/**
+ * An agent's notices, numbered from 1. Reading never removes them: each reader keeps its own
+ * cursor. Only the last `limit` are kept; a reader whose cursor falls behind them is told how
+ * many it lost.
+ */
+export class NoticeLog {
+  private readonly kept: Notice[] = [];
+  private first = 1;
+
+  constructor(private readonly limit: number) {}
+
+  push(notices: readonly Notice[]): void {
+    this.kept.push(...notices);
+    const over = this.kept.length - this.limit;
+    if (over > 0) {
+      this.kept.splice(0, over);
+      this.first += over;
+    }
+  }
+
+  read(since = 0): { notices: Notice[]; cursor: number; lost?: number } {
+    const from = Math.max(since + 1, this.first);
+    const lost = this.first - (since + 1);
+    return {
+      notices: this.kept.slice(from - this.first),
+      cursor: this.first + this.kept.length - 1,
+      ...(lost > 0 && { lost })
+    };
+  }
+}

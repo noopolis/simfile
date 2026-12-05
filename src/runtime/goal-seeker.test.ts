@@ -9,16 +9,16 @@ const work: AgendaEntry = { goal: 0, day: 0, at: "work", opens: 0, by: 9 * H, la
 const situation = (overrides: Partial<Situation> = {}, entry: AgendaEntry = work): Situation => ({
   now: { tick: 100, sim_time: 100 * 60, day: 0 },
   senses: { "sense:agenda": { goals: [entry] }, "sense:here": { place: "home" } },
-  notices: [], due: false, affordances: ["affordance:go"], ...overrides
+  notices: [], due: false, refused: [], affordances: ["affordance:go"], ...overrides
 });
-const options: TravelOption[] = [{ key: "tram", route: "tram", mode: "tram", ticks: 20 }, { key: "walk", mode: "walk", ticks: 30 }];
+const options: TravelOption[] = [{ key: "tram", mode: "tram", ticks: 20 }, { key: "walk", mode: "walk", ticks: 30 }];
 const map: PublicMap = { secondsPerTick: 60, options: () => options };
 const store = (): HabitStore => ({ habit: new Map() });
 const noDraw = () => { throw new Error("a fixed margin draws nothing"); };
 
-describe("goal-seeker", () => {
+describe("goal_seeker", () => {
   it("gives the same act for the same sensed situation, whoever asks", () => {
-    const policy = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", margin: "10m" });
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", margin: "10m" });
     const at = (tick: number) => situation({ now: { tick, sim_time: tick * 60, day: 0 } });
     const first = decideGoalSeeker(policy, map, at(509), store(), noDraw);
     assert.deepEqual(first, decideGoalSeeker(policy, map, structuredClone(at(509)), store(), noDraw));
@@ -28,16 +28,16 @@ describe("goal-seeker", () => {
   });
 
   it("weighs declared mode preferences, not travel time only", () => {
-    const fast = decideGoalSeeker(compileGoalSeeker({ kind: "goal-seeker", estimate: "habit" }), map, situation({ now: { tick: 600, sim_time: 36_000, day: 0 } }), store(), noDraw);
+    const fast = decideGoalSeeker(compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" }), map, situation({ now: { tick: 600, sim_time: 36_000, day: 0 } }), store(), noDraw);
     assert.deepEqual(fast.acts[0]!.input, { to: "work", route: "tram" });
-    const walker = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", modes: { tram: 0.5 } });
-    assert.deepEqual(decideGoalSeeker(walker, map, situation({ now: { tick: 600, sim_time: 36_000, day: 0 } }), store(), noDraw).acts[0]!.input, { to: "work", mode: "walk" });
-    const never = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", modes: { tram: 0, walk: 0 } });
+    const walker = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", modes: { tram: 0.5 } });
+    assert.deepEqual(decideGoalSeeker(walker, map, situation({ now: { tick: 600, sim_time: 36_000, day: 0 } }), store(), noDraw).acts[0]!.input, { to: "work", route: "walk" });
+    const never = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", modes: { tram: 0, walk: 0 } });
     assert.deepEqual(decideGoalSeeker(never, map, situation(), store(), noDraw), { acts: [] });
   });
 
   it("estimates from its own habit and learns it from each trip", () => {
-    const policy = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", learn: 0.5 });
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", learn: 0.5 });
     const memory = store();
     learnHabit(memory, habitKey("home", "work", "tram"), 20, 40, policy.learn);
     assert.equal(memory.habit.get(habitKey("home", "work", "tram")), 30);
@@ -45,14 +45,23 @@ describe("goal-seeker", () => {
     assert.deepEqual(decideGoalSeeker(policy, map, situation(), memory, noDraw), { acts: [], next: 509 });
   });
 
+  it("does not retry a way the world just refused for that place", () => {
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" });
+    const late = { now: { tick: 600, sim_time: 36_000, day: 0 } };
+    const refusedTram = situation({ ...late, refused: [{ input: { to: "work", route: "tram" }, code: "no_way" }] });
+    assert.deepEqual(decideGoalSeeker(policy, map, refusedTram, store(), noDraw).acts[0]!.input, { to: "work", route: "walk" });
+    const elsewhere = situation({ ...late, refused: [{ input: { to: "park", route: "tram" }, code: "no_way" }] });
+    assert.deepEqual(decideGoalSeeker(policy, map, elsewhere, store(), noDraw).acts[0]!.input, { to: "work", route: "tram" });
+  });
+
   it("never leaves before its goal opens or more than early ahead", () => {
-    const policy = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", margin: "2h" });
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", margin: "2h" });
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, { ...work, early: 15 * 60 }), store(), noDraw), { acts: [], next: 504 });
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, { ...work, opens: 8 * H, state: "upcoming" }), store(), noDraw), { acts: [], next: 479 });
   });
 
   it("draws a stochastic margin per trip from its own stream, keyed by goal and day", () => {
-    const policy = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit", margin: { uniform: ["0s", "60m"] } });
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", margin: { uniform: ["0s", "60m"] } });
     assert.equal(policy.stochastic, true);
     const keys: string[] = [];
     const draw = (key: string) => { keys.push(key); return 0.5; };
@@ -61,7 +70,7 @@ describe("goal-seeker", () => {
   });
 
   it("does nothing while travelling, without affordance:go, or with no goal elsewhere", () => {
-    const policy = compileGoalSeeker({ kind: "goal-seeker", estimate: "habit" });
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" });
     const travelling = situation({ senses: { "sense:agenda": { goals: [work] }, "sense:here": { travelling: { from: "home", to: "work" } } } });
     assert.deepEqual(decideGoalSeeker(policy, map, travelling, store(), noDraw), { acts: [] });
     assert.deepEqual(decideGoalSeeker(policy, map, situation({ affordances: [] }), store(), noDraw), { acts: [] });

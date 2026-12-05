@@ -4,14 +4,14 @@ import { ACTOR_SENSES, type ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
 import { ActorAgenda, type GoalOutcome } from "./goal-agenda.js";
 import { compileGoalSeeker, decideGoalSeeker, habitKey, learnHabit, type CompiledGoalSeeker, type HabitStore, type PublicMap } from "./goal-seeker.js";
-import { deriveNotices, observeHere } from "./goal-senses.js";
+import { deriveNotices, NoticeLog, observeHere } from "./goal-senses.js";
 import { compileGoal, dayOf } from "./goal-time.js";
-import type { ActorObservations, GoAct, GoInput, Notice } from "./goal-types.js";
+import type { ActorObservations, GoAct, GoInput, GoRefusal, Situation } from "./goal-types.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
-const INBOX_LIMIT = 256;
+const NOTICE_LOG_LIMIT = 256;
 
 interface EngineActor {
   id: string;
@@ -26,8 +26,10 @@ interface EngineActor {
   decided: boolean;
   due?: number;
   pending: GoAct[];
-  /** An agent's notices since it last read its agenda. */
-  inbox: Notice[];
+  /** Its own acts refused since its last decision. */
+  refused: Situation["refused"];
+  /** An agent's notices, read by cursor. */
+  log: NoticeLog;
   trip?: { from: string; to: string; key: string; departed: number; prior: number };
 }
 
@@ -40,6 +42,9 @@ export interface GoalStepContext {
   spatial: SpatialActionContext;
   emit: (event: RuntimeTraceEvent) => void;
 }
+
+/** A `go` that set off (its events, not yet emitted) or why it could not. */
+export type GoAttempt = { seq: number; events: RuntimeTraceEvent[]; code?: undefined } | { code: GoRefusal };
 
 export type ObserveResult =
   | { ok: true; observation: NonNullable<ActorObservations[ActorSense]> | null }
@@ -64,7 +69,7 @@ export class GoalEngine {
         id, agenda: new ActorAgenda((spec.goals ?? []).map(compileGoal)), agent: spec.policy === "agent",
         ...(policy && { policyId: spec.policy, policy: compileGoalSeeker(policy) }),
         senses: new Set(spec.grants?.senses ?? []), affordances: spec.grants?.affordances ?? [],
-        store: { habit: new Map() }, last: {}, decided: false, pending: [], inbox: []
+        store: { habit: new Map() }, last: {}, decided: false, pending: [], refused: [], log: new NoticeLog(NOTICE_LOG_LIMIT)
       });
     }
   }
@@ -96,25 +101,42 @@ export class GoalEngine {
     return seq;
   }
 
-  /** Lowers a `go` onto the one movement path: the named route, a mode, or the first way the map offers. */
-  go(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): number {
+  /**
+   * Lowers a `go` onto the one movement path: the way named in `route` (a declared route id,
+   * or `walk` for the derived walk), else the first way of `mode`, else the first way the map
+   * offers. Its events come back unemitted so an agent's act can be ledgered before them;
+   * a `go` that cannot start changes nothing and says why.
+   */
+  go(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): GoAttempt {
     const from = ctx.spatial.presence[actorId];
-    if (from === undefined) return seq;
+    if (from === undefined) return { code: ctx.spatial.transit.has(actorId) ? "already_travelling" : "no_way" };
+    if (from === input.to) return { code: "already_there" };
     const options = this.travelOptions([actorId], from, input.to);
-    const picked = input.route !== undefined ? options.find((entry) => entry.option.route === input.route)
+    const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
       : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
+    if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
+    const events: RuntimeTraceEvent[] = [];
     const result = departParty(ctx.runId, seq, ctx.tick, ctx.simTime,
-      { riders: [actorId], to: input.to, named: input.route !== undefined, travel: picked?.travel, extra }, causes, ctx.spatial, ctx.emit);
+      { riders: [actorId], to: input.to, named: input.route !== undefined, travel: picked.travel, extra }, causes, ctx.spatial, (event) => events.push(event));
+    if (!result.departed) return { code: "no_way" };
     const actor = this.actors.get(actorId);
-    if (result.departed && actor && picked)
-      actor.trip = { from, to: input.to, key: picked.option.key, departed: ctx.tick, prior: picked.option.ticks };
-    return result.seq;
+    if (actor) actor.trip = { from, to: input.to, key: picked.option.key, departed: ctx.tick, prior: picked.option.ticks };
+    return { seq: result.seq, events };
   }
 
-  /** Mechanical acts decided at the end of the last tick, in actor id order. */
+  /** Mechanical acts decided at the end of the last tick, in actor id order. A refused act is told back at the next decision. */
   applyDecided(ctx: GoalStepContext, seq: number): number {
     for (const actor of this.actors.values()) {
-      for (const act of actor.pending.splice(0)) seq = this.go(ctx, seq, actor.id, act.input, [ctx.clockSyncId], { policy: actor.policyId });
+      for (const act of actor.pending.splice(0)) {
+        const attempt = this.go(ctx, seq, actor.id, act.input, [ctx.clockSyncId], { policy: actor.policyId });
+        if (attempt.code) {
+          actor.refused.push({ input: act.input, code: attempt.code });
+          actor.due = ctx.tick;
+          continue;
+        }
+        attempt.events.forEach(ctx.emit);
+        seq = attempt.seq;
+      }
     }
     return seq;
   }
@@ -127,29 +149,29 @@ export class GoalEngine {
       const notices = deriveNotices(actor.last, senses);
       actor.last = senses;
       if (actor.agent) {
-        actor.inbox.push(...notices);
-        actor.inbox.splice(0, Math.max(0, actor.inbox.length - INBOX_LIMIT));
+        actor.log.push(notices);
         continue;
       }
       const due = actor.due !== undefined && actor.due <= tick;
       if (actor.decided && !due && notices.length === 0) continue;
       const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to) => this.travelOptions([actor.id], from, to).map((entry) => entry.option) };
       const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.id}:${key}`);
-      const decision = decideGoalSeeker(actor.policy!, map, { now, senses, notices, due, affordances: actor.affordances }, actor.store, draw);
+      const refused = actor.refused.splice(0);
+      const decision = decideGoalSeeker(actor.policy!, map, { now, senses, notices, due, refused, affordances: actor.affordances }, actor.store, draw);
       actor.decided = true;
       actor.pending = decision.acts;
       actor.due = decision.next;
     }
   }
 
-  /** One sense of one actor, refused unless it is granted. Reading an agent's agenda drains its notices. */
-  observe(actorId: string, sense: string, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>): ObserveResult {
+  /** One sense of one actor, refused unless it is granted. An agent's agenda carries its notices after `since`. */
+  observe(actorId: string, sense: string, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>, since?: number): ObserveResult {
     const actor = this.actors.get(actorId);
     if (!actor) return { ok: false, code: "unknown_actor" };
     if (!(ACTOR_SENSES as readonly string[]).includes(sense)) return { ok: false, code: "unknown_sense" };
     if (!actor.senses.has(sense)) return { ok: false, code: "not_granted" };
     const observation = this.read(actor, sense as ActorSense, presence, transit);
-    if (sense === "sense:agenda" && actor.agent) return { ok: true, observation: { ...observation as object, notices: actor.inbox.splice(0) } as NonNullable<ActorObservations[ActorSense]> };
+    if (sense === "sense:agenda" && actor.agent) return { ok: true, observation: { ...observation as object, ...actor.log.read(since) } as NonNullable<ActorObservations[ActorSense]> };
     return { ok: true, observation: observation ?? null };
   }
 

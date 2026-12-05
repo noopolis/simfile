@@ -13,7 +13,7 @@ import type { QueuedGoAct, RuntimeTraceEvent } from "./types.js";
 // due at 01:00 the next day, so every outcome lands after midnight.
 const GRANTS = "grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }";
 const NIGHT = `goals: [{ at: work, by: "01:00", not_before: "23:00", late: 5m, give_up: 1h }]`;
-const world = (actors: string, policies = "punctual: { kind: goal-seeker, margin: 5m }") => `simfile_version: "0.1"
+const world = (actors: string, policies = "punctual: { kind: goal_seeker, margin: 5m }") => `simfile_version: "0.1"
 name: night-shift
 clock: { seed: goals-1, tick: 1s, sim_per_tick: 1m }
 places: { home: { at: door }, work: { at: desk } }
@@ -71,7 +71,7 @@ describe("goals across midnight", () => {
 describe("one contract for every kind of actor", () => {
   const twins = [`det: { policy: punctual, ${GRANTS}, ${NIGHT} }`, `sto: { policy: jittery, ${GRANTS}, ${NIGHT} }`,
     `agt: { policy: agent, ${GRANTS}, ${NIGHT} }`].join("\n");
-  const source = world(twins, "punctual: { kind: goal-seeker, margin: 5m }\njittery: { kind: goal-seeker, margin: { uniform: [5m, 5m] } }")
+  const source = world(twins, "punctual: { kind: goal_seeker, margin: 5m }\njittery: { kind: goal_seeker, margin: { uniform: [5m, 5m] } }")
     .replace("presence: { ana: home, bo: home, cy: home, dot: home }", "presence: { det: home, sto: home, agt: home }");
 
   it("senses, notices and moves alike when deterministic, stochastic and agent actors are in one situation", () => {
@@ -80,18 +80,20 @@ describe("one contract for every kind of actor", () => {
     const read = (actor: string): ActorObservations => {
       const agenda = session.observe(actor, "sense:agenda"), here = session.observe(actor, "sense:here");
       assert.ok(agenda.ok && here.ok);
-      const { notices: _drained, ...plain } = agenda.observation as { notices?: unknown };
+      const { notices: _notices, cursor: _cursor, lost: _lost, ...plain } = agenda.observation as { notices?: unknown; cursor?: number; lost?: number };
       return { "sense:agenda": plain as ActorObservations["sense:agenda"], "sense:here": here.observation as ActorObservations["sense:here"] };
     };
     const agentNotices: unknown[] = [], derived: unknown[] = [];
+    let cursor = 0;
     let before: ActorObservations = {};
     const events: RuntimeTraceEvent[] = [];
     while (session.nextTick < session.ticks) {
       events.push(...session.step().events);
       const [det, sto] = [read("det"), read("sto")];
-      const agenda = session.observe("agt", "sense:agenda");
+      const agenda = session.observe("agt", "sense:agenda", cursor);
       assert.ok(agenda.ok);
       agentNotices.push(...(agenda.observation as { notices: unknown[] }).notices);
+      cursor = (agenda.observation as { cursor: number }).cursor;
       const agt = read("agt");
       assert.deepEqual(sto, det);
       assert.deepEqual(agt, det);
@@ -99,6 +101,9 @@ describe("one contract for every kind of actor", () => {
       before = det;
     }
     assert.deepEqual(agentNotices, derived);
+    const again = session.observe("agt", "sense:agenda");
+    assert.ok(again.ok);
+    assert.deepEqual((again.observation as { notices: unknown[] }).notices, derived, "reading never consumes: another reader from the start sees them all");
     assert.ok(derived.length >= 5, "the twins were told of their goal, its opening, leaving, arriving and meeting it");
     assert.deepEqual(story(events).filter((line) => line.startsWith("presence.left")), ["presence.left agt 1485", "presence.left det 1485", "presence.left sto 1485"]);
   });
@@ -121,7 +126,7 @@ describe("one contract for every kind of actor", () => {
 describe("goal determinism", () => {
   const actors = [`ana: { policy: punctual, ${GRANTS}, ${NIGHT} }`, `bo: { policy: jittery, ${GRANTS}, ${NIGHT} }`,
     `cy: { policy: agent, ${GRANTS}, ${NIGHT} }`];
-  const policies = ["punctual: { kind: goal-seeker, margin: 5m }", "jittery: { kind: goal-seeker, margin: { normal: [20m, 10m] } }"];
+  const policies = ["punctual: { kind: goal_seeker, margin: 5m }", "jittery: { kind: goal_seeker, margin: { normal: [20m, 10m] } }"];
   const ledger = (source: string, seed = "goals-1") =>
     runSimfileTrace(parseSimfileSource(source).simfile, { runId: "night", seed, ticks: 3000, worldActs: [go("cy", 1490)] }).events.map(stableStringify);
 

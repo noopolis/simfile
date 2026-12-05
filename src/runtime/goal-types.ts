@@ -30,8 +30,12 @@ export interface AgendaEntry {
 
 export interface AgendaObservation {
   goals: AgendaEntry[];
-  /** An agent's notices since it last observed its agenda. */
+  /** An agent's notices after the cursor it read from (all it keeps, without one). */
   notices?: Notice[];
+  /** The last notice's number: pass it as `since` to read only newer ones. */
+  cursor?: number;
+  /** Notices past the read cursor that overflowed the agent's notice log and are gone. */
+  lost?: number;
 }
 
 /** `sense:here`: the place the actor is at, or the trip it is on and what holds it. */
@@ -60,11 +64,19 @@ export interface Notice {
   hold?: string;
 }
 
+/** The way id of the walk derived from the map; declared routes are chosen by their own ids. */
+export const DERIVED_WALK = "walk";
+
 export interface GoInput {
   to: string;
+  /** A declared route id, or `walk` for the walk derived from the map. */
   route?: string;
+  /** The first way of this mode. */
   mode?: string;
 }
+
+/** Why a `go` could not start. Closed and versioned, like the other act refusals. */
+export type GoRefusal = "already_travelling" | "already_there" | "unknown_mode" | "no_way";
 
 /** An act a policy returns: the same envelope an agent sends through `world_act`. */
 export interface GoAct {
@@ -79,6 +91,8 @@ export interface Situation {
   notices: Notice[];
   /** The decision time it asked for has come. */
   due: boolean;
+  /** Its own acts the world refused since it last decided, with why. */
+  refused: { input: GoInput; code: GoRefusal }[];
   affordances: readonly string[];
 }
 
@@ -90,9 +104,8 @@ export interface Decision {
 
 /** A way between two places the static, public map offers, with its free-flow time. */
 export interface TravelOption {
-  /** Habit key: the route id, or `walk` for a walk derived from the map. */
+  /** The way id: a declared route id, or `walk` for the walk derived from the map. It names the way in `go` and keys habit. */
   key: string;
-  route?: string;
   mode: string;
   ticks: number;
 }

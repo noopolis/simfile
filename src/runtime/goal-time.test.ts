@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ActorAgenda } from "./goal-agenda.js";
-import { activeOn, arrivalOutcome, compileGoal, dayOf, deadlineAfter, givesUpAt } from "./goal-time.js";
+import { activeOn, arrivalOutcome, compileGoal, dayOf, deadlineOn, givesUpAt } from "./goal-time.js";
 
 const H = 3600, DAY = 86_400;
 
@@ -14,11 +14,11 @@ describe("goal time", () => {
     assert.ok(activeOn(compileGoal({ at: "work" }, 0), 123));
   });
 
-  it("takes the first by at or after the opening, so a goal can cross midnight", () => {
+  it("takes the day's by, or the next day's when by comes before not_before, so a goal can cross midnight", () => {
     const night = compileGoal({ at: "home", by: "01:00", not_before: "23:00" }, 0);
-    assert.equal(deadlineAfter(night, 23 * H), DAY + H);
-    assert.equal(deadlineAfter(compileGoal({ at: "work", by: "09:00" }, 0), 0), 9 * H);
-    assert.equal(deadlineAfter(compileGoal({ at: "home" }, 0), 0), undefined);
+    assert.equal(deadlineOn(night, 0), DAY + H);
+    assert.equal(deadlineOn(compileGoal({ at: "work", by: "09:00" }, 0), 2), 2 * DAY + 9 * H);
+    assert.equal(deadlineOn(compileGoal({ at: "home" }, 0), 0), undefined);
   });
 
   it("is met by by + late, late after it, and gives up give_up after by (default one hour)", () => {
@@ -40,6 +40,24 @@ describe("an actor's agenda", () => {
     assert.equal(agenda.arrive("work", 8.5 * H)?.kind, "goal.met");
     agenda.advance(8.5 * H, "work");
     assert.equal(agenda.observe().goals[1]!.opens, 16.5 * H);
+  });
+
+  it("never rolls a goal to the next day because the previous one ran late", () => {
+    const agenda = new ActorAgenda([compileGoal({ at: "work", by: "09:00", stay: "10h" }, 0), compileGoal({ at: "home", by: "18:00", give_up: "3h" }, 1)]);
+    agenda.advance(0, "home");
+    assert.equal(agenda.arrive("work", 9.5 * H)?.kind, "goal.late");
+    agenda.advance(9.5 * H, "work");
+    const home = agenda.observe().goals.find((entry) => entry.goal === 1 && entry.day === 0)!;
+    assert.deepEqual([home.opens, home.by], [19.5 * H, 18 * H], "it opens after its deadline, and stays due that day");
+    agenda.advance(19.5 * H, "work");
+    assert.deepEqual(agenda.arrive("home", 19.75 * H), { kind: "goal.late", goal: 1, day: 0, place: "home", by: 18 * H, arrived: 19.75 * H, minutesLate: 105 });
+  });
+
+  it("ends a goal missed when the arrival comes exactly at its give-up time", () => {
+    const agenda = new ActorAgenda([compileGoal({ at: "work", by: "09:00", give_up: "1h" }, 0)]);
+    agenda.advance(0, "home");
+    assert.equal(agenda.arrive("work", 10 * H), undefined);
+    assert.deepEqual(agenda.advance(10 * H, "work").map((outcome) => outcome.kind), ["goal.missed"]);
   });
 
   it("meets a goal at once when it opens where the actor already stands", () => {
