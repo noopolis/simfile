@@ -11,8 +11,9 @@ draws it. No second engine and no recorded data: every frame comes from
 - `world.ts` keeps one session, stores each stepped tick as a frame, and
   derives walker and body motion from samples and events.
 - `draw.ts` draws a frame with the shared city-plan renderer
-  (`../../../../../src/plan-map/`), adds walkers and the tram, and hit-tests
-  clicks.
+  (`../../../../../src/plan-map/`), adds walkers (resting ones in their
+  place's floor plan) and the trams (articulated along their line's track),
+  and hit-tests clicks.
 - `causes.ts` describes events and follows recorded `cause_event_ids` only.
 - `panel.ts` wires the DOM: play, pause, scrubber, new seed, the activity
   bars (one per stepped tick, click to seek) and the event card with its

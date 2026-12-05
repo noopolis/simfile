@@ -5,7 +5,9 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { stableStringify } from "../ledger/stable.js";
+import { projectOnTrack, sectionHeading, trackPath, vehicleSections, type Point } from "../plan-map/index.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
+import { buildViewerPlan, buildViewerPlanSamples } from "../runtime/viewer-plan.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { createBrowserWorld, type RuntimeTraceEvent } from "./index.js";
 
@@ -82,6 +84,52 @@ describe("examples/small-town", () => {
         }
       }
       assert.ok(turned > Math.PI * 4, `${id} makes at least two laps in ${TICKS} ticks`);
+    }
+  });
+
+  it("draws each tram bending with the rails and turning smoothly, as the website and the console place it", () => {
+    const { simfile } = parseSimfileSource(source, { files });
+    const plan = buildViewerPlan(simfile)!;
+    const track = trackPath(plan.lines.find((line) => line.id === "ring")!.track);
+    const length = plan.bodies.find((body) => body.id === "tram-1")!.size[0];
+    const trace = runSimfileTrace(simfile, { runId: "small-town", seed: "small-town-1", ticks: TICKS });
+    // The website reads the engine's own samples; the console reads the viewer plan's thinned trails.
+    const website = trace.samples.map((sample) => new Map((sample.bodies ?? []).map((body) =>
+      [body.id, (body.trail && body.trail.length > 1 ? body.trail : [body.at]).map((p) => [p[0], p[2], p[3]] as const)])));
+    const consoleTrails = buildViewerPlanSamples(simfile, trace)!.map((sample) => new Map(sample.bodies.map((body) => [body.id, body.trail])));
+    const frames = 40;
+    for (const [name, samples] of [["website", website], ["console", consoleTrails]] as const) {
+      for (const id of ["tram-1", "tram-2"]) {
+        let last: { headings: number[]; s: number } | undefined;
+        let worst = 0;
+        for (const sample of samples) {
+          const trail = sample.get(id)!;
+          for (let k = 0; k < frames; k += 1) {
+            // Both renderers move a body linearly between trail points and face it as the later point does.
+            const f = (k + 1) / frames;
+            const at = Math.min(trail.length - 1, f * (trail.length - 1));
+            const i = Math.max(1, Math.ceil(at));
+            const a = trail[Math.max(0, i - 1)]!;
+            const b = trail[Math.min(trail.length - 1, i)]!;
+            const t = trail.length > 1 ? at - (i - 1) : 1;
+            const pose: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            const sections = vehicleSections(track, pose, b[2], length);
+            assert.ok(sections, `${name}: ${id} stays on the track`);
+            for (const section of sections) {
+              for (const end of [section.rear, section.front]) assert.ok(projectOnTrack(track, end).distance < 1e-6, `${name}: ${id} has each section on the rails`);
+            }
+            const headings = sections.map(sectionHeading);
+            const s = projectOnTrack(track, pose).s;
+            if (last) {
+              const moved = ((s - last.s) % track.length + track.length) % track.length;
+              assert.ok(moved < track.length / 2, `${name}: ${id} never runs backwards`);
+              headings.forEach((h, j) => { worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(h - last!.headings[j]!), Math.cos(h - last!.headings[j]!)))); });
+            }
+            last = { headings, s };
+          }
+        }
+        assert.ok(worst < 0.1, `${name}: ${id} turns at most ${worst} rad between frames, never snapping or flipping`);
+      }
     }
   });
 });
