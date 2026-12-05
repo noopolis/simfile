@@ -59,6 +59,8 @@ export default defineConfig({
           items: [
             { label: 'Simfile Schema', slug: 'reference/simfile' },
             { label: 'CLI', slug: 'reference/cli' },
+            { label: 'Movement and Navigation', slug: 'reference/navigation' },
+            { label: 'Browser Runtime', slug: 'reference/browser' },
           ],
         },
       ],
