@@ -39,7 +39,7 @@ describe("goal_seeker", () => {
   it("starts from its rule of thumb, off by its own error drawn once per goal, never from the map, and lets experience win", () => {
     const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" });
     const thumb = { ...work, takes: { about: H, error: 0 } };
-    // Both ways are believed to take an hour, so the first leaves at 08:00 (asks again at the end of 479).
+    // The tram it usually takes is believed to take an hour, so it leaves at 08:00 (asks again at the end of 479).
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, thumb), store(), noDraw), { acts: [], next: 479 });
     const keys: string[] = [];
     const off = (key: string) => { keys.push(key); return 1; };
@@ -48,6 +48,17 @@ describe("goal_seeker", () => {
     const memory = store();
     memory.habit.set(habitKey("home", "work", "tram"), 20);
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, thumb), memory, noDraw), { acts: [], next: 519 }, "habit, once learned, wins");
+  });
+
+  it("believes the other ways in proportion to the map, so a rule of thumb never flattens them", () => {
+    // The walk takes 10 ticks on the map, the cart 90; "about 12 minutes" is about the walk.
+    const ways: TravelOption[] = [{ key: "cart", mode: "cart", ticks: 90 }, { key: "walk", mode: "walk", ticks: 10 }];
+    const two: PublicMap = { secondsPerTick: 60, options: () => ways };
+    const memory = store();
+    const decision = decideGoalSeeker(compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" }), two,
+      situation({ now: { tick: 528, sim_time: 528 * 60, day: 0 } }, { ...work, takes: { about: 12 * 60, error: 0 } }), memory, noDraw);
+    assert.deepEqual(decision, { acts: [{ affordance: "affordance:go", input: { to: "work", route: "walk" } }] });
+    assert.deepEqual([memory.habit.get(habitKey("home", "work", "walk")), memory.habit.get(habitKey("home", "work", "cart"))], [12, 108]);
   });
 
   it("estimates from its own habit and learns it from each trip", () => {

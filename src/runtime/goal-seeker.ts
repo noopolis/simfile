@@ -125,12 +125,17 @@ export const decideGoalSeeker = (
     const leaveTick = Math.ceil(planned.leaveAt / spt - 1e-9);
     return leaveTick > situation.now.tick + 1 ? { acts: [], next: leaveTick - 1 } : { acts: [follow(planned.answer)] };
   }
-  // A rule of thumb is the actor's own belief, off by its own drawn error; experience refines it.
+  // A rule of thumb is the actor's own belief about the trip as it usually makes it (the way the map
+  // makes best for it), off by its own drawn error; other ways are believed in proportion to the
+  // map's free-flow times. Experience then refines each.
   const thumb = target.takes && Math.max(spt, target.takes.about + (target.takes.error > 0 ? (2 * draw(`${target.goal}:thumb`) - 1) * target.takes.error : 0));
+  const options = map.options(here.place, target.at);
+  const usual = options.filter((option) => policy.preference(option.mode) > 0)
+    .reduce<TravelOption | undefined>((best, option) => !best || option.ticks / policy.preference(option.mode) < best.ticks / policy.preference(best.mode) ? option : best, undefined);
   let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
-  for (const option of map.options(here.place, target.at)) {
+  for (const option of options) {
     const key = habitKey(here.place, target.at, option.key);
-    if (thumb !== undefined && !store.habit.has(key)) store.habit.set(key, thumb / spt);
+    if (thumb !== undefined && usual && !store.habit.has(key)) store.habit.set(key, option.ticks * thumb / (usual.ticks * spt));
     const preference = policy.preference(option.mode);
     if (preference <= 0 || refused.has(`${target.at}>${option.key}`)) continue;
     const estimate = (store.habit.get(key) ?? option.ticks) * spt;
