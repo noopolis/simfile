@@ -41,14 +41,15 @@ function pad(box: Box, flat: number, height: number): Box {
   return [box[0] - flat, box[1] - height, box[2] - flat, box[3] + flat, box[4] + height, box[5] + flat];
 }
 
-const overlaps = (a: Box, b: Box) => a[0] <= b[3] && b[0] <= a[3] && a[1] <= b[4] && b[1] <= a[4] && a[2] <= b[5] && b[2] <= a[5];
+export const overlaps = (a: number[], b: number[]): boolean => a[0] <= b[3] && b[0] <= a[3] && a[1] <= b[4] && b[1] <= a[4] && a[2] <= b[5] && b[2] <= a[5];
 
-// Everywhere this walker could stand or reserve space during the tick, before padding.
-export function interestReach(w: Walker): Box {
+// Everywhere this walker could stand or reserve space during the tick, before padding: from `back`
+// steps behind to `ahead` steps ahead on every passing lane, where it stands, and where it yields to.
+export function interestReach(w: Walker, back = reach, ahead = reach): Box {
   const total = w.trip.totalSteps,
     limit = Math.max(w.trip.stopAt ?? total, w.step);
-  const from = Math.max(0, w.step - reach) / total,
-    to = Math.min(limit, w.step + reach) / total;
+  const from = Math.max(0, w.step - back) / total,
+    to = Math.min(limit, w.step + ahead) / total;
   const box: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (const side of lanes) extendCourse(box, w.lane.side(side), from, to);
   const at = w.at ?? pose(w, w.step),
@@ -70,29 +71,52 @@ export function inInterestZone(w: Walker): boolean {
   return w.lane.gates.some((g) => !(a > g.end + eps || b < g.start - eps));
 }
 
-// Marks each mover coarse or full for this tick. Two regions padded so that bodies inside them can
-// never touch promote both walkers; a resting body does the same to any walker near it.
+// The region a walker could reach this tick, padded so two disjoint regions hold no touching bodies.
+// A walker in full detail may steer, yield or back off; a coarse one only walks its next tick.
+export function interestBox(w: Walker, maximum: number, margin = 0, coarse = false): Box {
+  const flat = (offCourse + 0.5) * maximum + margin;
+  return pad(coarse ? interestReach(w, 0, footSlices) : interestReach(w), flat, flat + rise);
+}
+
+// Marks each mover coarse or full for this tick: the least set of full walkers that contains every
+// walker in an interest zone and every walker whose region meets a full walker's, a resting body's
+// or another walker's. Coarse walkers keep their own region for replays.
 export function assignDetail(movers: Walker[], resting: Iterable<{ at: BodyPose }>, maximum: number, margin = 0): void {
   const flat = (offCourse + 0.5) * maximum + margin,
     height = flat + rise;
-  const boxes: Box[] = [],
+  const wide: Box[] = [],
+    narrow: Box[] = [],
     owners: (Walker | undefined)[] = [];
   for (const w of movers) {
     w.coarse = !inInterestZone(w);
-    boxes.push(pad(interestReach(w), flat, height));
+    wide.push(interestBox(w, maximum, margin));
+    narrow.push(w.coarse ? interestBox(w, maximum, margin, true) : wide.at(-1)!);
     owners.push(w);
   }
   for (const { at } of resting) {
-    boxes.push(pad([at[0], at[1], at[2], at[0], at[1], at[2]], flat, height));
+    wide.push(pad([at[0], at[1], at[2], at[0], at[1], at[2]], flat, height));
+    narrow.push(wide.at(-1)!);
     owners.push(undefined);
   }
-  const promote = (i: number, j: number) => {
-    const a = owners[i],
-      b = owners[j];
-    if ((!a?.coarse && !b?.coarse) || !overlaps(boxes[i], boxes[j])) return;
-    if (a) a.coarse = false;
-    if (b) b.coarse = false;
-  };
+  const movable = movers.length;
+  const pairs = nearbyPairs(wide, maximum, (i, j) => i < movable || j < movable);
+  const box = (i: number) => (owners[i]?.coarse ? narrow[i] : wide[i]);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let k = 0; k < pairs.length; k += 2) {
+      const a = owners[pairs[k]],
+        b = owners[pairs[k + 1]];
+      if ((!a?.coarse && !b?.coarse) || !overlaps(box(pairs[k]), box(pairs[k + 1]))) continue;
+      if (a) a.coarse = false;
+      if (b) b.coarse = false;
+      changed = true;
+    }
+  }
+  movers.forEach((w, i) => (w.interest = narrow[i]));
+}
+
+// Pairs of boxes that share a grid cell, flattened. A box too large for the grid pairs with every box.
+function nearbyPairs(boxes: Box[], maximum: number, wanted: (i: number, j: number) => boolean): number[] {
   const spans = boxes.map((b) => Math.max(b[3] - b[0], b[5] - b[2])).sort((p, q) => p - q);
   const unit = Math.max(offCourse * maximum * 4, spans[spans.length >> 1] ?? 1);
   const cells = new Map<number, number[]>(),
@@ -114,7 +138,9 @@ export function assignDetail(movers: Walker[], resting: Iterable<{ at: BodyPose 
         else cells.set(key, [i]);
       }
   });
+  const pairs: number[] = [];
   for (const bucket of cells.values())
-    for (let p = 1; p < bucket.length; p++) for (let q = 0; q < p; q++) promote(bucket[q], bucket[p]);
-  for (const i of large) for (let j = 0; j < boxes.length; j++) if (j !== i) promote(i, j);
+    for (let p = 1; p < bucket.length; p++) for (let q = 0; q < p; q++) if (wanted(bucket[q], bucket[p])) pairs.push(bucket[q], bucket[p]);
+  for (const i of large) for (let j = 0; j < boxes.length; j++) if (j !== i && wanted(i, j)) pairs.push(i, j);
+  return pairs;
 }

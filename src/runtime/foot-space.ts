@@ -142,11 +142,8 @@ export class FootSpace {
   }
 }
 
-// Reservations of walkers nobody can reach this tick. Nothing queries them, so they are only
-// kept in order, and indexed for real only if a body joins mid-tick and must see them.
-export class FootLog extends FootSpace {
-  private readonly entries: [object, BodyPose, BodyPose, number, number][] = [];
-
+// The world as a walker nobody can reach this tick meets it: nothing in the way, nothing kept.
+export class EmptySpace extends FootSpace {
   constructor() {
     super(1);
   }
@@ -159,11 +156,5 @@ export class FootLog extends FootSpace {
     return undefined;
   }
 
-  override occupy(owner: object, a: BodyPose, b: BodyPose, diameter: number, endDiameter = diameter): void {
-    this.entries.push([owner, a, b, diameter, endDiameter]);
-  }
-
-  replay(into: FootSpace): void {
-    for (const [owner, a, b, diameter, endDiameter] of this.entries) into.occupy(owner, a, b, diameter, endDiameter);
-  }
+  override occupy(): void {}
 }

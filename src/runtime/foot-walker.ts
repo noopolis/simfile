@@ -41,6 +41,10 @@ export interface Walker {
   retry?: { other: FootAccount; pose: BodyPose; after: number };
   // Nobody can reach this walker during the tick, so it follows its route without collision work.
   coarse?: boolean;
+  // The padded region the walker could reach this tick, and what a replay of its tick starts from.
+  interest?: number[];
+  start?: Pick<FootAccount, "diameter" | "here">;
+  revealed?: boolean;
 }
 export interface Slice {
   space: FootSpace;

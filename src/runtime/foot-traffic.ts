@@ -6,8 +6,8 @@ import { WalkableGround } from "./foot-ground.js";
 import { backOff, footStride, resolveJams, startRetreat, stepAside } from "./foot-jams.js";
 import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
-import { FootLog, FootSpace } from "./foot-space.js";
-import { assignDetail } from "./foot-interest.js";
+import { EmptySpace, FootSpace } from "./foot-space.js";
+import { assignDetail, interestBox, overlaps } from "./foot-interest.js";
 import { footSlices, pose, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
 const eps = 1e-10;
@@ -23,7 +23,8 @@ export class FootTraffic {
   private readonly ground = new WalkableGround();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
-  private logs: { space: FootLog; ahead: FootLog; gates: Map<string, number | FootAccount> }[] = [];
+  private coarse: Walker[] = [];
+  private readonly empty: Slice = { space: new EmptySpace(), gates: new Map() };
   private tick = -1;
   // Walker-ticks simulated in full and in coarse detail so far.
   readonly census = { full: 0, coarse: 0 };
@@ -126,7 +127,7 @@ export class FootTraffic {
   begin(tick: number): void {
     this.tick = tick;
     this.slices = [];
-    this.logs = [];
+    this.coarse = [];
     this.fixed = new FootSpace(this.maximum);
     for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
     resolveJams(this.active, this.fixed, this.maximum, tick, this.ground);
@@ -139,25 +140,12 @@ export class FootTraffic {
       w.token.plan = w.knots;
     }
     if (this.detail === "adaptive") assignDetail(movers, this.stationary.values(), this.maximum, this.margin);
-    for (const w of movers) this.census[w.coarse ? "coarse" : "full"]++;
-    // A coarse walker takes the same steps against an empty world, so it moves exactly as it would in full.
-    for (let i = 0; i < footSlices; i++) {
-      const full = this.slice(i);
-      for (const w of movers) {
-        const slice = w.coarse ? this.log(i) : full;
-        if (w.at && (!w.done || w.token.hold)) {
-          w.token.here = w.at;
-          slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
-          for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
-        }
-      }
-      for (const w of movers)
-        if (!w.done) {
-          const slice = w.coarse ? this.log(i) : full;
-          this.advance(w, slice, i, i + 1);
-          if (!w.done && w.at && !w.token.crowded) protectExit(w, slice.ahead);
-        }
+    for (const w of movers) {
+      this.census[w.coarse ? "coarse" : "full"]++;
+      if (w.coarse) w.start = { diameter: w.token.diameter, here: w.token.here };
     }
+    this.coarse = movers.filter((w) => w.coarse);
+    this.stepSlices(movers, false);
     for (const w of movers) {
       const t = w.token;
       t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
@@ -167,26 +155,53 @@ export class FootTraffic {
     }
   }
 
-  private slice(i: number): Slice {
-    return (this.slices[i] ??= { space: new FootSpace(this.maximum, this.fixed), ahead: new FootSpace(this.maximum), gates: new Map() });
+  // Each later mover sees the space occupied at the start plus everything already traversed in this
+  // slice. A coarse walker takes the same steps in an empty world, which is all it would meet; its
+  // reservations are made for real only when a body joining mid-tick could reach them.
+  private stepSlices(movers: Walker[], reveal: boolean): void {
+    for (let i = 0; i < footSlices; i++) {
+      const full = this.slice(i);
+      for (const w of movers) {
+        const slice = w.coarse && !reveal ? this.empty : full;
+        if (w.at && (!w.done || w.token.hold)) {
+          w.token.here = w.at;
+          slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
+          for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
+        }
+      }
+      for (const w of movers)
+        if (!w.done) {
+          const slice = w.coarse && !reveal ? this.empty : full;
+          this.advance(w, slice, i, i + 1);
+          if (!w.done && w.at && !w.token.crowded && slice.ahead) protectExit(w, slice.ahead);
+        }
+    }
   }
 
-  private log(i: number) {
-    return (this.logs[i] ??= { space: new FootLog(), ahead: new FootLog(), gates: new Map() });
+  // Replays the coarse walkers this body could reach, from their state at the start of the tick.
+  private reveal(body: Walker): void {
+    const reach = interestBox(body, this.maximum, this.margin);
+    for (const c of this.coarse) {
+      if (c.revealed || !overlaps(reach, c.interest!)) continue;
+      c.revealed = true;
+      const token = c.token,
+        end = { diameter: token.diameter, here: token.here };
+      Object.assign(token, c.start);
+      this.stepSlices([{ ...c, step: c.knots[0].step, at: c.knots[0].at, knots: [{ ...c.knots[0] }] }], true);
+      Object.assign(token, end);
+    }
+  }
+
+  private slice(i: number): Slice {
+    return (this.slices[i] ??= { space: new FootSpace(this.maximum, this.fixed), ahead: new FootSpace(this.maximum), gates: new Map() });
   }
 
   // Mid-tick vehicle arrivals share the reservations made by walkers at the start of the tick.
   run(token: FootAccount, from: number, budget: number): FootKnot[] {
     if (token.plan && from === 0) return token.plan;
-    // A body joining mid-tick must see the coarse walkers' reservations too.
-    this.logs.forEach((log, i) => {
-      const slice = this.slice(i);
-      log.space.replay(slice.space);
-      log.ahead.replay(slice.ahead!);
-    });
-    this.logs = [];
     const w = this.walker(token),
       end = Math.min(footSlices, from + budget);
+    this.reveal(w);
     w.knots.push({ time: from, step: w.step, at: w.at });
     for (let time = from; time < end - eps && !w.done; ) {
       const i = Math.floor(time + eps),
@@ -269,7 +284,7 @@ export class FootTraffic {
     let next = Math.min(limit, before + end - time);
     if (limit - next <= eps) next = limit;
     w.token.yieldsTo = undefined;
-    if (next > before && !this.allowed(w, before, next, slice, start, true)) {
+    if (next > before && !w.coarse && !this.allowed(w, before, next, slice, start, true)) {
       const wanted = next,
         original = w.token.side;
       let best = before,
