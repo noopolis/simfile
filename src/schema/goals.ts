@@ -52,6 +52,14 @@ const goalDaysSchema = z.object({
 const takesSchema = z.union([goalDurationSchema, z.object({ about: goalDurationSchema, error: goalDurationSchema }).strict()])
   .refine((takes) => parseDurationSeconds(typeof takes === "string" ? takes : takes.about) > 0, { message: "a trip takes more than 0s" });
 
+/**
+ * A waypoint: a place passed on the way (required), or `{at, detour}`, passed unless that costs
+ * more than `detour` (soft).
+ */
+export const throughEntrySchema = z.union([simfileIdentifierSchema, z.object({ at: simfileIdentifierSchema, detour: goalDurationSchema }).strict()]);
+export type ThroughEntry = z.infer<typeof throughEntrySchema>;
+export const throughPlace = (entry: ThroughEntry): string => typeof entry === "string" ? entry : entry.at;
+
 /** A place and a time the actor holds: never a departure order. */
 export const simfileGoalSchema = z.object({
   at: simfileIdentifierSchema,
@@ -62,7 +70,8 @@ export const simfileGoalSchema = z.object({
   not_before: clockTimeSchema.optional(),
   days: goalDaysSchema.optional(),
   stay: goalDurationSchema.optional(),
-  takes: takesSchema.optional()
+  takes: takesSchema.optional(),
+  through: z.array(throughEntrySchema).min(1).optional()
 }).strict();
 
 const marginSchema = z.union([

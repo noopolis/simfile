@@ -135,10 +135,11 @@ export const departParty = (
     ...(travel.mode ? { mode: travel.mode } : {}), ...body,
     ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
   };
+  const through = travel.through && { through: travel.through.map((mark) => mark.place) };
   for (const id of riders) {
     spatial.clearance?.navigation?.feet?.vacate(id);
     delete spatial.presence[id];
-    spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen, arrivalTick: tick + travel.ticks,
+    spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen, ...(travel.through && { through: travel.through }), arrivalTick: tick + travel.ticks,
       ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(id)!.pose) });
     if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
   }
@@ -146,7 +147,7 @@ export const departParty = (
   let next = seq;
   for (const id of riders) {
     emit(createActionEvent(runId, next++, "presence.left", simTime, id, from, from, {
-      agent: id, place: from, tick, ...chosen, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
+      agent: id, place: from, tick, ...chosen, ...through, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
     }, causeEventIds));
   }
   return { seq: next, departed: true };

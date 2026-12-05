@@ -9,6 +9,8 @@ export interface PlannerWay {
   mode: string;
   ticks: number;
   ride?: { line: string; board: string; alight: string; access: number; exit: number };
+  /** The waypoints a walk passes. */
+  through?: string[];
 }
 
 /** One leg of a journey, in ticks: a way taken from one place to the next. */

@@ -4,7 +4,8 @@ import type { TransitState } from "./types.js";
 import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { parseClockSpec } from "./clock.js";
-import { createDerivedWalking } from "./derived-walk.js";
+import { createDerivedWalking, type DerivedWalking, type WalkMark } from "./derived-walk.js";
+import type { ThroughEntry } from "../schema/goals.js";
 import { DERIVED_WALK, type TravelOption } from "./goal-types.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
@@ -57,6 +58,8 @@ export interface TravelRoute {
   ride?: RideBinding;
   walk?: Simfile["routes"][string]["walk"];
   reverse?: boolean;
+  /** The waypoints a derived walk passes, with the progress at which it passes each. */
+  through?: WalkMark[];
 }
 
 /**
@@ -65,8 +68,11 @@ export interface TravelRoute {
  */
 export type TravelResolver = (riders: readonly string[], from: string, to: string, route?: string) => TravelRoute | undefined;
 
-/** The ways a party can take between two places, declared routes in id order, then a derived walk. */
-export type TravelOptions = (riders: readonly string[], from: string, to: string) => { option: TravelOption; travel: TravelRoute }[];
+/**
+ * The ways a party can take between two places, declared routes in id order, then a derived
+ * walk. With waypoints, only the walk derived through them.
+ */
+export type TravelOptions = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[]) => { option: TravelOption; travel: TravelRoute }[];
 
 export interface CompiledTraceRuntime {
   clearance?: ClearanceWorld;
@@ -78,6 +84,8 @@ export interface CompiledTraceRuntime {
   /** Declared routes first, then derived walks. */
   travel: TravelResolver;
   travelOptions: TravelOptions;
+  /** Walks derived from the map, when the world walks without routes. */
+  derived?: DerivedWalking;
   initialState: Record<string, number>;
   placeIds: string[];
   ranges: Map<string, RangeSpec>;
@@ -281,7 +289,12 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk };
   };
   const routeIds = Object.keys(simfile.routes).sort(compareIds);
-  const travelOptions: TravelOptions = (riders, from, to) => {
+  const travelOptions: TravelOptions = (riders, from, to, through) => {
+    if (through && through.length > 0) {
+      const walk = derived?.(riders, from, to, through);
+      return walk ? [{ option: { key: DERIVED_WALK, mode: "walk", ticks: walk.ticks },
+        travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through! } }] : [];
+    }
     const options = routeIds.flatMap((id) => {
       const declared = travelRoutes.get(routeKey(from, to, id));
       if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
@@ -298,6 +311,7 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     travelRoutes,
     travel,
     travelOptions,
+    ...(derived && { derived }),
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
     ranges,

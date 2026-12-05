@@ -1,6 +1,8 @@
+import { parseDurationSeconds } from "../kernel/duration.js";
 import { progressAlong } from "../schema/map-courses.js";
 import { distance, type Position } from "../schema/map-graph.js";
 import { shortestWay } from "../schema/map-shortest.js";
+import type { ThroughEntry } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
 import type { NavigationGates, NavigationSpec, WalkingCourse } from "../schema/movement.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
@@ -32,10 +34,64 @@ export const walkBetweenNodes = (graph: WalkGraph, from: number, to: number): { 
 export const walkTicks = (length: number, speed: number, secondsPerTick: number): number =>
   Math.max(1, Math.ceil(length / speed / secondsPerTick - 1e-9));
 
+/** A waypoint a walk passes and the progress at which it passes it. */
+export interface WalkMark {
+  place: string;
+  progress: number;
+}
+
 export interface DerivedWalk {
   ticks: number;
   walk: WalkingCourse;
+  /** The waypoints it passes, in order, for a walk with `through`. */
+  through?: WalkMark[];
 }
+
+/**
+ * One walk through `stops` in order: the shortest way between each two, joined, with progress
+ * by distance and the progress at which it passes each stop. With an `origin` (a walker already
+ * on its way) the walk starts there and steps to the first stop.
+ */
+export const joinWalk = (graph: WalkGraph, stops: readonly number[], origin?: Position): { via: NavigationGates; length: number; marks: number[] } | undefined => {
+  const nodes = [stops[0]!], at = [0];
+  const lead = origin ? distance(origin, graph.positions[stops[0]!]!) : 0;
+  let length = lead;
+  for (const stop of stops.slice(1)) {
+    const last = nodes.at(-1)!;
+    if (stop !== last) {
+      const way = shortestWay(graph, last, stop);
+      if (!way) return undefined;
+      for (const node of way.slice(1)) {
+        length += distance(graph.positions[nodes.at(-1)!]!, graph.positions[node]!);
+        nodes.push(node);
+      }
+    }
+    at.push(nodes.length - 1);
+  }
+  // A walker already standing where it is going takes one still step there.
+  if (length <= 0) return origin && nodes.length === 1 ? { via: [[0, nodes[0]!], [1, nodes[0]!]], length: 0, marks: at.map(() => 1) } : undefined;
+  let travelled = lead;
+  const progress = nodes.map((node, i) => (travelled += i ? distance(graph.positions[nodes[i - 1]!]!, graph.positions[node]!) : 0) / length);
+  if (!origin) progress.splice(0, progress.length, ...progressAlong(graph, nodes));
+  return { via: nodes.map((node, i) => [progress[i]!, node] as [number, number]), length, marks: at.map((index) => progress[index]!) };
+};
+
+/**
+ * Which waypoints a walk keeps: every required one, and each soft `{at, detour}` whose extra
+ * walking, measured by `lengthVia` against the walk without it, costs at most `detour`.
+ * Soft waypoints are settled in order, each against those kept before it and every required one.
+ */
+export const resolveThrough = (entries: readonly ThroughEntry[], speed: number,
+  lengthVia: (places: readonly string[]) => number | undefined): string[] => {
+  const kept: string[] = [];
+  entries.forEach((entry, i) => {
+    if (typeof entry === "string") return void kept.push(entry);
+    const rest = entries.slice(i + 1).filter((later): later is string => typeof later === "string");
+    const without = lengthVia([...kept, ...rest]), via = lengthVia([...kept, entry.at, ...rest]);
+    if (via !== undefined && (without === undefined || (via - without) / speed <= parseDurationSeconds(entry.detour) + 1e-9)) kept.push(entry.at);
+  });
+  return kept;
+};
 
 /**
  * Walks derived from the network for moves no declared route serves. Each rider walks the
@@ -47,26 +103,50 @@ export const createDerivedWalking = (simfile: Simfile, secondsPerTick: number) =
   if (!navigation) return undefined;
   const graph = navigationWalkGraph(navigation);
   const cache = new Map<string, DerivedWalk | undefined>();
-  const derive = (riders: readonly string[], from: string, to: string): DerivedWalk | undefined => {
+  const nodeAt = (rider: string, place: string) => standingNode(simfile, rider, place);
+  /** The walk of one rider from `start` (or a pose on the way) through its waypoints to `to`. */
+  const route = (rider: string, start: number, to: string, through: readonly string[], origin?: Position) => {
+    const end = nodeAt(rider, to), stops = through.map((place) => nodeAt(rider, place));
+    if (end === undefined || stops.some((node) => node === undefined)) return undefined;
+    return joinWalk(graph, [start, ...stops as number[], end], origin);
+  };
+  /** The waypoints a rider keeps, soft ones measured on the map as declared. */
+  const keep = (rider: string, start: number, to: string, through: readonly ThroughEntry[], speed: number) =>
+    resolveThrough(through, speed, (places) => route(rider, start, to, places)?.length);
+  const derive = (riders: readonly string[], from: string, to: string, through: readonly ThroughEntry[]): DerivedWalk | undefined => {
     const legs = [];
-    for (const rider of riders) {
-      const speed = actorWalkSpeed(simfile, rider);
-      const start = standingNode(simfile, rider, from), end = standingNode(simfile, rider, to);
-      if (speed === undefined || start === undefined || end === undefined) return undefined;
-      const leg = walkBetweenNodes(graph, start, end);
-      if (!leg) return undefined;
-      legs.push({ rider, via: leg.via, ticks: walkTicks(leg.length, speed, secondsPerTick) });
+    let kept: string[] = [];
+    for (const [i, rider] of riders.entries()) {
+      const speed = actorWalkSpeed(simfile, rider), start = nodeAt(rider, from);
+      if (speed === undefined || start === undefined) return undefined;
+      if (i === 0) kept = keep(rider, start, to, through, speed);
+      const leg = route(rider, start, to, kept);
+      if (!leg || (kept.length === 0 && leg.via.length < 2)) return undefined;
+      legs.push({ rider, via: leg.via, marks: leg.marks, ticks: walkTicks(leg.length, speed, secondsPerTick) });
     }
     const [lead, ...others] = legs;
     if (!lead) return undefined;
     const walk: WalkingCourse = { via: lead.via,
       ...(others.length > 0 && { by_agent: Object.fromEntries(others.map((leg) => [leg.rider, { via: leg.via }])) }) };
-    return { ticks: Math.max(...legs.map((leg) => leg.ticks)), walk };
+    return { ticks: Math.max(...legs.map((leg) => leg.ticks)), walk,
+      ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: lead.marks[i + 1]! })) }) };
   };
-  return (riders: readonly string[], from: string, to: string): DerivedWalk | undefined => {
-    if (from === to) return undefined;
-    const key = JSON.stringify([riders, from, to]);
-    if (!cache.has(key)) cache.set(key, derive(riders, from, to));
+  const derived = (riders: readonly string[], from: string, to: string, through: readonly ThroughEntry[] = []): DerivedWalk | undefined => {
+    if (from === to && through.length === 0) return undefined;
+    const key = JSON.stringify([riders, from, to, through]);
+    if (!cache.has(key)) cache.set(key, derive(riders, from, to, through));
     return cache.get(key);
   };
+  /** A walk for one rider already on its way, from where it stands (`origin`, nearest `start`) through its waypoints to `to`. */
+  derived.fromHere = (rider: string, origin: Position, start: number, to: string, through: readonly ThroughEntry[] = []): DerivedWalk | undefined => {
+    const speed = actorWalkSpeed(simfile, rider);
+    if (speed === undefined) return undefined;
+    const kept = keep(rider, start, to, through, speed);
+    const leg = route(rider, start, to, kept, origin);
+    return leg && { ticks: walkTicks(leg.length, speed, secondsPerTick), walk: { via: leg.via },
+      ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: leg.marks[i + 1]! })) }) };
+  };
+  return derived;
 };
+
+export type DerivedWalking = NonNullable<ReturnType<typeof createDerivedWalking>>;
