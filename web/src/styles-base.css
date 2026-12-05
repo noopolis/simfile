@@ -42,6 +42,12 @@
   --role-declared: #f0c986;
   --role-derived: #6ea8fe;
   --role-refused: #ef8b74;
+  --panel-raised: #171d19;
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-value: 16px;
+  --text-title: 24px;
+  --nav-width: 224px;
   font-family: var(--sans);
   background: var(--bg);
   color: var(--ink);

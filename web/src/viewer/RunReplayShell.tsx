@@ -403,6 +403,9 @@ export function RunReplayShell() {
                     extensionIdentities={world.viewerExtensionIdentities}
                     nodes={world.nodes}
                     onSelect={handleSelectWorldNode}
+                    presenceByAgent={world.presenceByAgent}
+                    roomPaths={world.roomPaths}
+                    rooms={world.roomGeometries}
                     runGroup={activeWorkspaceRun?.group}
                     runMeta={runMeta}
                     selectedNode={selectedNode}

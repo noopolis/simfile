@@ -1,7 +1,7 @@
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerNode, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
 import { EventRow, NodeButton, Panel } from "./AppRows.js";
-import { SceneMap } from "./SceneMap.js";
+import { WorldMapStage } from "./WorldMapStage.js";
 import { NodeDetails } from "./NodeDetails.js";
 import { RenderSettingsPanel } from "./RenderSettingsPanel.js";
 import { SpatialPlaybackControls } from "./SpatialPlaybackControls.js";
@@ -273,17 +273,18 @@ export const SimfileViewerApp = () => {
 
         <section className="main-column">
           <Panel title="WORLD MAP" count={`${world.nodes.length} objects · ${world.roomPaths.length} paths`}>
-            <SceneMap
+            <WorldMapStage
               nodes={world.nodes}
               onSelect={setSelectionId}
               onToggleLabels={() => setRenderSettings((current) => ({ ...current, showLabels: !current.showLabels }))}
+              paletteId="violet"
+              presenceByAgent={world.presenceByAgent}
               renderSettings={sceneRenderSettings}
               roomPaths={world.roomPaths}
               rooms={world.roomGeometries}
-              selectedNode={selectedNode}
-              selectedSkin={selectedSkin}
-              presenceByAgent={world.presenceByAgent}
+              selectedNodeId={selectedNode.id}
               spatialSamples={world.spatialSamples}
+              themeKey={selectedSkin.id}
               tick={tick}
               tickDurationMs={world.tickDurationMs}
             />

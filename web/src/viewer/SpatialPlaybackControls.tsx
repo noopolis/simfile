@@ -285,8 +285,7 @@ export function SpatialPlaybackControls({
           <>
             {" · clock "}{diagnostics.observedSpeed.toFixed(2)}x
             {" · "}{diagnostics.callbackFps.toFixed(0)} fps
-            {" · pos "}{diagnostics.positionFps.toFixed(0)} fps
-            {" · dyn "}{diagnostics.dynamicRasterP95Ms.toFixed(1)}ms p95
+            {" · draw "}{diagnostics.mapDrawP95Ms.toFixed(1)}ms p95
             {" · gaps>100 "}{diagnostics.gapsOver100Ms}
           </>
         ) : null}
