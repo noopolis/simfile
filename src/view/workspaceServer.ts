@@ -10,6 +10,7 @@ import {
   type RunReplayBundle,
 } from "./runReplayBundle.js";
 import type { ViewerServerConfig } from "./server.js";
+import { loadTraceRunReplay } from "./traceRunReplay.js";
 import type { ViewerExtensionMount } from "./viewerExtensions.js";
 import {
   discoverWorkspace,
@@ -238,6 +239,18 @@ export const createWorkspaceServerSession = async (
     }
 
     const requested = queryRunId(req.url);
+    const requestedEntry = runById.get(requested ?? [...runById.keys()][0] ?? "");
+    if (requestedEntry?.format === "trace") {
+      const local = await loadTraceRunReplay(requestedEntry.dir);
+      if (!local) {
+        sendJson(res, { error: `Run not readable: ${requestedEntry.id}` }, 404);
+        return true;
+      }
+      if (pathname === "/api/timeline") sendJson(res, local.timeline);
+      else if (pathname === "/api/world") sendJson(res, { now: requestedEntry.createdAt, run_id: local.world.run_id, run_name: local.world.run_name, trace: local.world });
+      else sendJson(res, local.meta);
+      return true;
+    }
     const replay = await loadRun(requested);
     if (!replay) {
       sendJson(res, { error: requested ? `Run not found: ${requested}` : "No recorded runs in workspace" }, 404);
