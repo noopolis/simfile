@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { LightMapController } from "./lightController.js";
 import { lightDataPalette } from "./lightPalette.js";
@@ -7,6 +7,12 @@ import type { LightFrame, LightWorldInput } from "./lightScene.js";
 
 export interface LightMapProps extends Omit<LightWorldInput, "roomScale"> {
   readonly agentScale?: number;
+  /** A focus request: the map centres on `id` whenever `seq` changes. */
+  readonly focus?: { readonly id: string; readonly seq: number };
+  /** Extra readouts beside the metrics, such as the world index chips. */
+  readonly hudExtra?: ReactNode;
+  /** A card for the bottom-left corner, such as the event at the cursor. */
+  readonly hudBottom?: ReactNode;
   readonly onSelect: (id: string) => void;
   readonly onToggleLabels?: () => void;
   readonly paletteId?: string;
@@ -38,6 +44,9 @@ const formatTick = (tick: number): string => Number.isInteger(tick) ? String(tic
  */
 export function LightMap({
   agentScale = 1,
+  focus,
+  hudBottom,
+  hudExtra,
   nodes,
   onSelect,
   onToggleLabels,
@@ -91,6 +100,10 @@ export function LightMap({
     controllerRef.current?.refreshTheme();
   }, [themeKey]);
 
+  useEffect(() => {
+    if (focus) controllerRef.current?.focus(focus.id);
+  }, [focus?.id, focus?.seq]);
+
   const places = plan ? plan.places.length : rooms.length;
   const palette = lightDataPalette(paletteId);
   const paletteStyle = {
@@ -115,6 +128,7 @@ export function LightMap({
             <span className="hud-metric"><small>Moving</small><b>{summary.moving}</b></span>
             {summary.bodies > 0 ? <span className="hud-metric"><small>Bodies</small><b>{summary.bodies}</b></span> : null}
           </div>
+          {hudExtra}
         </div>
         <div className="stage-hud-slot stage-hud-tr">
           <div className="hud-cluster" aria-label="Map controls">
@@ -130,7 +144,8 @@ export function LightMap({
             ) : null}
           </div>
         </div>
-        <div className="stage-hud-slot stage-hud-bl">
+        {hudBottom ? <div className="stage-hud-slot stage-hud-bl">{hudBottom}</div> : null}
+        <div className="stage-hud-slot stage-hud-br">
           <div className="hud-legend" aria-label="Legend">
             <span><i className="legend-moving" aria-hidden="true" />moving</span>
             <span><i className="legend-resting" aria-hidden="true" />at a place</span>

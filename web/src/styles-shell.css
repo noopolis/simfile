@@ -6,7 +6,7 @@
  */
 .console {
   display: grid;
-  grid-template-rows: 52px minmax(0, 1fr) 68px;
+  grid-template-rows: 52px minmax(0, 1fr) auto;
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -344,7 +344,7 @@
 }
 
 @media (max-width: 520px) {
-  .console { grid-template-rows: 48px minmax(0, 1fr) 104px; }
+  .console { grid-template-rows: 48px minmax(0, 1fr) auto; }
   .console.no-footer { grid-template-rows: 48px minmax(0, 1fr); }
   .console-topbar { gap: 8px; padding: 0 10px; }
   .console-topbar .brand, .console-divider { display: none; }
@@ -354,6 +354,10 @@
   .scrubber-wrap { grid-column: 1 / -1; grid-row: 1; gap: 5px; }
   .transport-controls { grid-column: 1; grid-row: 2; justify-self: start; }
   .replay-trailing { grid-column: 2; grid-row: 2; }
+  .replay-bar.has-activity { grid-template-rows: 40px 30px 58px; }
+  .replay-bar.has-activity .scrubber-wrap { grid-row: 2; }
+  .replay-bar.has-activity .transport-controls,
+  .replay-bar.has-activity .replay-trailing { grid-row: 3; }
   .transport-controls .icon-button { width: 29px; min-width: 29px; }
   .play-button { width: 34px; margin: 0 1px; }
   .console .speed-toggle .speed-icon { display: none; }

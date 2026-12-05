@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Icon, ReplayBar, SpeedMenu } from "../shell/index.js";
+import { ActivityStrip, Icon, ReplayBar, SpeedMenu } from "../shell/index.js";
+import { activityBuckets, bucketIndexAt, type ActivityItem } from "./activityModel.js";
 import type { ViewerSpatialSample } from "./types.js";
 import {
   publishPlaybackDiagnostics,
@@ -25,6 +26,8 @@ import {
 } from "./spatialPlayback.js";
 
 interface SpatialPlaybackControlsProps {
+  /** Recorded happenings on the world clock, drawn as the activity strip. */
+  activity?: readonly ActivityItem[];
   live?: boolean;
   onTick: (tick: number) => void;
   runId: string;
@@ -39,6 +42,7 @@ const prefersReducedMotion = (): boolean =>
   && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
 export function SpatialPlaybackControls({
+  activity,
   live = false,
   onTick,
   runId,
@@ -193,6 +197,10 @@ export function SpatialPlaybackControls({
     };
   }, [followingLive, liveDrain, playback.playing, speed, tickDurationMs]);
 
+  const buckets = useMemo(() => activity
+    ? activityBuckets(activity, samples[0]?.tick ?? 0, samples.at(-1)?.tick ?? 0)
+    : [], [activity, samples]);
+
   if (samples.length === 0) return null;
 
   const goLive = () => {
@@ -230,6 +238,13 @@ export function SpatialPlaybackControls({
 
   return (
     <ReplayBar
+      activity={buckets.length > 0 ? (
+        <ActivityStrip
+          buckets={buckets}
+          cursorIndex={bucketIndexAt(buckets, playback.tick)}
+          onSeek={(bucket) => scrubTo(Math.max(0, samples.findLastIndex((sample) => sample.tick <= bucket.toTick)))}
+        />
+      ) : undefined}
       current={`tick ${formatTick(playback.tick)}`}
       end={`tick ${formatTick(samples[lastFrame]?.tick ?? 0)}`}
       label="Spatial replay controls"

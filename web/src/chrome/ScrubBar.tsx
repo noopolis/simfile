@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 
 import {
   jumpEnd,
@@ -23,6 +23,8 @@ import {
 } from "./playbackCadence.js";
 
 export interface ScrubBarProps {
+  /** The activity strip shown above the controls. */
+  readonly activity?: React.ReactNode;
   readonly firstTick?: number;
   readonly lastTick?: number;
   readonly onPresentationTickChange?: (tick: number | undefined) => void;
@@ -76,6 +78,7 @@ const phaseBandTone = (phase: string, index: number): number => {
  * seed declaration.
  */
 export function ScrubBar({
+  activity,
   firstTick,
   lastTick,
   onPresentationTickChange,
@@ -102,7 +105,10 @@ export function ScrubBar({
     [timeline, firstTick, lastTick, tickDurationMs, speed],
   );
   const currentEvent = timeline?.events[cursor];
-  const phaseBands = useMemo(() => (timeline ? derivePhaseBands(timeline.events) : []), [timeline]);
+  const phaseBands = useMemo(
+    () => (timeline ? derivePhaseBands(timeline.events).filter((band) => typeof band.phase === "string" && band.phase.length > 0) : []),
+    [timeline],
+  );
   const clockReadout = useMemo(() => (timeline ? currentClockReadout(timeline.events, cursor) : undefined), [timeline, cursor]);
   const spreadDots = useMemo(
     () => (timeline && seedSpreadEventIds ? spreadDotEvents(timeline.events, seedSpreadEventIds) : []),
@@ -196,6 +202,7 @@ export function ScrubBar({
 
   return (
     <ReplayBar
+      activity={activity}
       current={clockReadout ? `tick ${clockReadout.tick}` : `step ${cursor}`}
       end={max}
       scrubber={(

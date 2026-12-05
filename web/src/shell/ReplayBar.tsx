@@ -17,6 +17,7 @@ export interface TransportProps {
 
 /** The one playback footer: icon transport, a labelled scrubber and the speed control. */
 export function ReplayBar({
+  activity,
   current,
   end,
   label = "Replay controls",
@@ -25,6 +26,8 @@ export function ReplayBar({
   status,
   transport,
 }: {
+  /** An optional strip above the controls, such as the activity bars. */
+  activity?: ReactNode;
   current: ReactNode;
   end: ReactNode;
   label?: string;
@@ -34,7 +37,8 @@ export function ReplayBar({
   transport: TransportProps;
 }) {
   return (
-    <footer aria-label={label} className="replay-bar">
+    <footer aria-label={label} className={activity ? "replay-bar has-activity" : "replay-bar"}>
+      {activity ? <div className="replay-activity">{activity}</div> : null}
       <div className="transport-controls">
         <button aria-label="Jump to start" className="icon-button" disabled={transport.atStart} onClick={transport.onJumpStart} title="Jump to start" type="button">
           <Icon name="jumpStart" />

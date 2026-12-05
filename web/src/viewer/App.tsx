@@ -1,6 +1,9 @@
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { ConsoleShell, ConsoleTopbar, LibraryNav, useConsoleNav } from "../shell/index.js";
-import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
+import { ConsoleShell, ConsoleTopbar, useConsoleNav } from "../shell/index.js";
+import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerLedgerFact, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
+import { causeChain } from "./activityModel.js";
+import { CauseCard } from "./CauseCard.js";
+import { WorldIndexChips } from "./WorldIndexChips.js";
 import { WorldMapStage } from "./WorldMapStage.js";
 import { SpatialPlaybackControls } from "./SpatialPlaybackControls.js";
 import { replayModeErrorHeadline, replayMissingArtifactMessage, isReplayWorldError } from "./traceFixture.js";
@@ -75,7 +78,8 @@ export const SimfileViewerApp = () => {
   const sceneRenderSettings = useDeferredValue(renderSettings);
   const [paletteId, setPaletteId] = useState("violet");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const { closeOnNarrow, navOpen, toggleNav } = useConsoleNav();
+  const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
+  const { closeOnNarrow } = useConsoleNav();
   const hasSpatialSamplesRef = useRef(false);
 
   useEffect(() => {
@@ -157,6 +161,24 @@ export const SimfileViewerApp = () => {
     setRenderSettings((current) => ({ ...current, showLabels: !current.showLabels }));
   }, []);
   const library = useMemo(() => buildWorldLibrary(world?.nodes ?? []), [world]);
+  const activity = useMemo(() => (world?.facts ?? [])
+    .filter((fact) => fact.kind !== "clock.sync")
+    .map((fact) => ({ agentic: fact.provenance === "agentic", tick: fact.tick })), [world]);
+  const factsById = useMemo(() => new Map((world?.facts ?? []).map((fact) => [fact.event_id, fact] as const)), [world]);
+  const causeCard = useMemo(() => {
+    const facts = world?.facts ?? [];
+    let latest: ViewerLedgerFact | undefined;
+    for (const fact of facts) {
+      if (fact.kind !== "clock.sync" && fact.tick <= tick) latest = fact;
+    }
+    if (!latest) return null;
+    return (
+      <CauseCard
+        chain={causeChain(latest.event_id, factsById, (cause, id) => ({ actor: cause.actor, id, type: cause.kind }))}
+        event={{ actor: latest.actor, tickLabel: `tick ${latest.tick}`, text: latest.detail, type: latest.kind }}
+      />
+    );
+  }, [factsById, tick, world]);
   const skinOptions = skins?.options.length
     ? viewerSkins.filter((skin) => skins.options.some((option) => option.id === skin.id))
     : viewerSkins;
@@ -172,8 +194,7 @@ export const SimfileViewerApp = () => {
     <ConsoleTopbar
       detailsOpen={detailsOpen}
       kicker={kicker}
-      navOpen={navOpen}
-      {...(world ? { onToggleDetails: () => setDetailsOpen((open) => !open), onToggleNav: toggleNav } : {})}
+      {...(world ? { onToggleDetails: () => setDetailsOpen((open) => !open) } : {})}
       status={{ label: livePlayback ? "Live" : "Recorded replay", live: livePlayback }}
       title={title}
     />
@@ -218,7 +239,10 @@ export const SimfileViewerApp = () => {
   const selectNode = (id: string) => {
     setSelectionId(id);
     setDetailsOpen(true);
-    closeOnNarrow();
+  };
+  const pickNode = (id: string) => {
+    selectNode(id);
+    setFocus((current) => ({ id, seq: (current?.seq ?? 0) + 1 }));
   };
 
   return (
@@ -245,6 +269,7 @@ export const SimfileViewerApp = () => {
       ) : null}
       footer={world.spatialSamples.length > 0 ? (
         <SpatialPlaybackControls
+          activity={activity}
           live={livePlayback}
           onTick={setTick}
           runId={runId}
@@ -252,25 +277,14 @@ export const SimfileViewerApp = () => {
           tickDurationMs={world.tickDurationMs}
         />
       ) : undefined}
-      nav={(
-        <LibraryNav
-          footer={{
-            onClick: () => setDetailsOpen(true),
-            summary: `${world.ledgerRows.length} recorded events`,
-            title: "Run details",
-          }}
-          groups={library}
-          heading="World"
-          onSelect={selectNode}
-          searchLabel="Search places and agents"
-          selectedId={selectedNode.id}
-        />
-      )}
-      navOpen={navOpen}
+      navOpen={false}
       onCloseNav={closeOnNarrow}
       stage={(
         <div className="console-stage">
           <WorldMapStage
+            {...(focus ? { focus } : {})}
+            hudBottom={causeCard}
+            hudExtra={<WorldIndexChips groups={library} onPick={pickNode} selectedId={selectedNode.id} />}
             nodes={world.nodes}
             onSelect={selectNode}
             onToggleLabels={toggleLabels}

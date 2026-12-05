@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { LightMap } from "./lightMap/index.js";
 import type { RenderSettings } from "./renderSettings.js";
@@ -8,6 +8,9 @@ import { selectWorldMapRenderer } from "./worldMapRendererCatalog.js";
 import { buildWorldMapRendererFrame } from "./worldMapRendererFrame.js";
 
 interface WorldMapStageProps {
+  focus?: { id: string; seq: number };
+  hudExtra?: ReactNode;
+  hudBottom?: ReactNode;
   nodes: ViewerNode[];
   onSelect: (id: string) => void;
   onToggleLabels: () => void;
@@ -29,6 +32,9 @@ interface WorldMapStageProps {
  * project brings one; otherwise the built-in light map does.
  */
 export const WorldMapStage = memo(function WorldMapStage({
+  focus,
+  hudBottom,
+  hudExtra,
   nodes,
   onSelect,
   onToggleLabels,
@@ -75,6 +81,9 @@ export const WorldMapStage = memo(function WorldMapStage({
     <div className="map-stage">
       <LightMap
         agentScale={renderSettings.agentScale}
+        {...(focus ? { focus } : {})}
+        hudBottom={hudBottom}
+        hudExtra={hudExtra}
         nodes={nodes}
         onSelect={onSelect}
         onToggleLabels={onToggleLabels}

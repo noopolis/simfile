@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 
 import { GenericMetricsStage } from "./GenericMetricsStage.js";
 import type { RunTimeline } from "../store/timeline.js";
@@ -89,6 +89,10 @@ export interface DefaultRunStageProps {
   readonly onPrimarySurfaceOwnershipChange?: (surfaces: readonly ViewerPrimarySurface[]) => void;
   readonly onSelect: (id: string) => void;
   readonly onToggleLabels?: () => void;
+  /** Focus request and extra map readouts, passed to the light map. */
+  readonly focus?: { readonly id: string; readonly seq: number };
+  readonly hudExtra?: ReactNode;
+  readonly hudBottom?: ReactNode;
   /** The node the light map highlights; defaults to `selectedNode`. Empty highlights nothing. */
   readonly mapSelectionId?: string;
   readonly paletteId?: string;
@@ -198,6 +202,9 @@ export function DefaultRunStage({
   onPrimarySurfaceOwnershipChange,
   onSelect,
   onToggleLabels,
+  focus,
+  hudBottom,
+  hudExtra,
   mapSelectionId,
   paletteId,
   plan,
@@ -255,6 +262,9 @@ export function DefaultRunStage({
     return (
       <div className="default-stage">
         <LightMap
+          {...(focus ? { focus } : {})}
+          hudBottom={hudBottom}
+          hudExtra={hudExtra}
           nodes={nodes}
           onSelect={onSelect}
           {...(onToggleLabels ? { onToggleLabels } : {})}

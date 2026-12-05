@@ -7,6 +7,7 @@ import {
   membraneForRepresentative,
   setActivePanel,
   setOpenPortals,
+  setSelection,
   useTimelineStore,
 } from "../store/timeline.js";
 import { applyDeepLink, parseDeepLink, startDeepLinkSync } from "../store/deepLink.js";
@@ -33,7 +34,10 @@ import { buildViewerWorld, viewerSkins } from "./worldModel.js";
 import { buildWorldMapRendererFrame } from "./worldMapRendererFrame.js";
 import { selectWorldMapRenderer, worldMapPresentationTick } from "./worldMapRendererCatalog.js";
 import { hasMeaningfulConversation, initialReplayPanel } from "./replayPanel.js";
+import { useRunActivity } from "./RunActivity.js";
 import { useRunRecords } from "./useRunRecords.js";
+import { WorldIndexChips } from "./WorldIndexChips.js";
+import { buildWorldLibrary } from "./worldLibrary.js";
 import "../styles-replay.css";
 
 const ignoreSelection = (): void => {};
@@ -134,6 +138,15 @@ export function RunReplayShell() {
       || eventsForElement(timeline, node.scope).length > 0;
     if (hasDetails) focusAndOpenPortal(node.scope);
   }, [timeline, world]);
+  const activity = useRunActivity(timeline?.events, cursor, activeTick);
+  const worldIndex = useMemo(() => buildWorldLibrary(world?.nodes ?? []), [world]);
+  const [mapFocus, setMapFocus] = useState<{ id: string; seq: number } | undefined>();
+  const pickWorldNode = useCallback((id: string) => {
+    const node = world?.nodes.find((candidate) => candidate.id === id);
+    if (node) setSelection(node.scope);
+    handleSelectWorldNode(id);
+    setMapFocus((current) => ({ id, seq: (current?.seq ?? 0) + 1 }));
+  }, [handleSelectWorldNode, world]);
   const sidebarFrame = useMemo(() => {
     if (!world || !selectedNode || !timeline) return undefined;
     return buildWorldMapRendererFrame({
@@ -206,6 +219,9 @@ export function RunReplayShell() {
               extensionIdentities={world.viewerExtensionIdentities}
               nodes={world.nodes}
               onSelect={handleSelectWorldNode}
+              {...(mapFocus ? { focus: mapFocus } : {})}
+              hudBottom={activity.card}
+              hudExtra={<WorldIndexChips groups={worldIndex} onPick={pickWorldNode} selectedId={world.nodes.find((node) => node.scope === selection)?.id} />}
               mapSelectionId={world.nodes.find((node) => node.scope === selection)?.id ?? ""}
               onToggleLabels={() => setMapView((view) => ({ ...view, showLabels: !view.showLabels }))}
               paletteId={mapView.paletteId}
@@ -285,6 +301,7 @@ export function RunReplayShell() {
       details={details}
       footer={hasActiveRun && timeline ? (
         <ScrubBar
+          activity={activity.strip}
           firstTick={spatialTickSpan.firstTick} lastTick={spatialTickSpan.lastTick}
           onPresentationTickChange={setPresentationTick} presentationTickAtCursor={presentationTickAtCursor}
           seedSpreadEventIds={spreadDotIds} tickDurationMs={worldTrace?.tick_duration_ms}

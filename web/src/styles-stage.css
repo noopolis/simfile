@@ -151,3 +151,51 @@ button.hud-pill:hover { background: rgba(255, 255, 255, 0.07); color: var(--ink)
   .hud-metrics { gap: 12px; padding: 6px 11px; }
   .hud-legend .hud-hint { display: none; }
 }
+
+/* The world index: chips that open a searchable popover over the map. */
+.index-chips { position: relative; pointer-events: auto; }
+.index-count { margin-left: 2px; color: var(--accent-hi); font: 500 12px var(--mono); }
+.hud-pill[aria-expanded="true"] { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+
+.index-popover {
+  position: absolute;
+  z-index: 12;
+  top: calc(100% + 8px);
+  left: 0;
+  display: grid;
+  gap: 8px;
+  width: 280px;
+  max-height: min(420px, 60vh);
+  padding: 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.index-rows { min-height: 0; overflow: auto; }
+
+/* The cause card: the event at the cursor and its recorded causes. */
+.cause-card {
+  display: grid;
+  gap: 4px;
+  max-width: min(460px, calc(100vw - 48px));
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(11, 15, 22, 0.82);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.cause-card-head { display: flex; align-items: center; gap: 10px; }
+.cause-tag { padding: 1px 6px; border: 1px solid var(--line-bright); border-radius: 4px; color: var(--sub); font: 500 10px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.cause-time { color: var(--mute); font: 500 11px var(--mono); }
+.cause-title { margin: 0; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.cause-title b { font-weight: 560; }
+.cause-text { color: var(--sub); }
+.cause-chain { margin: 0; overflow: hidden; color: var(--accent-hi); font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.cause-label { color: var(--accent); }
+.cause-none { color: var(--faint); }
+@media (max-width: 680px) { .stage-hud-br .hud-legend { display: none; } }

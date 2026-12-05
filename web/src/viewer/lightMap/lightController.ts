@@ -116,6 +116,24 @@ export class LightMapController {
     this.schedule();
   }
 
+  /** Centres the map on a place, walker or body by id, zooming in a little if the view is wide. */
+  focus(id: string): void {
+    if (!this.scene || this.viewport.width === 0) return;
+    const place = this.scene.places.find((candidate) => candidate.id === id);
+    const actor = this.frame?.actors.find((candidate) => candidate.id === id);
+    const body = this.frame?.bodies.find((candidate) => candidate.id === id || candidate.nodeId === id);
+    const target = actor ?? body ?? place;
+    if (!target) return;
+    const scale = Math.max(this.camera.scale, this.fitted.scale * 1.6);
+    this.camera = {
+      ox: this.viewport.width / 2 - target.x * scale,
+      oy: this.viewport.height / 2 + target.y * scale,
+      scale,
+    };
+    this.userMoved = true;
+    this.schedule();
+  }
+
   fit(): void {
     this.userMoved = false;
     this.refit(true);
