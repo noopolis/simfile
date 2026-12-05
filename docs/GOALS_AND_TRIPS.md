@@ -29,41 +29,34 @@ are *departure time choice* in *activity-based models* (MATSim, ActivitySim).
 ## What exists today
 
 - `routes` have `from`, `to`, a required `travel_ticks` and an optional
-  `walk`, `ride` or private `clearance` course (`src/schema/movement.ts`).
+  `walk`, `ride` or `clearance` course (`src/schema/movement.ts`). A walk's
+  pace is its length divided by `travel_ticks`; there is no walking speed.
 - Departures come only from the rule action `move`, usually a `fire: once`
-  rule on a clock condition (`examples/tram-street/Simfile`). That is a script.
-- A walk's pace is its length divided by `travel_ticks` (`startWalk` in
-  `src/runtime/clearance-world.ts`). There is no walking speed.
-- Trips already run late: crowd holds, closures (wait or detour), waiting for
-  the next vehicle and a full standing place all push `arrivalTick` back
-  (`clearance-world.ts`, `step-tick.ts`, `scheduled-services.ts`). Services
-  have no rider capacity.
+  rule on a clock condition (`examples/tram-street/Simfile`): a script.
+- Trips already run late: crowd holds, closures, waiting for the next vehicle
+  and a full standing place push `arrivalTick` back (`clearance-world.ts`,
+  `step-tick.ts`, `scheduled-services.ts`). Services have no rider capacity.
 - Walks take the shortest way between map points, with ordered `through`
   points. Places have only `label` and `kind`.
-- `world.grants` gives each participant an entity, senses and affordances. The
-  world server exposes `world_observe`, `world_affordances`, `world_act` and
-  more over JSON and MCP and refuses ungranted senses. `world_observe` takes
-  only a sense address, no query input.
-- The live `world.act` grammar is `variable:set` on a `fed_by` variable; there
-  is no movement act. Draws use `SHA-256(run_seed:generator_id:tick:draw)`.
-- One clock: sim time is `tick * sim_per_tick`, time of day is sim time modulo
-  24 hours, so sim time 0 is 00:00 of day 0 (`src/runtime/clock.ts`).
-- Rules and probes react to events through `event:` atoms with `actor`,
-  `target` and `scope` filters (`src/schema/model.ts`).
-- Event ids are `simfile:<run>:<seq>`; the emitter carries a `stream_id`
-  (today always `world`) and a per-stream `seq` (`src/ledger/stable.ts`).
-  Stele checks `seq` contiguity per `(run, system, stream)`
-  (`stele/src/seq.ts`; `spawnfile/specs/CAUSAL.md`).
-- Identifiers match `[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*`
-  (`src/schema/identifier.ts`). Foot interest regions exist only for walkers
-  under `navigation.foot_spacing` (`src/runtime/foot-interest.ts`).
+- `world.grants` gives a participant an entity, senses and affordances; the
+  world server serves `world_observe` (a sense address, no query input),
+  `world_affordances` and `world_act` over JSON and MCP and refuses ungranted
+  senses. The only live act is `variable:set` on a `fed_by` variable.
+- One clock: sim time is `tick * sim_per_tick` and time of day is sim time
+  modulo 24 hours (`src/runtime/clock.ts`). Draws use
+  `SHA-256(run_seed:generator_id:tick:draw)`.
+- Rules and probes take `event:` atoms with `actor`, `target` and `scope`
+  filters (`src/schema/model.ts`).
+- Event ids are `simfile:<run>:<seq>`; the emitter has a `stream_id` (the
+  runtime writes `world`) and a per-stream `seq` (`src/ledger/stable.ts`).
+  Stele checks contiguity per `(run, system, stream)` (`stele/src/seq.ts`).
+- Identifiers match `[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*`. Foot interest regions
+  exist only under `navigation.foot_spacing` (`src/runtime/foot-interest.ts`).
 
 ## The behavior contract
 
 Every actor with goals has a **policy**. All three kinds get the same
-situation, the same acts and the same **notices** (see "Notices").
-
-What a policy receives (one **situation**):
+situation, acts and **notices**. A policy receives one **situation**:
 
 - `now`: the simulated time, tick and day.
 - `senses`: its granted senses only, in the `simfile.numeric-observation.v1`
@@ -76,7 +69,7 @@ What a policy receives (one **situation**):
   Mechanical only; an agent keeps its memory in Mneme.
 - `draws`: stochastic policies only, a seeded stream.
 
-What a policy returns:
+It returns:
 
 - **acts**, each the `world_act` envelope: affordance, target, typed input.
   Movement is `affordance:go` with `to` and optional `through`, `route`,
@@ -112,36 +105,41 @@ Nothing tells any actor about a closure "ahead" that it cannot sense.
   observes. Simfile never wakes an agent (DESIGN rule 7); its runtime wakes
   on its own schedule, and reaction speed is part of its cognition.
 
-## Time model
+## Goals and time
+
+A goal is a place and a time, held by the actor, never a departure order:
+`at` (a place, a cohort anchor such as `work`, or weighted places), `by`,
+`early`, `late`, `give_up`, `not_before`, `days`, `through` (required
+waypoints, in order) and `stay` (how long to remain).
 
 - **One world clock**, Simfile's `clock`. Day `d` is
   `floor(sim_time / 24h)`; clock times (`"09:00"`) are times of day.
-- **Recurrence.** A goal repeats daily by default. `days: {every: 7, on: [0,
-  1, 2, 3, 4]}` limits it to days with `d mod every` in `on`, with no named
-  weekdays in the schema.
-- **Instances.** Each goal opens one instance per active day. It opens at its
-  `not_before`, else when the previous goal of the day ends (arrival plus
-  `stay`), else at 00:00 of `d`. Its deadline is the first `by` at or after
-  the opening, so "home by 01:00, not before 23:00" crosses midnight.
-- **Outcomes.** Arriving in `[by - early, by + late]` is `goal.met`, later
-  but before the deadline plus `give_up` is `goal.late` (minutes late), and an
-  instance still open at the deadline plus `give_up` ends `goal.missed`.
-  `give_up` defaults to 1h, so a silent agent's goal always ends. A trip still
-  under way continues; only the goal closes.
-- **Draw keys** carry the day: per-member, per-day goal draws use
+- **Recurrence.** Goals repeat daily. `days: {every: 7, on: [0, 1, 2, 3, 4]}`
+  keeps days with `d mod every` in `on`; the schema names no weekdays.
+- **Instances.** A goal opens one instance per active day: at `not_before`,
+  else when the day's previous goal ends (arrival plus `stay`), else at 00:00.
+  Its deadline is the first `by` at or after the opening, so "home by 01:00,
+  not before 23:00" crosses midnight.
+- **Outcomes.** Arriving in `[by - early, by + late]` is `goal.met`; after
+  `by + late` but before `by + give_up` is `goal.late` (minutes late); still
+  open at `by + give_up` ends `goal.missed`. `give_up` (at least `late`,
+  default 1h) means a silent agent's goal always ends. A trip under way
+  continues; only the goal closes.
+- **Draw keys** carry the day:
   `SHA-256(run_seed:goal:<cohort>:<index>:<goal>:<day>:<key>)`.
 
 Known practice: *schedule delay* cost (Vickrey, Small), the early and late
 penalties MATSim scores plans with.
 
-## Goals
+## Values, ranges and bounds
 
-A goal is a place and a time, held by the actor, never a departure order.
-
-- `at`: a place, an anchor name for cohorts (`work`), or weighted places.
-- `by`, `early`, `late`, `give_up`, `not_before`, `days`: as in "Time model".
-- `through`: required waypoints, in order.
-- `stay`: how long to remain, which opens the next goal.
+- A field's declared type picks the parser for it and its range arguments:
+  durations (`8m`, `1.5h`), clock times (`"11:00"`, read as seconds of the
+  day) or numbers. A range mixing forms is rejected.
+- Ranges use the frozen distributions (`uniform`, `normal`, `exponential`).
+  Every drawn value is clamped to the field's declared bounds (stays and
+  margins at least 0, `walk_speed` within 0.3 to 3 m/s), so no draw is
+  negative or zero. A new shape (lognormal) would need a spec bump.
 
 ## Deciding when to leave
 
@@ -174,17 +172,25 @@ Connection Scan Algorithm for timetabled legs.
   (`dwell_ticks`, `travel_ticks`, hours) and closures older than its
   `latency`. It never knows crowds, live vehicle positions or the future.
 - **Quality.** Its error is what it does not model: crowds, holds, skipped
-  stops, fresh closures. Optional `error` noise uses the instrument's own
-  stream, so adding a planner changes no other draw.
+  stops, fresh closures. Optional `error` noise draws from
+  `SHA-256(run_seed:<instrument>:<snapshot seq>:<query hash>:<draw>)`, so the
+  same query against the same snapshot always gets the same answer, and
+  adding a planner changes no other draw.
+- **Cost.** Answers are cached per snapshot and query; a new snapshot is a
+  notice, so a policy re-asks at most once per `refresh`, and members with
+  the same query share one answer.
 - **Recorded.** Every `refresh` it publishes what it knows as one mechanical
   ledger event, `instrument.published`, naming the tick it sampled. An answer
   (legs, departure time, duration for `from`, `to`, `through`, `arrive_by`)
   is a pure function of that snapshot and the query and carries a lookup id.
-  A lookup that leads to a decision is recorded: when a `go` act or a
-  mechanical departure names the lookup, the world first ledgers
-  `instrument.answered` (query, answer, snapshot event) in the trip's stream
-  and the departure cites it as its cause. Lookups that lead nowhere stay
-  unrecorded, per the ambient rule.
+  A lookup that leads to a decision is recorded: when a `go` act (agents pass
+  `lookup`) or a mechanical departure names the lookup, the world first
+  ledgers `instrument.answered` (query, answer, snapshot event) in the trip's
+  stream (so a crowd trip's lookup is withheld with it under `crowd`) and the
+  departure cites it as its cause. Lookups that lead nowhere stay unrecorded,
+  per the ambient rule. A lookup id is valid until two snapshots later; an
+  act citing an expired one still moves, without the cause, and its result
+  says `lookup_expired`.
 - **Wired** as `sense:instrument/<id>`, granted like any sense, reached by
   agents over the world server MCP. Queries need a bounded, schema-checked
   `input` on `world_observe` for senses that declare one (planned).
@@ -214,6 +220,13 @@ the preference.
   `mode` registers the ride as today.
 - **Overrides (exists).** A declared route still wins, with its own
   `travel_ticks`; `route:` on `go` selects it.
+
+Precedence, per leg (a `through` splits a trip into legs): a `route` named on
+`go`, else a declared route for that pair and mode, else a derived walk or
+ride. A named route must pass the waypoints, or the act is rejected. Speed:
+the member's drawn `walk_speed`, else the cohort's, else `movement`'s; it
+applies only to derived walks. The planner uses the asking actor's own speed
+(passed in the query, not truth) and each declared route's `travel_ticks`.
 
 ## Cohorts
 
@@ -264,18 +277,16 @@ systems, with *cognitive level of detail* deciding who gets a mind.
 
 A crowd member becomes a player at a tick.
 
-- **In the file** (before a run): Noopolis writes an actor, for example
-  `anouk`, with `from: commuters.1432`. The cohort skips that index; the actor
-  starts with the member's setup draws (anchors, parameters). No history.
-- **During a run**: promotion is an external input event, `actor.promoted`
-  (`member`, new `actor` id, tick), pinned on replay like any external input.
-  At that tick Simfile recomputes the member's trips so far by replaying from
-  the seed and pinned inputs, writes them to the run's exports, and ledgers
-  the member's habit store and a digest of that history in the
-  `actor.promoted` result. From then on the body moves as the new actor in
-  the `world` stream, and the cohort skips the index.
-- Spawnfile seeds the new agent's memory from that export (through Mneme);
-  Simfile never writes memory.
+- **Before a run**, Noopolis writes an actor (`anouk`) with
+  `from: commuters.1432`; the cohort skips that index and the actor keeps the
+  member's setup draws. There is no history.
+- **During a run**, promotion is an external input event, `actor.promoted`
+  (`member`, new `actor` id, tick), pinned on replay. At that tick Simfile
+  recomputes the member's trips so far from the seed and pinned inputs into
+  the run's exports, and ledgers the member's habit store and a digest of that
+  history with the event. The body then moves as the new actor in `world`.
+- Spawnfile seeds the agent's memory from that export through Mneme; Simfile
+  never writes memory.
 
 ## Determinism and replay
 
@@ -290,18 +301,25 @@ A crowd member becomes a player at a tick.
 - **Inputs.** Only granted senses, own store, own draws and the clock: never
   truth, the future, another actor's store, wall time, wake cadence or a viewer.
 - **Recording.** Mechanical departures, arrivals and goal outcomes are
-  `provenance: mechanical`, never agent evidence. Agent acts are `agentic`
-  and pinned as replay input, as `world.act` is today.
+  `provenance: mechanical`, never agent evidence. Replay pins every agentic
+  and external input (agent acts, promotions, live data such as an outside
+  weather feed) and re-derives the rest.
+- **Modules are trusted.** Observerfile and TypeScript policies run in
+  process under the world-surface guards (frozen input, synchronous return,
+  validated output), which are not a sandbox: their purity is the author's
+  responsibility, as with `dynamics` providers.
 - **Guarantee.** Same source, seed and pinned inputs give a byte-identical
   canonical ledger for each `trip_detail` setting. A world without goals,
   cohorts or policies runs exactly as today.
 
 ## Ledger detail
 
-Recording every crowd trip would be about 40,000 events a day for 5,000
-members. `navigation.trip_detail`, beside `foot_detail`, chooses how much is
-persisted; a run can override it (`simfile run --trip-detail everyone`,
-planned). It never changes what happens in the run.
+A cohort of 5,000 is a dozen lines against the 1 MiB browser cap, and
+derived walking removes the per-pair route list. But recording every crowd
+trip would be about 40,000 events a day. `navigation.trip_detail`, beside
+`foot_detail`, chooses how much is persisted; a run can override it
+(`simfile run --trip-detail everyone`, planned). Like `foot_detail`, it
+never changes what happens in the run.
 
 **Every event exists in the run.** Rules and probes see every event, with the
 same id, in both settings. `trip_detail` only decides what is written.
@@ -324,9 +342,8 @@ departure:
    or probe (a static check at load time).
 
 This uses places, not foot interest regions, so it works without
-`foot_spacing`. Rule 3 means anything a rule or probe can react to, and so
-anything a persisted rule firing can cite, is in `world`.
-An unfiltered atom (`event: presence.arrived` with no `target`) makes every
+`foot_spacing`. Condition 3 puts anything a rule or probe can react to, and
+so anything a rule firing can cite, in `world`. An unfiltered atom (`event: presence.arrived` with no `target`) makes every
 crowd trip recorded; validation warns about it.
 
 **Settings.**
@@ -345,12 +362,26 @@ pinned inputs, `--trip-detail everyone`), so a reader sees a declared
 omission. Evidence from a `crowd` run matches an `everyone` recompute id for
 id.
 
-## Size cap
+## Fit with the design rules
 
-The browser cap is 1,048,576 UTF-16 code units; a map file does not count.
-A cohort of 5,000 is a dozen lines, and derived walking removes the per-pair
-route list, which grows with the square of the number of places. Run state
-grows with moving members.
+- **Rule 2 (seven primitives).** Goals, policies and cohorts are a movement
+  module over existing places, routes and rules, like the space module; cohort
+  members are the first writer of the dormant entity-lifecycle primitive
+  (spawned on first departure). Rule 3 still applies: two fixtures from
+  different genres before any key ships.
+- **Rule 4 (no general-purpose language).** Module policies live outside the
+  Simfile, referenced by path like `dynamics`; the Simfile itself gains no
+  code. Policy and cohort draws are declared seeded streams built exactly like
+  generator streams; rule 4's "randomness only from stochastic generators"
+  is widened to "only from declared seeded streams".
+- **Rule 5 (no authored interiority).** Goals are world-facing commitments
+  (where, by when); habit is a travel-time number; parameters are numbers.
+  Built-in policy parameters use neutral names (`margin`, `skip_planner`);
+  names like `rain_tolerance` exist only in authored module schemas, like
+  variable ids.
+- **Rule 10 (frozen vocabularies).** Built-in policy kinds and their parameter
+  schemas, goal outcome kinds, notice kinds, `trip_detail` values and the new
+  event kinds are closed and versioned.
 
 ## YAML surface
 
@@ -369,7 +400,6 @@ policies:
 cohorts:
   commuters:
     count: 800
-    seed: commuters
     policy: punctual
     start: home
     grants:
@@ -412,7 +442,6 @@ policies:
 cohorts:
   tourists:
     count: 300
-    seed: tourists
     policy: wandering
     start: base
     grants:
@@ -475,49 +504,40 @@ world:
 
 ## Build order
 
-Each slice is its own PR with tests beside the code.
+One PR per slice, tests beside the code.
 
-1. **Derived walking.** Place points, `walk_speed`, derived walks. Tests: a
-   derived walk equals a hand-written one; worlds without the keys trace
-   byte-identically. *Done when* tram-street runs with its walk-only routes
-   deleted and the same arrivals.
-2. **Contract, goals, deterministic policy.** `actors`, `goal-seeker`, habit,
-   notices, the time model, goal events, `go` lowered to `move`; agents via
-   the existing `--acts` driver. Tests: same situation, same act; ungranted
-   senses refused; met, late and missed across midnight. *Done when*
+1. **Derived walking**: place points, `walk_speed`. Tests: derived equals
+   hand-written; old worlds byte-identical. *Done when* tram-street runs
+   without its walk-only routes, same arrivals.
+2. **Contract and goals**: `actors`, `goal-seeker`, habit, notices, time
+   model, `go`; agents via `--acts`. Tests: same situation, same act;
+   ungranted senses refused; met, late, missed across midnight. *Done when*
    tram-street's commuters run from goals.
-3. **Route planner.** Snapshots, latency, ride legs, query input on senses,
-   recorded lookups. Tests: no answer reads state newer than `now - latency`;
-   a departure cites its lookup. *Done when* on a closure day the planner user
-   leaves earlier and the habit user arrives late.
-4. **Delays, replanning, waypoints.** Tests: a missed tram makes a goal late;
-   a held walker replans; waypoints pass in order. *Done when* a replay shows a
-   commuter rerouting around a closure.
-5. **Cohorts, stochastic policies, ledger detail.** Counts, params, anchors,
-   spreads, member ids, lazy members, streams, `trip_detail`. Tests: same
-   seed, same day; prefix stability; `world` is byte-identical under `crowd`
-   and `everyone`; Stele finds no gaps in either. *Done when* 5,000 members
-   run in the browser from a file well under the cap.
-6. **Live agents, modules, promotion.** Movement senses and `go` over MCP;
-   Observerfile and TypeScript policies; `actor.promoted`. Tests: a scripted
-   MCP client meets a goal, recorded agentic and pinned on replay; a silent
-   agent's goal ends missed; a promoted member's recomputed history matches an
-   `everyone` run. *Done when* a Daimon player meets a goal in a composed run.
+3. **Route planner**: snapshots, latency, ride legs, query input, recorded
+   lookups. Tests: no answer reads state newer than `now - latency`; same
+   query and snapshot, same answer. *Done when* on a closure day the planner
+   user leaves earlier and the habit user arrives late.
+4. **Delays and waypoints.** Tests: a missed tram makes a goal late; a held
+   walker replans; waypoints in order. *Done when* a replay shows a reroute.
+5. **Cohorts and ledger detail**: params, anchors, spreads, member ids,
+   streams, `trip_detail`. Tests: prefix stability; `world` byte-identical
+   under both settings; no Stele gaps. *Done when* 5,000 members run in the
+   browser well under the cap.
+6. **Live agents, modules, promotion.** Tests: a scripted MCP client meets a
+   goal and replays pinned; a silent agent's goal ends missed; a promoted
+   member's history matches an `everyone` run. *Done when* a Daimon player
+   meets a goal in a composed run.
 
 ## Open questions
 
-Resolved by the owner (2026-12-05):
-
-- **Silent agents.** No fallback; the goal ends `goal.missed`.
-- **Planner lookups.** Lookups that lead to a decision are ledgered and cited
-  as the departure's cause.
-- **Crowd events.** `trip_detail: crowd` by default, `everyone` per run.
-
-Still open:
+Resolved by the owner (2026-12-05): a silent agent has no fallback; lookups
+that lead to a decision are ledgered and cited; `trip_detail: crowd` by
+default, `everyone` per run.
 
 1. **Mode choice.** Does `goal-seeker` pick among planner options by time
    only, or by declared mode weights (weather add-on open question 4)?
 2. **Soft waypoints.** Required only, or "the park, unless it costs ten
    minutes more"?
-3. **Kernel rules.** Cohorts wake the dormant entity-lifecycle primitive.
-   Which two fixtures from different genres admit these keys?
+3. **Fixtures.** Which two fixtures from different genres admit these keys?
+4. **Stele.** Should Stele learn a "withheld" stream status from the manifest,
+   beyond simply not seeing the stream?
