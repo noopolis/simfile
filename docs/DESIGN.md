@@ -1581,6 +1581,8 @@ Boundaries, named so nobody discovers them by surprise:
 
 ## The Space Module (Designed, Deferred)
 
+Goals, trips, cohorts and the one behavior contract for every actor are designed in [GOALS_AND_TRIPS.md](GOALS_AND_TRIPS.md).
+
 Space, for speaking agents, is who you can currently hear and how long until
 you can hear someone else. The world model is borrowed whole from the oldest
 corpus in gaming — the MUD / text-adventure tradition (Zork, LambdaMOO):
