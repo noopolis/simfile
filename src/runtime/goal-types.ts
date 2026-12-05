@@ -2,6 +2,8 @@
 // told has changed, and what it can do. Mechanical policies and external agents get
 // exactly these values; only who reads them differs.
 
+import type { PlannerObservation } from "./route-planner.js";
+
 export const SECONDS_PER_DAY = 86_400;
 
 /** Simulated time as a policy reads it: the tick, seconds since the run began, and the day. */
@@ -46,22 +48,26 @@ export type HereObservation =
 export interface ActorObservations {
   "sense:agenda"?: AgendaObservation;
   "sense:here"?: HereObservation;
+  /** A wired route planner's latest snapshot. */
+  [instrument: `sense:instrument/${string}`]: PlannerObservation | undefined;
 }
 
 /** A change in a granted sense. The kinds are closed and versioned. */
 export const NOTICE_KINDS = [
   "goal.added", "goal.opened", "goal.met", "goal.late", "goal.missed",
-  "here.left", "here.arrived", "here.held", "here.moving"
+  "here.left", "here.arrived", "here.held", "here.moving", "instrument.published"
 ] as const;
 export type NoticeKind = typeof NOTICE_KINDS[number];
 
 export interface Notice {
   kind: NoticeKind;
-  sense: "sense:agenda" | "sense:here";
+  sense: "sense:agenda" | "sense:here" | `sense:instrument/${string}`;
   goal?: number;
   day?: number;
   place?: string;
   hold?: string;
+  /** A planner's new snapshot. */
+  snapshot?: number;
 }
 
 /** The way id of the walk derived from the map; declared routes are chosen by their own ids. */
@@ -73,6 +79,8 @@ export interface GoInput {
   route?: string;
   /** The first way of this mode. */
   mode?: string;
+  /** A planner answer this go follows: recorded and cited as the departure's cause. */
+  lookup?: string;
 }
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */

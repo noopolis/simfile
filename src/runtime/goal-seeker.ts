@@ -1,7 +1,8 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
 import { normalQuantile } from "../kernel/stochastic.js";
 import type { GoalSeekerPolicy } from "../schema/goals.js";
-import type { AgendaEntry, Decision, Situation, TravelOption } from "./goal-types.js";
+import type { AgendaEntry, Decision, GoAct, Situation, TravelOption } from "./goal-types.js";
+import type { PlannerAnswer, PlannerQueryInput } from "./route-planner.js";
 
 const DEFAULT_LEARN = 0.5;
 
@@ -19,6 +20,13 @@ export type PolicyDraw = (key: string) => number;
 export interface PublicMap {
   secondsPerTick: number;
   options(from: string, to: string): readonly TravelOption[];
+}
+
+/** The route planner a goal_seeker with `estimate: planner` asks, through its granted sense. */
+export interface PlannerAccess {
+  ask(input: PlannerQueryInput): PlannerAnswer | null;
+  /** The modes ways in this world can have. */
+  modes: readonly string[];
 }
 
 export interface CompiledGoalSeeker {
@@ -54,6 +62,37 @@ export const learnHabit = (store: HabitStore, key: string, prior: number, actual
 
 const deadline = (entry: AgendaEntry): number => entry.by ?? entry.opens!;
 
+/** The act that sets off on an answer's first leg, citing its lookup. */
+const follow = (answer: PlannerAnswer): GoAct =>
+  ({ affordance: "affordance:go", input: { to: answer.legs[0]!.to, route: answer.legs[0]!.way, lookup: answer.lookup } });
+
+/**
+ * With a planner: for each mode it prefers, the journey leaving last that still arrives by
+ * `by - ahead` (or, when that has passed or the goal has no `by`, the one arriving first from
+ * now); the least of the time it must leave ahead divided by the preference of the journey's
+ * first ridden mode wins. Journeys that still arrive in time beat late ones.
+ */
+const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situation: Situation, target: AgendaEntry,
+  ahead: number, refused: ReadonlySet<string>): { answer: PlannerAnswer; leaveAt: number } | undefined => {
+  const now = situation.now.sim_time, earliest = Math.max(now, target.opens!);
+  const arriveBy = target.by === undefined ? undefined : target.by - ahead;
+  let best: { answer: PlannerAnswer; leaveAt: number; late: boolean; cost: number } | undefined;
+  for (const mode of [...planner.modes].sort()) {
+    if (policy.preference(mode) <= 0) continue;
+    let answer = arriveBy === undefined ? null : planner.ask({ to: target.at, arrive_by: arriveBy, mode });
+    if (!answer || answer.depart < earliest) answer = planner.ask({ to: target.at, depart_at: earliest, mode });
+    const first = answer?.legs[0];
+    if (!answer || !first || refused.has(`${first.to}>${first.way}`)) continue;
+    const ridden = answer.legs.find((leg) => leg.mode !== "walk")?.mode ?? "walk";
+    const preference = policy.preference(ridden);
+    if (preference <= 0) continue;
+    const leaveAt = Math.max(earliest, answer.depart), late = arriveBy !== undefined && answer.arrive > arriveBy;
+    const cost = ((late || arriveBy === undefined ? answer.arrive : arriveBy) - leaveAt) / preference;
+    if (!best || (best.late && !late) || (best.late === late && cost < best.cost)) best = { answer, leaveAt, late, cost };
+  }
+  return best;
+};
+
 /**
  * The built-in goal_seeker. It works toward the open or coming goal with the earliest
  * deadline that is somewhere else, picks the way whose estimate (its habit, else the
@@ -66,7 +105,8 @@ export const decideGoalSeeker = (
   map: PublicMap,
   situation: Situation,
   store: HabitStore,
-  draw: PolicyDraw
+  draw: PolicyDraw,
+  planner?: PlannerAccess
 ): Decision => {
   const here = situation.senses["sense:here"], agenda = situation.senses["sense:agenda"];
   if (!here || !agenda || !("place" in here) || !situation.affordances.includes("affordance:go")) return { acts: [] };
@@ -76,18 +116,23 @@ export const decideGoalSeeker = (
   if (!target) return { acts: [] };
   const spt = map.secondsPerTick;
   // A way the world just refused for this place is not tried again in this decision.
-  const refused = new Set(situation.refused.filter((entry) => entry.input.to === target.at).map((entry) => entry.input.route));
+  const refused = new Set(situation.refused.map((entry) => `${entry.input.to}>${entry.input.route}`));
+  const margin = policy.margin(draw, `${target.goal}:${target.day}:margin`);
+  const ahead = target.early === undefined ? margin : Math.min(margin, target.early);
+  const planned = planner && planJourney(policy, planner, situation, target, ahead, refused);
+  if (planned) {
+    const leaveTick = Math.ceil(planned.leaveAt / spt - 1e-9);
+    return leaveTick > situation.now.tick + 1 ? { acts: [], next: leaveTick - 1 } : { acts: [follow(planned.answer)] };
+  }
   let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
   for (const option of map.options(here.place, target.at)) {
     const preference = policy.preference(option.mode);
-    if (preference <= 0 || refused.has(option.key)) continue;
+    if (preference <= 0 || refused.has(`${target.at}>${option.key}`)) continue;
     const estimate = (store.habit.get(habitKey(here.place, target.at, option.key)) ?? option.ticks) * spt;
     const perceived = estimate / preference;
     if (!best || perceived < best.perceived) best = { option, estimate, perceived };
   }
   if (!best) return { acts: [] };
-  const margin = policy.margin(draw, `${target.goal}:${target.day}:margin`);
-  const ahead = target.early === undefined ? margin : Math.min(margin, target.early);
   const leaveAt = target.by === undefined ? target.opens! : Math.max(target.opens!, target.by - best.estimate - ahead);
   const leaveTick = Math.ceil(leaveAt / spt - 1e-9);
   if (leaveTick > situation.now.tick + 1) return { acts: [], next: leaveTick - 1 };

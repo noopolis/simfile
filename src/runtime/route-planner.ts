@@ -1,0 +1,255 @@
+import { parseDurationSeconds } from "../kernel/duration.js";
+import { sha256Hex } from "../kernel/sha256.js";
+import { drawUnitForKey } from "../kernel/stochastic.js";
+import { stableStringify } from "../ledger/stable.js";
+import { shortestWay } from "../schema/map-shortest.js";
+import { distance, type Position } from "../schema/map-graph.js";
+import type { RoutePlannerSpec } from "../schema/instruments.js";
+import type { Simfile } from "../schema/model.js";
+import { actorWalkSpeed, standingNode } from "../schema/walking.js";
+import { walkTicks } from "./derived-walk.js";
+import { DERIVED_WALK } from "./goal-types.js";
+import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
+import { Timetable } from "./planner-timetable.js";
+
+/** Answers kept per snapshot for lookups; more are still answered, but cannot be cited. */
+const RETAINED_PER_SNAPSHOT = 4096;
+const QUERY_KEYS: ReadonlySet<string> = new Set(["from", "to", "arrive_by", "depart_at", "mode"]);
+
+/** A journey query: from a place (default: where the asker is) to a place, arriving by or leaving at a time (simulated seconds). */
+export interface PlannerQueryInput {
+  from?: string;
+  to: string;
+  arrive_by?: number;
+  depart_at?: number;
+  /** Only ways of this mode, and walks. */
+  mode?: string;
+}
+
+export interface PlannerLeg {
+  from: string;
+  to: string;
+  way: string;
+  mode: string;
+  depart: number;
+  arrive: number;
+  ride?: { line: string; board: string; alight: string; boards: number; wait: number };
+}
+
+/** A planner's answer, in simulated seconds: a pure function of one snapshot and one query. */
+export interface PlannerAnswer {
+  lookup: string;
+  instrument: string;
+  snapshot: number;
+  depart: number;
+  arrive: number;
+  duration: number;
+  legs: PlannerLeg[];
+  /** The seeded noise added to the journey's duration, with `error` declared. */
+  error?: number;
+}
+
+/** What `sense:instrument/<id>` reads: the planner's latest snapshot. */
+export interface PlannerObservation {
+  instrument: string;
+  snapshot: number;
+  published_tick: number;
+  /** The tick whose closures it knows: `latency` before it was published (before 0: the map as declared). */
+  sampled_tick: number;
+  closed: string[];
+  /** With a query input: its answer, or null when no journey gets there. */
+  answer?: PlannerAnswer | null;
+}
+
+/** An answer with the query it answered: what `instrument.answered` records. */
+export interface PlannerLookup {
+  answer: PlannerAnswer;
+  query: Record<string, unknown>;
+  /** The `instrument.published` event of its snapshot. */
+  snapshotEventId: string;
+}
+
+interface Snapshot {
+  seq: number;
+  tick: number;
+  sampled: number;
+  closed: string[];
+  eventId: string;
+  answers: Map<string, PlannerLookup | null>;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/**
+ * A route planner instrument. Every `refresh` it publishes a snapshot of the closures it knows,
+ * sampled `latency` ago. It knows the map, walking speeds, stops, timetables and hours, never
+ * crowds, live vehicles or the future. Answers are cached per snapshot and query hash; noise
+ * draws from `run_seed:<instrument>:<snapshot>:<query hash>:<draw>`, so who asked before, and
+ * how often, never changes an answer.
+ */
+export class RoutePlanner {
+  readonly latencyTicks: number;
+  readonly refreshTicks: number;
+  private readonly errorSeconds: number;
+  private readonly timetable: Timetable;
+  private readonly places: string[];
+  private readonly history: { tick: number; closed: string[] }[] = [];
+  private readonly snapshots: Snapshot[] = [];
+  private readonly ways = new Map<string, PlannerWay[]>();
+  private readonly links: { from: number; to: number; section?: string }[];
+  private readonly positions: Position[];
+
+  constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
+    private readonly secondsPerTick: number, private readonly seed: string) {
+    this.latencyTicks = Math.ceil(parseDurationSeconds(spec.latency) / secondsPerTick - 1e-9);
+    this.refreshTicks = Math.max(1, Math.ceil(parseDurationSeconds(spec.refresh) / secondsPerTick - 1e-9));
+    this.errorSeconds = spec.error === undefined ? 0 : parseDurationSeconds(spec.error);
+    this.timetable = new Timetable(simfile.services ?? {}, simfile.bodies ?? {}, secondsPerTick);
+    this.places = Object.keys(simfile.places).sort();
+    this.positions = (simfile.navigation?.nodes ?? []).map(([x, y, z]) => [x, y, z] as const);
+    this.links = (simfile.navigation?.links ?? []).map(([from, to, third]) => ({ from, to, ...(typeof third === "string" && { section: third }) }));
+  }
+
+  /** Notes the closures in force at `tick`; returns the snapshot to publish when the tick is a refresh. */
+  observe(tick: number, closed: ReadonlySet<string>): Omit<PlannerObservation, "answer"> | undefined {
+    const now = [...closed].sort();
+    const last = this.history.at(-1);
+    if (!last || last.closed.join("\u0000") !== now.join("\u0000")) this.history.push({ tick, closed: now });
+    if (tick % this.refreshTicks !== 0) return undefined;
+    const sampled = tick - this.latencyTicks;
+    let known: string[] = [];
+    for (const entry of this.history) if (entry.tick <= sampled) known = entry.closed;
+    // Closures older than the sample stay known through the last entry at or before it.
+    while (this.history.length > 1 && this.history[1]!.tick <= sampled) this.history.shift();
+    return { instrument: this.id, snapshot: (this.snapshots.at(-1)?.seq ?? 0) + 1, published_tick: tick, sampled_tick: sampled, closed: known };
+  }
+
+  /** Makes a snapshot current once its `instrument.published` event is minted. Two are kept. */
+  publish(view: Omit<PlannerObservation, "answer">, eventId: string): void {
+    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: view.closed, eventId, answers: new Map() });
+    if (this.snapshots.length > 2) this.snapshots.shift();
+  }
+
+  view(): Omit<PlannerObservation, "answer"> | undefined {
+    const current = this.snapshots.at(-1);
+    return current && { instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: [...current.closed] };
+  }
+
+  /** Answers `input` for `actor` standing at `here` at tick `now`; undefined when the input is malformed. */
+  ask(actor: string, here: string | undefined, now: number, input: unknown): { lookup: PlannerLookup | null } | undefined {
+    const current = this.snapshots.at(-1);
+    if (!current || !isPlainObject(input) || Object.keys(input).some((key) => !QUERY_KEYS.has(key))) return undefined;
+    const { to, arrive_by: arriveBy, depart_at: departAt, mode } = input;
+    const from = input.from ?? here;
+    if (typeof from !== "string" || typeof to !== "string" || !Object.hasOwn(this.simfile.places, from) || !Object.hasOwn(this.simfile.places, to)) return undefined;
+    if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
+      || (mode !== undefined && (typeof mode !== "string" || mode.length === 0))) return undefined;
+    const profile = this.profile(actor);
+    const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
+      ...(mode !== undefined && { mode }), ...profile.public };
+    const hash = sha256Hex(stableStringify(query));
+    if (current.answers.has(hash)) return { lookup: current.answers.get(hash)! };
+    const lookup = this.answer(current, query, hash, profile);
+    if (current.answers.size < RETAINED_PER_SNAPSHOT) current.answers.set(hash, lookup);
+    return { lookup };
+  }
+
+  /** A lookup a `go` cites: its answer while its snapshot or the next is current, else why not. */
+  resolve(lookup: string): PlannerLookup | "lookup_expired" | "unknown_lookup" {
+    const match = /^(.+):([1-9][0-9]*):([0-9a-f]{16})$/u.exec(lookup);
+    if (!match || match[1] !== this.id) return "unknown_lookup";
+    const snapshot = this.snapshots.find((entry) => entry.seq === Number(match[2]));
+    if (!snapshot) return Number(match[2]) < (this.snapshots[0]?.seq ?? 0) ? "lookup_expired" : "unknown_lookup";
+    for (const [hash, answer] of snapshot.answers) if (hash.startsWith(match[3]!) && answer) return answer;
+    return "unknown_lookup";
+  }
+
+  /** The asker's own walking speed and where it stands at places, where that differs from the map: part of every query. */
+  private profile(actor: string): { public: Record<string, unknown>; speed?: number; spots: Map<string, number> } {
+    const speed = actorWalkSpeed(this.simfile, actor);
+    const spots = new Map<string, number>(), own: Record<string, number> = {};
+    for (const place of this.places) {
+      const node = standingNode(this.simfile, actor, place);
+      if (node === undefined) continue;
+      spots.set(place, node);
+      if (node !== this.simfile.places[place]!.at) own[place] = node;
+    }
+    return { public: { ...(speed !== undefined && { walk_speed: speed }), ...(Object.keys(own).length > 0 && { spots: own }) }, ...(speed !== undefined && { speed }), spots };
+  }
+
+  private answer(snapshot: Snapshot, query: Record<string, unknown>, hash: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerLookup | null {
+    const mode = query.mode as string | undefined;
+    const ways = this.waysFor(snapshot.closed, profile).filter((way) => mode === undefined || way.mode === "walk" || way.mode === mode);
+    const spt = this.secondsPerTick, from = query.from as string, to = query.to as string;
+    const legs = query.arrive_by !== undefined
+      ? latestDepartureBy(ways, from, to, Math.floor((query.arrive_by as number) / spt + 1e-9), this.timetable)
+      : earliestArrival(ways, from, to, Math.ceil((query.depart_at as number) / spt - 1e-9), this.timetable);
+    if (!legs || legs.length === 0) return null;
+    let depart = legs[0]!.depart, arrive = legs.at(-1)!.arrive;
+    let error: number | undefined;
+    if (this.errorSeconds > 0) {
+      const unit = drawUnitForKey(`${this.seed.trim()}:${this.id}:${snapshot.seq}:${hash}:0`);
+      const shift = Math.round((2 * unit - 1) * this.errorSeconds / spt);
+      const duration = Math.max(1, arrive - depart + shift);
+      error = (duration - (arrive - depart)) * spt;
+      if (query.arrive_by !== undefined) depart = arrive - duration;
+      else arrive = depart + duration;
+    }
+    const seconds = (leg: JourneyLeg): PlannerLeg => ({ from: leg.from, to: leg.to, way: leg.way, mode: leg.mode, depart: leg.depart * spt, arrive: leg.arrive * spt,
+      ...(leg.ride && { ride: { ...leg.ride, boards: leg.ride.boards * spt, wait: leg.ride.wait * spt } }) });
+    const answer: PlannerAnswer = { lookup: `${this.id}:${snapshot.seq}:${hash.slice(0, 16)}`, instrument: this.id, snapshot: snapshot.seq,
+      depart: depart * spt, arrive: arrive * spt, duration: (arrive - depart) * spt, legs: legs.map(seconds), ...(error !== undefined && { error }) };
+    return { answer, query, snapshotEventId: snapshot.eventId };
+  }
+
+  /** Every way the planner knows for one asker under one set of closures: declared routes, then walks derived from the map. */
+  private waysFor(closed: readonly string[], profile: ReturnType<RoutePlanner["profile"]>): PlannerWay[] {
+    const key = stableStringify([closed, profile.public]);
+    const cached = this.ways.get(key);
+    if (cached) return cached;
+    const ways: PlannerWay[] = [];
+    for (const id of Object.keys(this.simfile.routes).sort()) {
+      const route = this.simfile.routes[id]!;
+      const add = (from: string, to: string, reverse: boolean): void => {
+        if ((route.walk && "blocked" in route.walk) || (route.ride && "blocked" in route.ride)) return;
+        const ride = route.ride && !("blocked" in route.ride) ? route.ride : undefined;
+        const mode = route.mode ?? (ride ? this.simfile.services?.[ride.line]?.mode : undefined) ?? (route.walk ? "walk" : "route");
+        ways.push({ from, to, way: id, mode, ticks: route.travel_ticks, ...(ride && { ride: reverse
+          ? { line: ride.line, board: ride.alight, alight: ride.board, access: ride.exit_ticks, exit: ride.access_ticks }
+          : { line: ride.line, board: ride.board, alight: ride.alight, access: ride.access_ticks, exit: ride.exit_ticks } }) });
+      };
+      add(route.from, route.to, false);
+      if (route.direction === "bidirectional") add(route.to, route.from, true);
+    }
+    if (profile.speed !== undefined && this.derives()) {
+      const graph = this.openGraph(new Set(closed));
+      for (const from of this.places) for (const to of this.places) {
+        const start = profile.spots.get(from), end = profile.spots.get(to);
+        if (from === to || start === undefined || end === undefined || start === end) continue;
+        const way = shortestWay(graph, start, end);
+        if (!way) continue;
+        const length = way.slice(1).reduce((sum, node, i) => sum + distance(this.positions[way[i]!]!, this.positions[node]!), 0);
+        ways.push({ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick) });
+      }
+    }
+    if (this.ways.size >= 16) this.ways.clear();
+    this.ways.set(key, ways);
+    return ways;
+  }
+
+  private derives(): boolean {
+    return this.simfile.movement?.walk_speed !== undefined || Object.values(this.simfile.actors ?? {}).some((actor) => actor.walk_speed !== undefined);
+  }
+
+  /** The map's links less every closed section. */
+  private openGraph(closed: ReadonlySet<string>) {
+    const outgoing = this.positions.map(() => new Map<number, number>());
+    for (const link of this.links)
+      if (link.section === undefined || !closed.has(link.section)) outgoing[link.from]!.set(link.to, distance(this.positions[link.from]!, this.positions[link.to]!));
+    return { positions: this.positions, outgoing };
+  }
+}
+
+export const createRoutePlanners = (simfile: Simfile, secondsPerTick: number, seed: string): Map<string, RoutePlanner> =>
+  new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed)]));

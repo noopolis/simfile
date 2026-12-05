@@ -24,7 +24,7 @@ export interface QueuedGoAct {
   at_tick: number;
   act_id: string;
   action: "affordance:go";
-  input: { to: string; route?: string; mode?: string };
+  input: { to: string; route?: string; mode?: string; lookup?: string };
   actor: string;
   principal_id: string;
   cause_event_ids?: string[];
@@ -55,6 +55,8 @@ export interface WorldActResult {
   event_id?: string;
   apply_tick?: number;
   code?: WorldActRejectionCode;
+  /** An applied go whose cited lookup the world no longer held (`lookup_expired`) or never answered (`unknown_lookup`): it moved without that cause. */
+  warning?: "lookup_expired" | "unknown_lookup";
 }
 
 export interface RuntimeOptions {
