@@ -253,3 +253,12 @@ export class RoutePlanner {
 
 export const createRoutePlanners = (simfile: Simfile, secondsPerTick: number, seed: string): Map<string, RoutePlanner> =>
   new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed)]));
+
+/** Each planner notes the closures now in force and, on a refresh tick, publishes what it knew `latency` ago through `mint`. */
+export const publishSnapshots = (planners: ReadonlyMap<string, RoutePlanner> | undefined, tick: number, closed: ReadonlySet<string> | undefined,
+  mint: (planner: string, snapshot: Omit<PlannerObservation, "answer">) => string): void => {
+  for (const planner of planners?.values() ?? []) {
+    const snapshot = planner.observe(tick, closed ?? new Set());
+    if (snapshot) planner.publish(snapshot, mint(planner.id, snapshot));
+  }
+};

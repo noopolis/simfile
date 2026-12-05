@@ -40,12 +40,12 @@ describe("the route planner on a closure day", () => {
     assert.equal(answered.length, 1, "only the lookup that led to a departure is recorded");
     const [record] = answered;
     const left = events.find((event) => event.kind === "presence.left" && event.actor === "pla")!;
-    assert.ok(left.cause_event_ids.includes(record!.event_id));
-    assert.equal(record!.emitter.seq + 1, left.emitter.seq, "the answer is ledgered just before the departure");
-    const snapshot = events.find((event) => event.event_id === record!.cause_event_ids[0])!;
+    assert.ok(left.cause_event_ids!.includes(record!.event_id));
+    assert.equal(record!.emitter!.seq + 1, left.emitter!.seq, "the answer is ledgered just before the departure");
+    const snapshot = events.find((event) => event.event_id === record!.cause_event_ids![0])!;
     assert.equal(snapshot.kind, "instrument.published");
     const { answer, query } = record!.payload as { answer: PlannerAnswer; query: Record<string, unknown> };
-    assert.equal(answer.snapshot, (snapshot.payload as PlannerObservation).snapshot);
+    assert.equal(answer.snapshot, (snapshot.payload as unknown as PlannerObservation).snapshot);
     assert.deepEqual(query, { from: "home", to: "work", arrive_by: 32_400, mode: "walk", walk_speed: 1 });
     assert.equal((left.payload as { lookup: string }).lookup, answer.lookup);
     assert.equal(events.some((event) => event.kind === "presence.left" && event.actor === "hab" && "lookup" in (event.payload as object)), false);

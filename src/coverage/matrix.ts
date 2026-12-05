@@ -285,6 +285,13 @@ export const matrix: CoverageRow[] = [
     evidence: "src/browser/smallTownExample.test.ts"
   },
   {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "With no planner installed, `fixtures/maps/rule-of-thumb` neighbours leave by their own rule of thumb (`takes`, its error drawn once per actor and goal): an overestimate arrives early, an underestimate late until habit corrects it; an uninstalled planner cannot be read.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/runtime/rule-of-thumb.test.ts"
+  },
+  {
     subject: { kind: "authoring", form: "route-planner" },
     claim: "On `fixtures/maps/closure-day` the planner user leaves earlier and meets its goal while the habit user arrives late; the departure cites the recorded `instrument.answered`, which cites its snapshot.",
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
@@ -314,9 +321,9 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "route-planner" },
-    claim: "`fixtures/maps/closure-day` runs identically in the browser and the native run, planner snapshots and recorded lookups included.",
+    claim: "`fixtures/maps/rule-of-thumb` and `fixtures/maps/closure-day` run identically in the browser and the native run, planner snapshots and recorded lookups included.",
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
     status: "implemented",
-    evidence: "src/browser/closureDay.test.ts"
+    evidence: "src/browser/goalFixtures.test.ts"
   }
 ];

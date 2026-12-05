@@ -19,8 +19,8 @@ A. **One behavior contract for every kind of actor.** Deterministic mechanical
 B. **Groups with counts (cohorts)** are how populations appear in Simfile.
    Traits stay in Noopolis; Simfile sees groups, places, times and numbers.
 C. **Trips are goals, not scripts.** "Be at work by 09:00." The actor decides
-   when to leave from its own estimate (habit, or a route planner queried as an
-   instrument, never the true future), and the trip can run late on the way.
+   when to leave from its own estimate (its rule of thumb refined by habit, or
+   a route planner its world installs as an instrument, never the true future), and the trip can run late on the way.
    Trips may carry required waypoints. Walking routes come from the map and a
    walking speed; hand-written routes stay as overrides.
 
@@ -166,9 +166,18 @@ What differs is where the estimate and margin come from.
   A silent agent has no fallback: it stays where it is and the goal ends
   `goal.missed` (WORLD_ONTOLOGY section 6).
 
+**Rule of thumb first** (owner decision, 2026-12-06). A journey planner is a
+technology level, not a given: a Roman world has none, and people know "it
+takes about an hour, leave around eight". The default estimate is the
+actor's own rule of thumb, an authored typical duration on the goal (`takes`)
+with its own error, refined by experience; never truth. A planner exists only
+where a world installs one as an instrument, only actors wired to it can ask
+it, and worlds install planners of different quality (`latency`, `refresh`,
+`error`), as with weather instruments.
+
 **Habit** is the actor's own experience: a smoothed travel time per origin
-and goal in its store, updated on arrival, starting from a declared prior or
-the free-flow time on the (static, public) map. Known practice: *day-to-day
+and goal in its store, updated on arrival, starting from the goal's rule of
+thumb, else the free-flow time on the (static, public) map. Known practice: *day-to-day
 learning*; MATSim re-runs whole days, here an actor learns within one run.
 
 **Mode choice** (owner decision, 2026-12-05) weighs declared mode
@@ -213,9 +222,21 @@ Connection Scan Algorithm for timetabled legs.
 
 ## Built (slice 3)
 
+**Rule of thumb.** A goal's `takes` is a duration or `{about, error}`; the
+`goal_seeker` (default `estimate: habit`) seeds the habit of every way to the
+goal from it, off by a uniform draw of up to `error` either way, keyed
+`run_seed:goal:<actor>:<goal>:thumb` (once per actor and goal, no day:
+a belief, not a daily mood). The agenda shows `takes` (in seconds) to agents
+too. Without `takes` the habit starts from the map's free-flow time, as in
+slice 2. `fixtures/maps/rule-of-thumb` is a town with no planner where one
+neighbour is early, one late until habit corrects her, and one off by its
+own draw.
+
+**Route planner.**
 `instruments` with the one kind `route_planner` (`latency`, `refresh`,
 `error`), `estimate: planner` on `goal_seeker`, the `sense:instrument/<id>`
-grant, the query input on `observe` and `lookup` on `go` run in
+grant, the query input on `observe` and `lookup` on `go`, all optional and
+present only in a world that installs a planner, run in
 `src/runtime/route-planner.ts`, `planner-search.ts` and
 `planner-timetable.ts`; the reference is
 `website/src/content/docs/reference/goals.md#route-planners`. The fixture
@@ -672,8 +693,9 @@ One PR per slice, tests beside the code.
    model, `go`; agents via `--acts`. Tests: same situation, same act;
    ungranted senses refused; met, late, missed across midnight. *Done when*
    tram-street's commuters run from goals.
-3. **Route planner**: snapshots, latency, ride legs, query input, recorded
-   lookups. Tests: no answer reads state newer than `now - latency`; same
+3. **Rule of thumb and route planner**: authored `takes` refined by habit
+   first; an installable planner with snapshots, latency, ride legs, query
+   input, recorded lookups. Tests: no answer reads state newer than `now - latency`; same
    query and snapshot, same answer. *Done when* on a closure day the planner
    user leaves earlier and the habit user arrives late.
 4. **Delays and waypoints.** Tests: a missed tram makes a goal late; a held

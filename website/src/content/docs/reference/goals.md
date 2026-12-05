@@ -1,6 +1,6 @@
 ---
 title: Actors and Goals
-description: Actors that hold goals, the goal_seeker policy, senses, notices and the go act.
+description: Actors that hold goals, their rules of thumb, the goal_seeker policy, senses, notices, the go act and route planners.
 ---
 
 An actor can hold **goals**: a place and a time, such as "at the works by 09:00".
@@ -28,6 +28,7 @@ actors:
         by: "09:00"
         late: 5m
         stay: 8h
+        takes: { about: 20m, error: 5m }
       - at: home
         not_before: "17:00"
 presence:
@@ -62,6 +63,7 @@ and other declared routes stay available as routes.
 | `not_before` | The time of day the goal opens. |
 | `days` | `{every, on}`: day `d` is kept when `d mod every` is in `on`, such as `{every: 7, on: [0, 1, 2, 3, 4]}`. Default: every day. |
 | `stay` | How long it stays once there, before the next goal of the day may open. |
+| `takes` | The actor's own [rule of thumb](#rule-of-thumb) for the trip: a duration (`1h`), or `{about, error}` when its belief may be off by up to `error`. |
 
 ### Time
 
@@ -85,6 +87,32 @@ events carry `goal` (its index), `day`, `place`, `tick`, `by` and `arrived`
 in simulated seconds. They are mechanical and rules and probes can match
 them: `when: {event: goal.missed, actor: hal}`.
 
+## Rule of thumb
+
+Nobody needs a planner to get somewhere on time. In a world with no
+[route planner](#route-planners), and by default in any world, an actor
+leaves by its own rule of thumb: "it takes about an hour, so leave around
+eight". `takes` writes that belief on the goal. It is the actor's, not the
+world's: it may be wrong, and `{about: 50m, error: 20m}` makes it wrong by
+a seeded draw of up to twenty minutes either way, once per actor and goal
+(`SHA-256(run_seed:goal:<actor>:<goal>:thumb)`). Experience then refines
+it: each trip moves the actor's habit toward the time the trip really took.
+So an actor whose rule overestimates arrives early, one whose rule
+underestimates arrives late, and both drift toward the truth day by day
+without ever reading it. A goal without `takes` starts from the map's own
+reckoning instead: the way's length at the actor's walking speed, or a
+declared route's `travel_ticks`, with no crowds, closures or waits.
+
+```yaml
+goals:
+  - { at: forum, by: "09:00", late: 5m, takes: 1h }                       # early: the walk is 50m
+  - { at: forum, by: "09:00", late: 5m, takes: 40m }                      # late, until habit learns
+  - { at: forum, by: "09:00", late: 5m, takes: { about: 50m, error: 20m } } # off by its own draw
+```
+
+The `rule-of-thumb` fixture (`fixtures/maps/rule-of-thumb`) is exactly that
+town, with no planner installed.
+
 ## The goal_seeker policy
 
 `policies` maps a policy id to a built-in policy. The one kind is
@@ -92,7 +120,7 @@ them: `when: {event: goal.missed, actor: hal}`.
 
 | Key | Value |
 | --- | --- |
-| `estimate` | `habit` (default), or `planner` to ask a [route planner](#route-planners). |
+| `estimate` | `habit` (default): its [rule of thumb](#rule-of-thumb), refined by experience. Or `planner`, to ask a [route planner](#route-planners) the world installs. |
 | `planner` | With `estimate: planner`, the instrument it asks. Its actor must be granted `sense:instrument/<planner>`. |
 | `margin` | Extra time it leaves ahead: a duration, or drawn per trip with `uniform: [a, b]`, `normal: [mean, deviation]` or `exponential: mean`. Default `0s`. |
 | `learn` | How far one trip moves a habit, 0 to 1. Default `0.5`. |
@@ -101,7 +129,8 @@ them: `when: {event: goal.missed, actor: hal}`.
 It works toward the open or coming goal with the earliest deadline that is
 somewhere else. For each way the map offers (declared routes in id order,
 then the derived walk, way id `walk`) its estimate is its habit for that way,
-or the way's free-flow time at first. It picks the way whose estimate divided by
+which starts from the goal's `takes` (with its drawn error), else from the
+way's free-flow time. It picks the way whose estimate divided by
 its mode preference is least, so a preferred tram can beat a quicker walk.
 It leaves when now is at least `by - estimate - margin`, never before the
 goal opens, and never more than `early` ahead. On arrival its habit moves
@@ -109,7 +138,8 @@ toward the trip's real time: `habit + learn * (actual - habit)`. It goes by
 the way id it chose, so it travels that way and learns under it. If the
 world refuses its act, it is asked again at once and tries another way.
 
-With `estimate: planner` it asks its planner instead, once per mode it
+With `estimate: planner`, in a world that installs a planner, it asks the
+planner instead, once per mode it
 prefers: for the journey that leaves last and still arrives by `by - margin`
 (or, when that has passed or the goal has no `by`, the one that arrives
 first from now). The journey whose lead time divided by the preference of its
@@ -134,7 +164,7 @@ granted.
 
 | Sense | Reads |
 | --- | --- |
-| `sense:agenda` | The actor's goal instances of yesterday, today and tomorrow: `goal`, `day`, `at`, `opens`, `by`, `early`, `late`, `give_up` and `state` (`upcoming`, `open`, `met`, `late`, `missed`). |
+| `sense:agenda` | The actor's goal instances of yesterday, today and tomorrow: `goal`, `day`, `at`, `opens`, `by`, `early`, `late`, `give_up`, `takes` (when authored) and `state` (`upcoming`, `open`, `met`, `late`, `missed`). |
 | `sense:here` | `{place}`, or `{travelling: {from, to, progress, hold}}` where `hold` is `crowded`, `blocked`, `awaiting_place`, `awaiting_entry` or `waiting` for a vehicle. |
 | `sense:instrument/<id>` | A route planner's latest snapshot: `instrument`, `snapshot`, `published_tick`, `sampled_tick` and the `closed` sections it knows. Given a query `input`, also its `answer`. |
 
@@ -199,8 +229,14 @@ a goal with no declared route or derived walk to its place.
 
 ## Route planners
 
-A route planner is a world service, like a journey planner: it answers "how
-do I get there" from what it knows, never from the true future.
+A route planner is optional technology a world installs as an instrument,
+like a weather station: an ancient world has none and its people leave by
+[rule of thumb](#rule-of-thumb); a modern one may install a journey planner
+as good as a phone's. A world has no planner unless it declares one under
+`instruments`, worlds without one run fully, and only actors granted
+`sense:instrument/<id>` can ask it. Its `latency`, `refresh` and `error` set
+its quality, so two worlds can install planners of different quality. It
+answers "how do I get there" from what it knows, never from the true future.
 
 ```yaml
 instruments:
