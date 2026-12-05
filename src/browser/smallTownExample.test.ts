@@ -48,16 +48,17 @@ describe("examples/small-town", () => {
     assert.deepEqual(stepAll().samples.map(stableStringify), browser.samples.map(stableStringify));
   });
 
-  it("walks without routes exactly as it did with hand-written walking routes", async () => {
-    // fixtures/maps/small-town-routes is this town before its walks were derived from the map.
-    const before = await readFile(path.join(root, "fixtures/maps/small-town-routes/Simfile"), "utf8");
+  it("walked without routes exactly as it did with hand-written walking routes", async () => {
+    // fixtures/maps/small-town-routes is this town before its walks were derived from the map,
+    // fixtures/maps/small-town-walks the town with derived walks, before its commuters held goals.
+    const [before, walks] = await Promise.all(["routes", "walks"].map((name) => readFile(path.join(root, `fixtures/maps/small-town-${name}/Simfile`), "utf8")));
     const walkOnly = new Set(["cafe-park", "elm-market", "elm-works", "mill-cafe", "mill-market", "oak-market", "rose-market"]);
     const unnamed = (value: unknown): unknown => Array.isArray(value) ? value.map(unnamed)
       : value && typeof value === "object"
         ? Object.fromEntries(Object.entries(value).filter(([k, v]) => !(k === "route" && walkOnly.has(v as string))).map(([k, v]) => [k, unnamed(v)]))
         : value;
     const trace = (text: string) => runSimfileTrace(parseSimfileSource(text, { files }).simfile, { runId: "small-town", seed: "small-town-1", ticks: TICKS });
-    const [now, then] = [trace(source), unnamed(trace(before)) as ReturnType<typeof trace>];
+    const [now, then] = [trace(walks!), unnamed(trace(before!)) as ReturnType<typeof trace>];
     assert.deepEqual(Object.keys(parseSimfileSource(source, { files }).simfile.routes).sort(), ["library-works", "oak-works", "rose-library"]);
     assert.deepEqual(now.events.map(stableStringify), then.events.map(stableStringify));
     assert.deepEqual(now.samples.map(stableStringify), then.samples.map(stableStringify));
@@ -72,10 +73,22 @@ describe("examples/small-town", () => {
     assert.equal(left.length, 10);
     const arrivedLater = events.filter((event) => event.kind === "presence.arrived" && (event.sim_time ?? 0) > 0);
     assert.deepEqual(arrivedLater.map((event) => event.actor).sort(), left);
+    const commuters = ["cy", "dee", "fox", "hal"];
     for (const event of events.filter((candidate) => candidate.kind === "presence.left")) {
       const cause = events.find((candidate) => candidate.event_id === event.cause_event_ids?.[0]);
-      assert.equal(cause?.kind, "rule.fired", `${event.actor} leaves because a rule fired`);
+      if (commuters.includes(event.actor!)) {
+        assert.equal((event.payload as { policy?: string }).policy, "commuter", `${event.actor} leaves when its own policy decides`);
+        assert.equal(cause?.kind, "clock.sync");
+      } else assert.equal(cause?.kind, "rule.fired", `${event.actor} leaves because a rule fired`);
     }
+  });
+
+  it("runs its commuters from goals, not commute rules, and each one meets its goal", () => {
+    const { simfile } = parseSimfileSource(source, { files });
+    const moved = Object.values(simfile.rules).flatMap((rule) => rule.do.flatMap((action) => action.action === "move" ? [action.agent] : []));
+    assert.deepEqual(moved.filter((agent) => ["cy", "dee", "fox", "hal"].includes(agent)), []);
+    const outcomes = stepAll().events.filter((event) => event.kind.startsWith("goal."));
+    assert.deepEqual(outcomes.map((event) => `${event.kind} ${event.actor}`).sort(), ["goal.met cy", "goal.met dee", "goal.met fox", "goal.met hal"]);
   });
 
   it("runs both trams one way round the ring, never backing up", () => {
