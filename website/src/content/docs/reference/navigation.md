@@ -213,6 +213,15 @@ course passes face heading 0 unless given one.
 Simfile lowers a map in a fixed way, so the same map always gives the same
 network, however its points and ways are ordered in the source:
 
+<pre class="mermaid">
+flowchart TB
+  inline["inline map"] --> nodes
+  file["map file<br>GeoJSON"] --> nodes["each point becomes a node<br>sorted by x, then z, then y"]
+  nodes --> links["each pair in a chain becomes a link<br>two for -, one for >"]
+  links --> names["point names in walks, stops<br>and bodies become node numbers"]
+  names --> check["checked like a<br>hand-written network"]
+</pre>
+
 1. Every point becomes a node `[x, y, z, heading]`, `y` the elevation and the
    heading in radians. Nodes are sorted by `x`, then `z`, then `y`.
 2. Every pair in a chain becomes a directed link, two for `-` and one for `>`.

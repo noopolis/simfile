@@ -48,6 +48,14 @@ Its inputs are:
 
 Every artifact declared by the manifest is checked against its recorded SHA-256. Missing optional inputs remove the corresponding surface or leave its provenance explicitly unknown; the viewer does not fabricate empty measurements, variables, memories, or membranes.
 
+<pre class="mermaid">
+flowchart LR
+  run["sealed run directory"] --> check["check each SHA-256<br>in manifest.json"]
+  check --> derive["re-run observe<br>in memory"]
+  derive --> timeline["one timeline<br>causes before effects"]
+  timeline --> views["map, chat, minds,<br>storylines, spread"]
+</pre>
+
 ## One timeline
 
 The scrubber uses one dense event cursor across the entire run. Records are first ordered deterministically by recorded time and stream identity, then causally repaired so a known cause cannot appear after its effect. A missing cause remains missing; replay never invents a link to make the sequence look complete.
