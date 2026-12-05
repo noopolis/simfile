@@ -17,7 +17,7 @@ export const layoutFor = (geometry: Geometry): PlanMapLayout => buildPlanMap(geo
 
 export const fitView = (geometry: Geometry, width: number, height: number): View => {
   const { minX, maxX, minZ, maxZ } = geometry.bounds;
-  return fitMapView({ minX: minX - 4, maxX: maxX + 4, minY: minZ - 10, maxY: maxZ + 8 }, width, height, 6);
+  return fitMapView({ minX: minX - 4, maxX: maxX + 4, minY: minZ - 10, maxY: maxZ + 8 }, width, height, { bottom: 34, left: 6, right: 6, top: 34 });
 };
 
 export const toScreen = (view: View, p: Pose | [number, number]): [number, number] =>
@@ -47,12 +47,16 @@ export interface Canvas {
   dpr: number;
   height: number;
   layout: PlanMapLayout;
+  /** Screen outlines of the readouts over the map, which names keep clear of. */
+  obstacles: [number, number][][];
   width: number;
 }
 
 export const drawWorld = (ctx: CanvasRenderingContext2D, canvas: Canvas, geometry: Geometry, view: View, frame: Frame, placed: Placed, selection: Selection): void => {
   const sans = css('--sans') || 'system-ui', mono = css('--mono') || 'ui-monospace';
-  canvas.base.draw(ctx, canvas.layout, { dpr: canvas.dpr, fonts: { mono, sans }, height: canvas.height, labels: true, view, width: canvas.width });
+  canvas.base.draw(ctx, canvas.layout, {
+    dpr: canvas.dpr, fonts: { mono, sans }, height: canvas.height, labels: true, obstacles: canvas.obstacles, view, width: canvas.width,
+  });
   const style = planMapStyle;
 
   // The tram at its true size, along its heading, with its rider count.

@@ -102,7 +102,8 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   let playing = !reduced;
   let picked: Picked;
   let view: View = fitView(geometry, 1, 1);
-  const surface: Canvas = { base: new PlanMapBase(), dpr: 1, height: 1, layout: layoutFor(geometry), width: 1 };
+  const surface: Canvas = { base: new PlanMapBase(), dpr: 1, height: 1, layout: layoutFor(geometry), obstacles: [], width: 1 };
+  const insets = [...root.querySelectorAll<HTMLElement>('.live-map .inset')];
   let placed: Placed = { walkers: {}, bodies: {} };
   let shownTick = -1, shownPick = '', restartAt = 0, last = performance.now();
 
@@ -115,7 +116,13 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    Object.assign(surface, { dpr, height, width });
+    const box = canvas.getBoundingClientRect();
+    const obstacles = insets.map((inset) => {
+      const r = inset.getBoundingClientRect();
+      const [x0, y0, x1, y1] = [r.left - box.left - 4, r.top - box.top - 4, r.right - box.left + 4, r.bottom - box.top + 4];
+      return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][];
+    });
+    Object.assign(surface, { dpr, height, obstacles, width });
     view = fitView(geometry, width, height);
     shownTick = -1;
   };
