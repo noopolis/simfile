@@ -67,27 +67,31 @@ the copy, and the demo content differ.
 - **Install chip** (only when real): `npm install -g simfile` with the copy
   button; copied state turns violet. Note line: `One package: schema, kernel, CLI, and viewer.`
 
-#### First-viewport visual: a static GlyphCSS viewer still
+#### First-viewport visual: the live world panel
 
-Recommendation: a **hand-built HTML/CSS still of the viewer**, upgrading the
-console mock already in `index.astro`, not an animated world snippet and not a
-screenshot.
+The hero runs a real world in the page. `LivePanel.astro` and
+`src/scripts/landing/live/` load `simfile/browser`, step
+`examples/small-town/Simfile` with the real engine, and draw it with the
+shared city-plan renderer (`src/plan-map/`), the same code the console's map
+uses. The first design was a static GlyphCSS viewer still; the live panel
+replaced it.
 
-- Frame: a demo pane (`--sl-color-gray-6` chrome, hairline border, 10px radius)
-  titled `simfile view runs/office-014` with the three window dots.
-- Left pane: the GlyphCSS map still. Four glyph rooms (office hall, case
-  warroom, eleanor home, street), agent dots, one room carrying a visible
-  pressure gauge (`filing_pressure 0.71`). Violet appears exactly once: the
-  focused room's outline (the "you are here" semantics from VIEW_DESIGN rule 3
-  and the viewer bridge rule in ECOSYSTEM-DESIGN section 6).
-- Right pane: a focus portal transcript with timestamped lines, one
-  `world.message` line in violet, one `probe pressure_peaked PASS` line
-  using Starlight's success semantics (green), never the brand accent.
+- Left pane: the example's files in tabs (the Simfile and its map file,
+  `town.geojson`), each linking to the file on GitHub.
+- Right pane: the map canvas. A small town with a tram ring, streets, a
+  market, a park and places drawn as buildings with floor plans; walkers as
+  haloed dots, trams as articulated sections that follow the track. Insets
+  show the tick clock, the seed with a `new seed` button, and the engine
+  status.
+- Below: an activity strip with one bar per stepped tick (click a bar to
+  seek), play and a scrubber, and the event card: the event at the cursor
+  with its recorded causes. Clicking a walker, a tram or a bar fills it.
+- Violet appears on the tram line, its platforms and trams, and on selection.
 
-Why a still and not animation: the hero must load instantly, must be honest
-(no invented motion; pixel accountability is the product's own rule), and
-Moltnet's hero slot is also a static illustration. Motion belongs one scroll
-below, in the proof frame, exactly where Moltnet animates.
+Honesty rule: never show a world as live unless it really runs in the page
+(a world with `dynamics` cannot). Anything replayed from a file is labeled
+`recorded run`. Every frame comes from the engine's own step; no recorded
+data and no second engine.
 
 #### Prologue + proof frame (below the hero, Moltnet's pattern verbatim)
 
@@ -115,7 +119,7 @@ below, in the proof frame, exactly where Moltnet animates.
 
 | # | Section | Message | Moltnet parallel |
 |---|---------|---------|------------------|
-| 1 | Hero + still | What it is, in one screen: declared world, live instrument | Hero + illustration |
+| 1 | Hero + live world | What it is, in one screen: declared world, live instrument | Hero + illustration |
 | 2 | Prologue + proof | The core loop is three commands and it is deterministic | `moltnet init` + runtime-switch proof |
 | 3 | `#how` How it works | Three steps: the world speaks, agents answer, the ledger judges | "Your agents don't need native Moltnet support" |
 | 4 | `#kernel` The kernel | Seven primitives, zero domain nouns, one YAML file | Agent systems section (the "what's inside" slot) |
@@ -168,9 +172,11 @@ Where violet appears (and nowhere else):
 - focus rings and selection;
 - the primary CTA fill (violet fill, `#0b0b0b` text, violet shadow at 0.25);
 - kickers, step tags, wordmark `file` span, live dots, checkmarks;
-- code-pane highlight grammar: keywords, prompts, success glyphs in demo panes;
+- code-pane highlight grammar: keywords, prompts, success checkmarks in demo panes;
 - the viewer's focus semantics wherever the site shows viewer imagery: the
-  focused membrane outline, the selected scope, the "you are here" glyph.
+  focused membrane outline, the selected scope, the "you are here" mark;
+- the transit line, its platforms and its trams in the live map (the one data
+  mark allowed to use violet, as in the console).
 
 Where violet is banned (restraint rules):
 
@@ -196,8 +202,9 @@ violet, at most one emphasized node per diagram.
 
 #### Simfile-specific components (the only additions to the shared kit)
 
-1. **Viewer still**: the hero component above, reused at smaller scale on the
-   viewer guide and skins guide. Pure HTML/CSS, no iframe, no screenshot rot.
+1. **Live world panel**: the hero component above. It runs the real engine
+   in the page and draws with the console's city-plan renderer, so the site
+   never shows a screenshot that can drift from the product.
 2. **Primitives grid**: the seven-tile component from landing section 4,
    reused as the opener of the Architecture reference.
 3. **Verdict badge**: a small mono pill for probe outcomes in docs examples,
@@ -284,7 +291,8 @@ publish; downgrade any claim the code does not back):
   commands: all `planned`.
 - **Viewer**: `simfile view` implemented for replay (run record dir) and for
   tailing a state directory (`--state`, `--port`, `--no-open`), serving the
-  GlyphCSS console with `/api/state`, `/api/skins`, `/api/events`.
+  React console and its Canvas 2D map with `/api/state`, `/api/skins`,
+  `/api/events`.
   Evidence click-through and operator controls are not built yet:
   same verify-or-badge rule. `--skin` and `--moltnet` flags are
   future surface (VIEW_DESIGN), never advertised as current.
@@ -424,8 +432,9 @@ explicit operator inputs. `plan` and `dev` are planned.
 
 **`guides/viewer.md`** (rewrite of `guides/live-viewer.md`)
 Purpose: teach someone to drive the instrument and read it critically.
-Sections: `Open a Run` · `The Map` (GlyphCSS scene, semantic zoom bands,
-presence heuristic labeled as a heuristic) · `Portals` (rooms, heads, docs;
+Sections: `Open a Run` · `The Map` (the Canvas 2D map, the city plan for
+worlds with navigation, pan and zoom, presence heuristic labeled as a
+heuristic) · `Portals` (rooms, heads, docs;
 breadcrumbs; time-linked scrubbing) · `Lenses and Selection` (linked
 selection across projections) · `Accountable Pixels` (point at anything, get
 the records; evidence click-through if landed, else `experimental`) ·
@@ -451,7 +460,7 @@ maturity; other pages link here instead of restating it.
 Purpose: reskin worlds as presentation packs without touching simulation
 semantics.
 Sections: `Presentation Never Enters the Schema` (rule 4) · `The Default
-Skin` (the tile/glyph console) · `What a Skin Maps` (stable ids to visual
+Skin` (the built-in light map) · `What a Skin Maps` (stable ids to visual
 anchors; auto-layout when unskinned) · `Building on the Viewer Data` (skins
 read run artifacts only) · `Planned Tooling` (`simfile skin init/validate/
 preview/pack`, all badged `planned`) · `Asset Rules` (licensed, replaceable,
