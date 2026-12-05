@@ -18,6 +18,8 @@ export interface SimfileRunDriverOptions {
   seed: string;
   simfile: Simfile;
   simfilePath: string;
+  /** Referenced files, such as a map file, keyed as the Simfile writes them. */
+  sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
 }
@@ -86,6 +88,7 @@ export const executeSimfileRun = async (
       seed: options.seed,
       simfile: options.simfile,
       sourcePath: options.simfilePath,
+      sourceFiles: options.sourceFiles,
       sourceText: options.sourceText,
       ticks: options.ticks,
       viewerExtensionsBytes: recordedViewerExtensions,

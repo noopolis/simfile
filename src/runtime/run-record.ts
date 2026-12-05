@@ -34,6 +34,8 @@ export interface RunRecordOptions {
   seed: string;
   simfile: Simfile;
   sourcePath: string;
+  /** Referenced files, such as a map file; each is recorded by digest beside the source. */
+  sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
   worldActs?: readonly QueuedWorldAct[];
@@ -137,7 +139,11 @@ const manifestFor = (options: RunRecordOptions): Record<string, unknown> => {
     ticks: options.ticks,
     source: {
       path: options.sourcePath,
-      sha256: sha256(options.sourceText)
+      sha256: sha256(options.sourceText),
+      ...(Object.keys(options.sourceFiles ?? {}).length > 0 && {
+        files: Object.fromEntries(Object.entries(options.sourceFiles!).sort(([a], [b]) => a < b ? -1 : 1)
+          .map(([reference, text]) => [reference, sha256(text)]))
+      })
     },
     artifacts
   };

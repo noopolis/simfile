@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { parseSimfileSource } from "../schema/index.js";
+import { parseSimfileSource, readSimfileFiles } from "../schema/index.js";
 import {
   bindingDiagnostics,
   formatCliError,
@@ -46,7 +46,8 @@ export const runValidateCommand = async (argv: readonly string[]): Promise<numbe
   }
   const path = parsed.options.path;
   try {
-    const result = parseSimfileSource(await readFile(path, "utf8"), { path });
+    const source = await readFile(path, "utf8");
+    const result = parseSimfileSource(source, { path, files: await readSimfileFiles(path, source) });
     const diagnostics = await bindingDiagnostics(
       result.simfile, result.warnings, parsed.options.spawnfileReport,
     );

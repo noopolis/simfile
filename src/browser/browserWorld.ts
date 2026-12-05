@@ -16,6 +16,11 @@ export interface BrowserWorldOptions {
   seed?: string;
   /** Total ticks this run is bounded to; `step` refuses to go past it. */
   ticks: number;
+  /**
+   * Text of a map file the Simfile references, keyed exactly as written:
+   * `{ "./street.geojson": text }`. The browser reads no files itself.
+   */
+  files?: Readonly<Record<string, string>>;
 }
 
 export interface BrowserWorldStep {
@@ -45,7 +50,7 @@ export interface BrowserWorldSession {
   finish(): RuntimeTraceEvent[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
@@ -57,7 +62,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks } = options;
+  const { runId, seed, ticks, files } = options;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -67,7 +72,11 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
   if (!Number.isInteger(ticks) || ticks < 0 || ticks > BROWSER_WORLD_MAX_TICKS) {
     throw new RangeError(`createBrowserWorld ticks must be an integer between 0 and ${BROWSER_WORLD_MAX_TICKS}`);
   }
-  return { runId, seed, ticks };
+  if (files !== undefined && (files === null || typeof files !== "object" || Array.isArray(files)
+    || Object.values(files).some((text) => typeof text !== "string"))) {
+    throw new TypeError("createBrowserWorld files must map each referenced file to its text");
+  }
+  return { runId, seed, ticks, files };
 };
 
 const readSource = (source: string): string => {
@@ -91,8 +100,8 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks } = readOptions(options);
-  const { simfile, warnings } = parseSimfileSource(text);
+  const { runId, seed: requestedSeed, ticks, files } = readOptions(options);
+  const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, { runId, seed, ticks }, RUNTIME_NAME);
   let faulted = false;
