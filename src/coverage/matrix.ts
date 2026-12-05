@@ -29,9 +29,11 @@ export type CoverageStatus =
   | "implemented"
   | "deferred";
 
+// Authoring forms are ways of writing existing primitives that lower to them before a run.
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
-  | { kind: "primitive"; primitive: CoveragePrimitive };
+  | { kind: "primitive"; primitive: CoveragePrimitive }
+  | { kind: "authoring"; form: "map" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -190,5 +192,26 @@ export const matrix: CoverageRow[] = [
     specRef: "docs/DESIGN.md#probes",
     status: "implemented",
     evidence: "src/report/probes.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "map" },
+    claim: "An inline map or a GeoJSON map file lowers to the same navigation network whatever the order of its points, ways and features.",
+    specRef: "docs/DESIGN.md#authoring-surface",
+    status: "implemented",
+    evidence: "src/schema/map-determinism.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "map" },
+    claim: "A world rewritten with a map keeps the topology and every event of its hand-written navigation form; only positions along derived courses move.",
+    specRef: "docs/DESIGN.md#authoring-surface",
+    status: "implemented",
+    evidence: "src/schema/map-lower.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "map" },
+    claim: "The browser runtime, given the map file text in `files`, reproduces `simfile run --local` event for event and sample for sample.",
+    specRef: "docs/DESIGN.md#authoring-surface",
+    status: "implemented",
+    evidence: "src/browser/browserMap.test.ts"
   }
 ];

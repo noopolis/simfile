@@ -15,7 +15,8 @@ const escapeCell = (value: string): string =>
   value.replace(/\r?\n/gu, " ").replace(/\|/gu, "\\|").trim();
 
 const formatSubject = (subject: CoverageSubject): string =>
-  subject.kind === "top-level" ? `top-level · \`${subject.key}\`` : `primitive · \`${subject.primitive}\``;
+  subject.kind === "top-level" ? `top-level · \`${subject.key}\``
+    : subject.kind === "authoring" ? `authoring · \`${subject.form}\`` : `primitive · \`${subject.primitive}\``;
 
 const formatRow = (row: CoverageRow): string => {
   const cells = [
