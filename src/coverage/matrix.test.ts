@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { coveragePrimitives, matrix, systemViewTopLevelKeys } from "./matrix.js";
 import { renderCoverageMarkdown } from "./render.js";
 
-const allowedStatus = /^(?:implemented|deferred|planned:B[1-9][0-9]*)$/u;
+const allowedStatus = /^(?:implemented|deferred)$/u;
 const evidencePattern = /^(?:src|scripts)\/.+|^[A-Z][A-Z_]+\.md$/u;
 
 const sourceFileNames = ["index.ts", "matrix.ts", "matrix.test.ts", "render.ts"];
@@ -92,17 +92,6 @@ describe("coverage matrix audit primitives", () => {
   });
 });
 
-describe("coverage matrix planned statuses", () => {
-  it("rejects every planned:* row until a repo-local active Burnlist registry exists", () => {
-    const plannedRows = matrix.filter((row) => row.status.startsWith("planned:"));
-
-    assert.deepEqual(
-      plannedRows,
-      [],
-      "planned statuses require an authoritative repo-local active Burnlist registry"
-    );
-  });
-});
 
 describe("generated docs/COVERAGE.md", () => {
   it("matches the manifest renderer byte-for-byte", async () => {

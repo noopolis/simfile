@@ -27,8 +27,7 @@ export type CoveragePrimitive = typeof coveragePrimitives[number];
 
 export type CoverageStatus =
   | "implemented"
-  | "deferred"
-  | `planned:B${number}`;
+  | "deferred";
 
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }

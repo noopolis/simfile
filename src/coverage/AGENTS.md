@@ -13,5 +13,5 @@ This folder owns the auditable design-to-implementation manifest for Simfile.
 
 - `matrix.ts` is authoritative. `docs/COVERAGE.md` is generated from it via `npm run coverage:render` (see `scripts/render-coverage.ts`); never hand-edit `docs/COVERAGE.md`.
 - `evidence` must always be a concrete repository path (a `src/` or `scripts/` file, or an upper-case `*.md` document), never a description or a claim restated in prose.
-- `status` is limited to `implemented`, `deferred`, or a provable `planned:B<id>` tied to a repo-local active Burnlist registry. Do not mark schema acceptance alone as implementation of a deferred subclaim.
+- `status` is `implemented` or `deferred`. Schema acceptance alone does not implement a deferred claim.
 - No default exports.
