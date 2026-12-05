@@ -82,7 +82,7 @@ const resolvedReferences = (
 );
 
 /**
- * Resolves parsed, authored grants against a checked B16 world-surface registry.
+ * Resolves parsed, authored grants against a checked world-surface registry.
  * This is deliberately independent of organization/principal identity binding.
  */
 export const resolveWorldGrants = (

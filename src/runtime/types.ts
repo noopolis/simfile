@@ -3,7 +3,7 @@ import type { BodyPose } from "../schema/movement.js";
 
 /**
  * A world.act queued for deterministic ingestion at a given tick. This is the
- * B58 driver stand-in for a live agent tool call: `run_id`, `actor`,
+ * Driver stand-in for a live agent tool call: `run_id`, `actor`,
  * `principal_id`, and `cause_event_ids` are trusted-injection fields (never
  * model-supplied); `act_id`, `action`, `variable`, `value` are the only
  * model-authored fields per the `world_act` tool surface.

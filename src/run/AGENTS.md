@@ -25,7 +25,7 @@ the linked-project lifecycle composer.
   project is routed by the CLI to the separate generic lifecycle-composition
   layer, and any future `simfile dev` wrapper must reuse that layer.
 - Do not compose trace mechanics with dynamics here. Mixed declarations fail
-  closed until B158 defines whole-world checkpoints and interleaving.
+  closed until whole-world checkpoints and interleaving exist.
 - Derive all recorded timestamps from simulated time. Do not record scratch,
   staging, or resolved host paths.
 - Keep run records honest: empty action inputs and results are present, and
@@ -33,7 +33,7 @@ the linked-project lifecycle composer.
 - Use named exports, keep files below 400 lines, and keep tests beside the code
   they cover.
 
-## Files added by B192 (motion track)
+## Motion track files
 
 - `dynamics-run-artifacts.ts` — exports `dynamicsRunStagingPrefix`, the single
   owner of the staging-directory naming convention.

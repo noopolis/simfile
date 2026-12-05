@@ -71,7 +71,7 @@ export interface DecisionRegistry {
   mint(input: unknown): DecisionMintResult;
   peekReadAdmission(input: unknown): DecisionReadAdmission;
   admitRead(input: unknown): DecisionAdmission;
-  /** B22 calls this only after bearer, grant, and schema checks have succeeded. */
+  /** The runtime calls this only after bearer, grant, and schema checks have succeeded. */
   consumeForAct(input: unknown): DecisionAdmission;
   beginCutoff(atTick: unknown): void;
   closeAdmissions(atTick: unknown): void;

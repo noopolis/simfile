@@ -1416,7 +1416,7 @@ world.proposals
 
 Until the live `world_act` binding lands, agents change the world the way
 people do: by speaking in rooms and letting other agents and the world's
-rules react — plus, since B58, a driver-mediated `world.act` for tasks that
+rules react — plus, since the generic act landed, a driver-mediated `world.act` for tasks that
 need a mechanically scored variable write.
 
 Provider-safe aliases replace dots with underscores (`world_status`, and so
@@ -1655,7 +1655,7 @@ Mechanics:
   or in transit on an edge. `presence.changed`, `transit.started`, and
   `transit.arrived` are ledger events — which is also everything a renderer
   needs: place graph + presence timeline + transcripts.
-- Movement is a richer `world.act` grammar member, not the first: B58 landed
+- Movement is a richer `world.act` grammar member, not the first: the generic act landed
   the generic mechanics (one act, `variable:set` on a declared `fed_by`
   variable) ahead of presence. Movement adds its own preconditions (exit
   exists, agent at origin), a duration (the edge weight — the cab ride is

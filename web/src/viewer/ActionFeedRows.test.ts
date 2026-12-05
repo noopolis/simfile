@@ -140,7 +140,7 @@ describe("ActionFeedRows message form", () => {
   });
 });
 
-describe("B279 one-line rule", () => {
+describe("one-line rule", () => {
   /**
    * The markup alone cannot keep a row one line tall: a declaration headline is
    * held to a single line by CSS, so deleting that rule restores the unreadable
@@ -163,7 +163,7 @@ describe("B279 one-line rule", () => {
   });
 });
 
-describe("B278 role-word guard", () => {
+describe("role-word guard", () => {
   it("renders each role's glyph, word, and word-bearing aria-label", () => {
     const cases = [
       [entry(), "declared", "&gt;"],

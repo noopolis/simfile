@@ -122,7 +122,7 @@ the equivalence and opt-in scaling tests.
   before generators/derived/rules, via `world-act.ts`.
 - `causal-fixture.ts` maps a runtime trace event onto the
   `noopolis.causal-event.v1` wire shape (root `specs/causal-event.v1.schema.json`
-  — referenced, never imported). This is B92's real conformance target.
+  — referenced, never imported). This is the real conformance target.
 - `causalRecordingContract.ts` owns the immutable causal-recording wire types,
   limits, and version while `causalRecording.ts` owns construction and validation.
 - `emit-causal-fixture.ts` is the thin `npm run emit-causal-fixture` entry

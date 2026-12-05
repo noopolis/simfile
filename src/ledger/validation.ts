@@ -118,7 +118,7 @@ export const createCanonicalLedgerEventValidator = (
      * Retention only needs the acyclicity guarantee that the streaming writer can
      * no longer derive from a fully retained ledger: a cause that names an event
      * of *this* run must name one already emitted. What else may appear in
-     * cause_event_ids is the identifier-grammar question owned by B169, so
+     * cause_event_ids is the identifier-grammar question owned elsewhere, so
      * foreign namespaces (externally supplied causes the runtime preserves
      * verbatim) and self-namespace ids we cannot read as a sequence are left
      * exactly as legal as they are without this validator.

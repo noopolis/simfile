@@ -246,7 +246,7 @@ test("proves the C2 relation admission matrix from an accepted baseline", () => 
   type OwnerCheck = (value: Mutable, name: string) => void;
   const journalAccepted: OwnerCheck = (value, name) => assert.ok(parseWorldActionJournalSnapshot(value.action_journal), `${name}: journal owner accepted`);
   const requestAccepted: OwnerCheck = (value, name) => assert.ok(parseWorldRequestLedgerSnapshot(value.request_ledger), `${name}: request owner accepted`);
-  const resultAccepted: OwnerCheck = (value, name) => assert.doesNotThrow(() => parseWorldActionResultLedgerSnapshot(value.action_result_ledger), `${name}: B71 result owner accepted`);
+  const resultAccepted: OwnerCheck = (value, name) => assert.doesNotThrow(() => parseWorldActionResultLedgerSnapshot(value.action_result_ledger), `${name}: result owner accepted`);
   const cases: readonly ([string, (value: Mutable) => void] | [string, (value: Mutable) => void, OwnerCheck])[] = [
     ["free lane principal", (v) => { v.action_journal.lanes[0].principal = "principal-blue"; }],
     ["free audit principal", (v) => { v.action_journal.audits[0].principal = "principal-blue"; }],

@@ -13,7 +13,7 @@ import {
   SCRIPTED_SOURCE
 } from "./action-source.test-helper.js";
 
-test("A1 no source preserves the B157 dynamics record", async (t) => {
+test("A1 no source preserves the dynamics record", async (t) => {
   const project = await createActionSourceProject(t, { source: "absent" });
   const result = await captureCli(project.args({ ticks: 4 }));
   assert.equal(result.code, 0);

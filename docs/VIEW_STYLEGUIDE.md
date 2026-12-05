@@ -3,7 +3,7 @@
 Concrete visual and functional standard for the `simfile view` console. This is
 the implementation layer under `VIEW_DESIGN.md` (philosophy, two-layer model,
 membranes, tiers) and above the code in `web/src/viewer/`. It is also the
-grading rubric for the B49 render acceptance gate: section 7 is a checklist of
+grading rubric for the render acceptance gate: section 7 is a checklist of
 objective assertions a Playwright run can evaluate against screenshots, the DOM,
 and `viewer-trace.json`.
 
@@ -500,9 +500,9 @@ contains no element for it (handles absent by construction, not disabled).
 
 ---
 
-## 7. Completion criteria (B49 acceptance checklist)
+## 7. Completion criteria (acceptance checklist)
 
-The B49 gate is a Playwright run over the sealed autonomous-office run record
+The render acceptance gate is a Playwright run over the sealed autonomous-office run record
 (replay) and a live-like session, producing screenshots, a render report, and
 this checklist. Every item is a yes/no assertion; the gate passes only when
 all items pass. "Office-run density" means the full

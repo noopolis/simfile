@@ -20,7 +20,7 @@ import { runSimfileTrace } from "./trace-run.js";
 import type { QueuedWorldAct, RuntimeTrace, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
 
-// Re-exported so the `emit-causal-fixture` npm script (B92's real entry
+// Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
 // of run-record's artifact-writing API. See causal-fixture.ts for the
 // noopolis.causal-event.v1 wire mapping.

@@ -100,7 +100,7 @@ a bespoke page.
   means the world live mode). Keys ONLY on `manifest.json` @
   `simfile.run-manifest.v1`. It used to also demand a moltnet transcript,
   which sent every transcript-free `simfile run` record down the world/3D
-  replay path and straight into "Replay artifact check failed" (B192). Do
+  replay path and straight into "Replay artifact check failed". Do
   not reintroduce a transport-shaped precondition.
 - `runFrames.ts` — `readRunFrames`/`runFrameAgents`/`runFrameRoom`/
   `applyRunFrameTrack`: reads the run record's motion track

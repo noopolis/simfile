@@ -302,7 +302,7 @@ export const runFrameRoom = (track: RunFrameTrack): RunWorldTraceRoom[] => {
 /**
  * Folds a recorded motion track into a run's world trace. Isolated here rather
  * than inlined in `server.ts` because every line of it is load-bearing for
- * whether the page draws anything at all (B192):
+ * whether the page draws anything at all:
  *
  *  - `agents[]` must gain an entry per frame object. `buildViewerWorld`
  *    derives scene nodes from `rooms`/`agents`/`signals` only, and spatial

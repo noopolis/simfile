@@ -37,7 +37,7 @@ const assertMonotone = (values: readonly number[]): void => {
 
 describe("derivePlaybackCadence", () => {
   /**
-   * B146 acceptance numbers come from the measured served 200-tick dynamics
+   * Acceptance numbers come from the measured served 200-tick dynamics
    * run: 202 timeline events, 201 samples over ticks 0..200, and a declared
    * 20 ms tick.
    */
@@ -57,7 +57,7 @@ describe("derivePlaybackCadence", () => {
   });
 
   /**
-   * The speed cases reuse the measured B146 run shape above; 0.5x, 4x, and
+   * The speed cases reuse the measured run shape above; 0.5x, 4x, and
    * 8x are the scrub bar's existing multiplier options.
    */
   it("applies speed as a real-time multiplier, including multi-step frames", () => {
@@ -139,7 +139,7 @@ describe("derivePlaybackCadence", () => {
 
   /**
    * These zero, negative, non-finite, and zero-span values are the boundary
-   * inputs enumerated by the B146 cadence contract.
+   * inputs enumerated by the cadence contract.
    */
   it("returns a finite positive rate for every degenerate input", () => {
     const inputs: PlaybackCadenceInput[] = [

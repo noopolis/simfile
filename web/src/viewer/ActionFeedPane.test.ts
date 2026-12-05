@@ -203,11 +203,11 @@ test("a derived narration focuses its recorded participant", () => {
   const run = timeline();
   run.elements = [{
     kind: "agent",
-    label: "B273 form",
+    label: "form",
     ref: "entity:b273-form-2",
   }];
   registerActionNarrator("b273-derived-focus", ({ row }) =>
-    row.phase === "commitment" ? { text: "B273 derived narration" } : undefined);
+    row.phase === "commitment" ? { text: "derived narration" } : undefined);
   try {
     const html = renderToStaticMarkup(createElement(ActionFeedPane, {
       tick: 3,

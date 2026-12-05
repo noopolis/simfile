@@ -9,7 +9,7 @@ const authorityForPath = (path: string): ComposedWorldEvidenceItem["authority"] 
   throw new TypeError("Spawnfile exported an unrecognized world evidence item");
 };
 
-/** Derives B14 solely from the byte-derived, source-bound Spawnfile export index. */
+/** Derives the evidence inventory solely from the byte-derived, source-bound Spawnfile export index. */
 export const worldInventoryFromTargetExport = (
   receipt: TargetResourceReceipt,
   evidenceVolumeHandle: string,

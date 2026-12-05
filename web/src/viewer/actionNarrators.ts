@@ -9,7 +9,7 @@ export interface ActionNarrationRequest {
 export interface ActionNarration {
   readonly text: string;
   readonly note?: string;
-  // TODO(B279): the public `ActionNarration` in src/viewer-extension/index.ts declares this
+  // TODO: the public `ActionNarration` in src/viewer-extension/index.ts declares this
   // contract separately and does not yet carry `form`, so a fixture narrator cannot set it.
   // Adding the one optional field there is out of this lane's write scope; until it lands the
   // message form is reachable only by a narrator registered in-process (see the tests below).

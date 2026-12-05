@@ -74,7 +74,7 @@ const submitAct = (overrides: Partial<QueuedWorldAct> = {}): QueuedWorldAct => (
   ...overrides
 });
 
-describe("incident-routing-v0 (scored single-submission task, B58 world.act)", () => {
+describe("incident-routing-v0 (scored single-submission task, world.act)", () => {
   it("C1: correct submission during work scores 1, with all three probes passing", async () => {
     const { record, ledgerEvents, score } = await runScenario("c1", "incident-routing-b58", [submitAct()]);
 

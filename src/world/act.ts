@@ -80,7 +80,7 @@ const abortReservations = (
   if (pre !== undefined) try { dependencies.dynamics.restore(pre); } catch { /* caller denies */ }
 };
 
-/** @internal synchronous B23 ingress; runtime owns the gate and context parsing. */
+/** @internal synchronous act ingress; runtime owns the gate and context parsing. */
 export const actWorldRuntime = (
   dependencies: Dependencies,
   manifest: CapabilityManifest,

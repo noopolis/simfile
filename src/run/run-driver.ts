@@ -67,7 +67,7 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
     throw new Error(
       "simfile run cannot execute a dynamics Simfile that also declares "
       + `trace mechanics (${offenders.join(", ")}); engine composition is a `
-      + "separate item (B158) — split the Simfile"
+      + "separate item (whole-world checkpoints); split the Simfile"
     );
   }
 };

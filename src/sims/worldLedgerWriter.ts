@@ -26,7 +26,7 @@ export interface WorldLedgerWriter {
  * to just the world authority's own stream: appends every tick's minted
  * events to `raw/world/causal.jsonl` in the `noopolis.causal-event.v1` wire
  * shape (via `causal-fixture.ts`'s `toCausalFixtureRecord` — the same
- * mapping B92's conformance harness already validates), grows
+ * mapping the conformance harness already validates), grows
  * `world/telemetry.json` with each tick's variable sample, and appends the
  * tick's ingested-message-id list to `world/ingested-messages.jsonl`. All
  * three are real appends (one `appendFile`/rewrite per tick call, not a

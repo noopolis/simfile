@@ -49,7 +49,7 @@ describe("observeSummaryLines", () => {
           participants: [],
           resolved: false,
           observed: false,
-          deferred_to: "B158"
+          deferred_to: "whole-world-checkpoints"
         }
       }, "/runs/summary-lines/observe/report.json"),
       [

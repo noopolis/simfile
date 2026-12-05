@@ -328,7 +328,7 @@ const EXPECTED_ACTION_RECORD_PATHS = [
   "raw/action-attempts.jsonl",
   "raw/action-results.jsonl",
   "raw/commitment-outcomes.jsonl",
-  // B192: the per-tick motion track, written by the action-bearing step loop
+  // The per-tick motion track, written by the action-bearing step loop
   // too. An action-driven match that produced no frames would fail here.
   "raw/frames.jsonl",
   "raw/steps.jsonl",

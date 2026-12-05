@@ -15,7 +15,7 @@ import {
 } from "./buildTestSupport.test-helper.js";
 
 describe("dynamics build preparation", () => {
-  it("keeps the exact B11 literal deeply frozen", () => {
+  it("keeps the exact build-input literal deeply frozen", () => {
     assert.deepEqual(DYNAMICS_BUILD_CONTRACT, {
       allowedExtensions: [".ts", ".mjs"],
       typescript: { strict: true, noEmit: true, target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext" },

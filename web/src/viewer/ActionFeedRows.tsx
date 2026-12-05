@@ -51,7 +51,7 @@ function RoleChip({
   row?: ActionFeedRow;
 }) {
   const presentation = actionDeciderPresentation(decider);
-  // TODO(B273): src/view/** must plumb source.provenance /
+  // TODO: src/view/** must plumb source.provenance /
   // source.live_acceptance onto the action event payload before this call can receive it.
   const live = row === undefined ? undefined : actionLivePresentation(row);
   const className = [
@@ -109,7 +109,7 @@ export function StandingCommitmentRow({
   timeline: RunTimeline;
 }) {
   const presentation = actionDeciderPresentation("declared");
-  // TODO(B279): a standing row states the recorded verb rather than narrated
+  // TODO: a standing row states the recorded verb rather than narrated
   // prose, because `narrateAction` takes a row/declaration pair a span does not
   // carry. So the block above the log still reads as an internal name while the
   // log below it reads as prose. Deferred: giving spans a narration request is a
@@ -123,7 +123,7 @@ export function StandingCommitmentRow({
       ? []
       : [`→ ${displayName(span.target)}`]),
   ].join(" ");
-  // TODO(B273): The resolution badge below can state an outcome later than the
+  // TODO: The resolution badge below can state an outcome later than the
   // cursor; fixing that requires threading the cursor tick into this row.
   return (
     <article

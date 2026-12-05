@@ -91,7 +91,7 @@ describe("validateCanonicalLedgerEvents", () => {
   });
 
   it("leaves cause ids outside this run's own id space untouched", () => {
-    // The identifier grammar for a cause id belongs to B169, not to retention:
+    // The identifier grammar for a cause id belongs elsewhere, not to retention:
     // the incremental validator may only reject a *self* reference that is not
     // prior. Externally supplied causes the runtime preserves verbatim, and ids
     // from another run, stay exactly as legal as they are without it.

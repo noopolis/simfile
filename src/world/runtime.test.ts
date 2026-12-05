@@ -49,7 +49,7 @@ test("a ledger read snapshots before appending itself", () => {
   assert.deepEqual(second.records.map((record) => record.operation), ["ledger"]);
 });
 
-test("accepts only issued frozen authorities and exact B18 grant order", () => {
+test("accepts only issued frozen authorities and exact grant order", () => {
   const fixture = runtimeFixture(false);
   const base = { dynamics: fixture.dynamics, surfaceRegistry: fixture.surfaceRegistry, capabilityManifests: fixture.capabilityManifests, boundGrants: fixture.boundGrants, decisionRegistry: fixture.decisionRegistry, readLedger: fixture.readLedger };
   for (const input of [
@@ -70,7 +70,7 @@ test("accepts only issued frozen authorities and exact B18 grant order", () => {
   assert.equal((world as Record<string, unknown>).observeScopedWorldRuntime, undefined);
 });
 
-test("rejects every copied or reordered B18 grant set before recompiling B19 manifests", () => {
+test("rejects every copied or reordered grant set before recompiling manifests", () => {
   const fixture = runtimeFixture(false);
   const base = { dynamics: fixture.dynamics, surfaceRegistry: fixture.surfaceRegistry, capabilityManifests: fixture.capabilityManifests, decisionRegistry: fixture.decisionRegistry, readLedger: fixture.readLedger };
   const copied = fixture.boundGrants.map((grant) => ({ ...grant, senses: [...grant.senses], affordances: [...grant.affordances] }));
