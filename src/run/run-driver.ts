@@ -49,6 +49,8 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
   const offenders: string[] = [];
   for (const [name, declarations] of [
     ["places", simfile.places],
+    ["actors", simfile.actors ?? {}],
+    ["policies", simfile.policies ?? {}],
     ["routes", simfile.routes],
     ["presence", simfile.presence],
     ["variables", simfile.variables],
