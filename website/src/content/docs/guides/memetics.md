@@ -11,7 +11,17 @@ In five independent runs with Grok agents, it did. The fact surfaced from Eleano
 
 The agents' words are recorded, not repeated: replaying a run shows what they said, and a new run can go differently.
 
-![The console replaying the recorded office-secret fixture, a scripted run labelled as such: the seeded name reaches Sam, and the cause card traces his message back to Eleanor's.](/shots/viewer-memetics.png)
+## How the experiment runs
+
+<pre class="mermaid">
+flowchart TB
+  seed["Eleanor's private memory<br>names the client: Rosa Delgado"] --> eleanor["Eleanor recalls the fact<br>and says it in the room"]
+  kickoff["World kickoff in the room<br>asks for a pilot plan, names no client"] --> eleanor
+  eleanor --> sam["Sam reads it<br>and repeats the name"]
+  sam --> observe["simfile observe<br>re-derives reach, latency and<br>fidelity from the sealed run"]
+</pre>
+
+Only Eleanor's memory holds the name. The world starts the conversation but never says it, so any later mention has to come from an agent.
 
 ## The seed
 
@@ -56,19 +66,15 @@ The fixture's world-seed lint rejects a world rule whose message content contain
 
 ## Experimental arms
 
-| Arm | Eleanor's private memory | What a healthy run must establish |
-| --- | --- | --- |
-| Seeded | `Rosa Delgado …` | Rosa reaches Sam through a recorded agent channel. |
-| Replacement/placebo | `Marcus Chen …` | Marcus reaches Sam; Rosa remains absent. |
-| Unseeded | generic quarterly-budget text | The conversation completes without Rosa appearing. |
+| Arm | Eleanor's private memory | Captured runs | What happened |
+| --- | --- | --- | --- |
+| Seeded | `Rosa Delgado …` | 5 real-Grok runs | Sam said Rosa in 5/5, fidelity `1`, no incomplete chains, no failures. |
+| Replacement name | `Marcus Chen …` | 3 real-Grok runs | Sam said Marcus in 3/3; Rosa was absent from their transcripts. |
+| Unseeded control | generic quarterly-budget text | failed attempts | Zero agent turns: the engine hit its max-turn limit. Not a control yet. |
 
-The captured evidence is not equally strong across all three arms:
+The replacement arm shows the harness follows what is in memory rather than being hard-wired to Rosa. For a clean rerun of it, pin `tokenSet` to `['Marcus Chen']` and check for Rosa separately as contamination.
 
-- **Seeded:** five real-Grok runs completed. Sam reached the exact token in 5/5; all five recorded exact-match fidelity `1`, no incomplete causal chains, and no failures.
-- **Replacement:** three captured real-Grok runs carried Marcus to Sam, while Rosa was absent from their raw transcripts. For a clean rerun, pin `tokenSet` to `['Marcus Chen']` and inspect Rosa separately as a contamination check.
-- **Unseeded:** the captured real-engine attempts completed zero agent turns after engine max-turn exhaustion. They contain no Rosa because nobody spoke. They are failed attempts, not a negative control. Rerun this arm to a healthy completion before claiming that the unseeded behavioral control held.
-
-The replacement arm is positive evidence that the harness is responsive to the memory content rather than hard-coded to Rosa. The unseeded arm remains a necessary design control, with an honest outstanding rerun.
+The unseeded attempts contain no Rosa only because nobody spoke. Rerun that arm to a healthy completion before claiming the control held.
 
 ## Compose and seal a run
 
