@@ -1,69 +1,10 @@
 import { angle } from "../kernel/course.js";
 import { degrees, distance, normalHeading, type MapGraph, type Position } from "./map-graph.js";
 import { mapError, NEAR_METRES, type IssuePath } from "./map-model.js";
+import { shortestWay } from "./map-shortest.js";
 
 export type Station = [number, number, number, number, number];
 export type Gate = [number, number];
-
-type Entry = [cost: number, node: number];
-const before = (a: Entry, b: Entry): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-
-const push = (heap: Entry[], entry: Entry): void => {
-  let i = heap.push(entry) - 1;
-  while (i) {
-    const parent = (i - 1) >> 1;
-    if (!before(entry, heap[parent]!)) break;
-    heap[i] = heap[parent]!;
-    i = parent;
-  }
-  heap[i] = entry;
-};
-
-const pop = (heap: Entry[]): Entry => {
-  const first = heap[0]!, last = heap.pop()!;
-  if (!heap.length) return first;
-  let i = 0;
-  for (;;) {
-    let child = 2 * i + 1;
-    if (child >= heap.length) break;
-    if (child + 1 < heap.length && before(heap[child + 1]!, heap[child]!)) child++;
-    if (!before(heap[child]!, last)) break;
-    heap[i] = heap[child]!;
-    i = child;
-  }
-  heap[i] = last;
-  return first;
-};
-
-/** Shortest directed way by length; equal lengths go through the lower node number. */
-export const shortestWay = (graph: MapGraph, from: number, to: number): number[] | undefined => {
-  const count = graph.positions.length;
-  const cost = new Float64Array(count).fill(Infinity), previous = new Int32Array(count).fill(-1);
-  const settled = new Uint8Array(count);
-  const heap: Entry[] = [[0, from]];
-  cost[from] = 0;
-  while (heap.length) {
-    const [reached, node] = pop(heap);
-    if (settled[node]) continue;
-    settled[node] = 1;
-    if (node === to) break;
-    for (const [next, length] of graph.outgoing[node]!) {
-      const through = reached + length;
-      if (settled[next]) continue;
-      if (through < cost[next]!) {
-        cost[next] = through;
-        previous[next] = node;
-        push(heap, [through, next]);
-      } else if (through === cost[next]! && node < previous[next]!) {
-        previous[next] = node;
-      }
-    }
-  }
-  if (!settled[to]) return undefined;
-  const way = [to];
-  while (way[0] !== from) way.unshift(previous[way[0]!]!);
-  return way;
-};
 
 const direction = (a: Position, b: Position): number => Math.atan2(b[2] - a[2], b[0] - a[0]);
 const ALONG = 1e-9;

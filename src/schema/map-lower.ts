@@ -1,8 +1,9 @@
 import { reverseCourse } from "../kernel/course.js";
 import {
-  deriveLine, legCourse, locateGates, progressAlong, settleHeadings, shortestWay, type DerivedLine, type Station
+  deriveLine, legCourse, locateGates, progressAlong, settleHeadings, type DerivedLine, type Station
 } from "./map-courses.js";
 import { readGeoJsonMap } from "./map-geojson.js";
+import { shortestWay } from "./map-shortest.js";
 import { buildMapGraph, type MapGraph } from "./map-graph.js";
 import { mapError, readInlineMap, simfileMapSchema, type IssuePath, type MapSource } from "./map-model.js";
 
@@ -136,7 +137,8 @@ const gates = (graph: MapGraph, nodes: number[]): [number, number][] => {
 
 /**
  * A walk written by its ends takes the shortest way from `from` to `to`, through any
- * `through` points in order, and on a two-way route the shortest way back the same way.
+ * `through` points in order. On a two-way route it walks back the same way, or, where a
+ * one-way link forbids that, by the shortest way back.
  */
 const walkBetween = (graph: MapGraph, course: Json, path: IssuePath, bothWays: boolean,
   point: (value: unknown, path: IssuePath) => number): void => {
@@ -158,11 +160,9 @@ const walkBetween = (graph: MapGraph, course: Json, path: IssuePath, bothWays: b
   const forward = along(stops);
   for (const key of ["from", "through", "to"]) delete course[key];
   course.via = gates(graph, forward);
-  if (!bothWays) return;
-  const back = along([...stops].reverse());
-  if (back.length !== forward.length || back.some((node, i) => node !== forward[forward.length - 1 - i])) {
-    course.reverse_via = gates(graph, back);
-  }
+  // On a two-way route the walk back retraces the way there wherever its links allow.
+  if (!bothWays || forward.every((node, i) => i === 0 || graph.outgoing[node]!.has(forward[i - 1]!))) return;
+  course.reverse_via = gates(graph, along([...stops].reverse()));
 };
 
 const requireWays = (graph: MapGraph, nodes: number[], path: IssuePath, bothWays: boolean): void => {

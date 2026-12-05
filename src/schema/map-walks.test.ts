@@ -35,6 +35,16 @@ describe("walks written by their ends", () => {
     assert.equal(walkOf("{ from: d, to: b }", ", direction: one_way").reverse_via, undefined);
   });
 
+  it("walks back the way it came, even where another equal way back keeps straighter", () => {
+    const { simfile } = parseSimfileSource(mapWorld(`map:
+  points: { e: [5, 0], l: [10, 0], c: [10, 10], m: [10, 20], side: [0, 10], g: [0, 20], s: [0, 30] }
+  ways: [e - l - c - m - g - s, c - side - g]`, `routes:
+  r: { from: home, to: shop, travel_ticks: 4, walk: { from: e, to: s } }`));
+    const walk = simfile.routes.r!.walk as { via: [number, number][]; reverse_via?: unknown };
+    assert.equal(walk.via.length, 6);
+    assert.equal(walk.reverse_via, undefined);
+  });
+
   it("derives each actor's own walk", () => {
     const { simfile } = parseSimfileSource(route("{ from: a, to: c, by_agent: { ana: { from: d, to: c } } }"));
     const walk = simfile.routes.r!.walk as { by_agent: Record<string, { via: [number, number][] }> };

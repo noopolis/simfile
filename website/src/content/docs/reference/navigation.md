@@ -143,12 +143,12 @@ and the rest) but declares no `nodes` or `links`: the map generates them.
 ### Walks
 
 A walk names where it starts and ends: `walk: {from: oak-1, to: stall-1}`.
-Simfile takes the shortest way along the ways, in their direction, with ties
-broken as for [service courses](#service-courses). `through` steers it past
-other points in order: `{from: elm-1, through: mill-corner, to: stall-2}`, or
-a list `through: [a, b]`. On a two-way route the walk back is the shortest
-way back the same way; where that is not the way there in reverse, it becomes
-the walk's `reverse_via`. Ride `access` and `exit`, and each `by_agent` walk,
+Simfile takes the [shortest way](#shortest-ways) along the ways, in their
+direction. `through` steers it past other points in order:
+`{from: elm-1, through: mill-corner, to: stall-2}`, or a list
+`through: [a, b]`. On a two-way route the walk back retraces the way there;
+where a one-way link forbids that, it takes the shortest way back, which
+becomes the walk's `reverse_via`. Ride `access` and `exit`, and each `by_agent` walk,
 take the same keys.
 
 `via` (with an optional `reverse_via`) lists every point instead, when a
@@ -165,13 +165,22 @@ where the path passes it.
 
 A body at a point takes the point's position and heading.
 
+### Shortest ways
+
+Walks and service legs take the shortest way along the ways, in their
+direction. Where several ways are equally long, Simfile keeps going straight:
+
+1. The way with fewer turns wins. Going straight on through a point is no turn.
+2. If they turn as often, the way that goes straight on at the first point
+   where one turns and the other does not wins.
+3. If they still tie, the way through the lower-numbered generated node where
+   they first part wins.
+
 ### Service courses
 
 A service stop with `at` names the point where the body stops. Simfile derives
-each leg: the shortest way along the ways, in their direction, from this
-stop's point to the next one's, and from the last stop back to the first.
-Where two ways are equally long, the leg takes the one that reaches the
-meeting point from the lower-numbered generated node. The leg passes
+each leg: the [shortest way](#shortest-ways) from this stop's point to the
+next one's, and from the last stop back to the first. The leg passes
 every point on that way, so a closure reroutes the body as described under
 [navigation network and closures](#navigation-network-and-closures).
 

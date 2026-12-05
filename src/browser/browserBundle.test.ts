@@ -19,7 +19,7 @@ const packageRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url
 const ALLOWED_SOURCE = [
   /^src\/browser\/(index|browserWorld)\.ts$/,
   /^src\/runtime\/(clearance-deadlock|clearance-geometry|clearance-world|foot-exit|foot-ground|foot-interest|foot-jams|foot-journey|foot-lanes|foot-right-of-way|foot-steering|foot-space|foot-traffic|foot-walker|private-foot|navigation-world|navigation-trip|clock|condition|dynamics-guard|expression|generator-draws|numeric|rule-actions|scheduled-services|seeded-random|step-tick|trace-compile|trace-session|world-act)\.ts$/,
-  /^src\/schema\/(identifier|meta|model|movement|navigation|parse|semantic|map-courses|map-geojson|map-grammar|map-graph|map-joins|map-json|map-lower|map-model)\.ts$/,
+  /^src\/schema\/(identifier|meta|model|movement|navigation|parse|semantic|map-courses|map-geojson|map-grammar|map-graph|map-joins|map-json|map-lower|map-model|map-shortest)\.ts$/,
   /^src\/kernel\/(course|duration|range|sha256|stochastic)\.ts$/,
   /^src\/ledger\/(markers|stable)\.ts$/,
   /^src\/dynamics\/(buildInput|canonicalJson|limits)\.ts$/,

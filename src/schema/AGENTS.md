@@ -54,6 +54,8 @@ gate markers and service courses stay the only form the engine sees.
 - `map-joins.ts` refuses map file near-misses and stacked points.
 - `map-graph.ts` sorts points into nodes and pairs into links, independent of
   source order, and owns the browser-stable heading and distance helpers.
+- `map-shortest.ts` finds the shortest way; equal ways go by fewest turns, then
+  straight on first, then the lower node number.
 - `map-courses.ts` derives service legs (shortest way, headings from the longer
   segment, shuttles facing along the track where a line turns back), walking
   progress by distance, and markers found on authored paths.

@@ -94,11 +94,10 @@ services:
 bodies:
   tram-1: { at: west-platform, size: [18, 3, 2.4], service: { line: line-1, start: west } }
 
-# A walk names its first and last point and takes the shortest way between them;
-# `through` steers it past a point on the way.
+# A walk names its first and last point and takes the shortest way between them.
 routes:
   oak-market: { from: oak, to: market, travel_ticks: 9, walk: { from: oak-1, to: stall-1 } }
-  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { from: elm-1, through: mill-corner, to: stall-2 } }
+  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { from: elm-1, to: stall-2 } }
   canal-market: { from: canal, to: market, travel_ticks: 9, walk: { from: canal-2, to: stall-3 } }
   mill-market: { from: mill, to: market, travel_ticks: 9, walk: { from: mill-1, to: stall-4 } }
   elm-works: { from: elm, to: works, travel_ticks: 8, walk: { from: elm-2, to: works-2 } }

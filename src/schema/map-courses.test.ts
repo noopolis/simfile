@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { locateGates, progressAlong, shortestWay } from "./map-courses.js";
+import { locateGates, progressAlong } from "./map-courses.js";
 import { buildMapGraph } from "./map-graph.js";
 import { readInlineMap } from "./map-model.js";
 import { mapWorld } from "./map.test-helper.js";
@@ -13,30 +13,6 @@ const named = (graph: ReturnType<typeof graphOf>, nodes: number[] | undefined) =
   nodes?.map((node) => graph.labels[node]);
 
 describe("map lowering: courses", () => {
-  it("finds the shortest way along directed links", () => {
-    const graph = graphOf({ a: [0, 0], b: [10, 0], c: [10, 10], d: [0, 12] }, ["a > b > c", "a - d - c"]);
-    assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("a")!, graph.names.get("c")!)), ["a", "b", "c"]);
-    assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("c")!, graph.names.get("a")!)), ["c", "d", "a"]);
-    assert.equal(shortestWay(graph, graph.names.get("b")!, graph.names.get("a")!)?.length, 4);
-  });
-
-  it("breaks ties through the lower node number", () => {
-    const graph = graphOf({ a: [0, 0], up: [5, -5], down: [5, 5], z: [10, 0] }, ["a - up - z", "a - down - z"]);
-    assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("a")!, graph.names.get("z")!)), ["a", "up", "z"]);
-  });
-
-  it("switches to the lower node number when a later, equal way is found", () => {
-    // p settles first (9 m away) and reaches z at 14 m; q (10 m away, lower node number) ties at 14 m.
-    const graph = graphOf({ a: [0, 0], p: [9, 0], q: [6, -8], z: [6, -4] }, ["a - p - z", "a - q - z"]);
-    assert.ok(graph.names.get("q")! < graph.names.get("p")!);
-    assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("a")!, graph.names.get("z")!)), ["a", "q", "z"]);
-  });
-
-  it("returns nothing when no way leads there", () => {
-    const graph = graphOf({ a: [0, 0], b: [1, 0], c: [5, 0] }, ["a > b", "c > b"]);
-    assert.equal(shortestWay(graph, graph.names.get("a")!, graph.names.get("c")!), undefined);
-  });
-
   it("measures progress by distance, from exactly 0 to exactly 1", () => {
     const graph = graphOf({ a: [0, 0], b: [3, 0], c: [3, 4], d: [3, 7] }, ["a - b - c - d"]);
     assert.deepEqual(progressAlong(graph, [0, 1, 2, 3]), [0, 0.3, 0.7, 1]);
