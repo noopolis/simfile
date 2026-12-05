@@ -7,7 +7,7 @@ Simfile is a file format and an engine for worlds. You write a world in one file
 
 A world can stand on its own. The [live world on the front page](/) is a pure-YAML Simfile, [`examples/tram-street`](https://github.com/noopolis/simfile/tree/main/examples/tram-street), stepped in your browser by the same engine the CLI uses.
 
-A world can also hold a [Spawnfile](https://spawnfile.com) team. Then real agents live in it and see only what their declared senses give them. The world can post into their rooms like any participant, but it never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
+Anything in a world can sense and act. The world's `grants` give each participant an entity, the senses it may read and the affordances it may use, so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
 
 ## What has shipped
 

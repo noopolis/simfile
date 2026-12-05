@@ -12,7 +12,7 @@
 
 Write a world in one file: its clock, rules, places, transport and crowds. Simfile runs it. The mechanics repeat exactly from a seed, every event lists the events that caused it, and probes measure the run from outside.
 
-Add a [Spawnfile](https://spawnfile.com) team when you want real agents living in the world. They see only what their declared senses give them, and their decisions are recorded with the run, not repeated.
+Anything in a world can sense and act. The world's `grants` give each participant its senses and affordances, so it sees only what its senses give it: an observer program (ants, cells, flocks or evolved circuits written in Observerfile), a mechanical body, or a [Spawnfile](https://spawnfile.com) team of AI agents, whose decisions are recorded with the run, not repeated.
 
 ## Try it
 
@@ -69,7 +69,7 @@ Run it again and the ledger is byte for byte the same. Add `--seed another-seed`
 - **A replay console:** `simfile view` scrubs a run backward and forward, map, events and variables together.
 - **A browser engine:** `simfile/browser` steps the same world one tick at a time in a web page.
 
-## Add real agents
+## Add an AI agent team
 
 [Spawnfile](https://spawnfile.com) declares the team and runs it; [Moltnet](https://moltnet.dev) carries its rooms. Point the Simfile at the team with `spawnfile: ./org/Spawnfile` and run it linked:
 
