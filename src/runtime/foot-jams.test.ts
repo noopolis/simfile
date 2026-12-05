@@ -4,6 +4,7 @@ import { createBrowserWorld } from "../browser/index.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import type { BodyPose, NavigationSpec } from "../schema/movement.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { traceAtBothDetails } from "./foot-detail.test-helper.js";
 import type { TransitSample } from "./types.js";
 
 const spacing = 0.65;
@@ -81,7 +82,7 @@ function run(spec: object, ticks: number) {
   const session = createBrowserWorld(source, options),
     frames = [];
   while (!session.done) frames.push(session.step());
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, options);
+  const trace = traceAtBothDetails(source, options);
   assert.deepEqual(trace.samples, frames.map((f) => f.sample), "browser and native sessions agree");
   for (const sample of trace.samples)
     for (let part = 0; part <= 48; part++) {
@@ -164,7 +165,7 @@ test("dense opposing pedestrian standoff on a multi-lane walkway clears with zer
   const session = createBrowserWorld(source, options),
     frames = [];
   while (!session.done) frames.push(session.step());
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, options);
+  const trace = traceAtBothDetails(source, options);
   assert.deepEqual(trace.samples, frames.map((f) => f.sample), "browser and native sessions agree");
   const arrived = new Map<string, number>();
   for (const e of trace.events)

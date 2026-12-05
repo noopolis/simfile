@@ -4,6 +4,7 @@ import { createBrowserWorld } from "../browser/index.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import type { BodyPose, NavigationSpec } from "../schema/movement.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { traceAtBothDetails } from "./foot-detail.test-helper.js";
 import type { TransitSample } from "./types.js";
 
 const spacing = 0.65;
@@ -118,7 +119,7 @@ test("opposing traffic clears a shared staircase and each person in a walking pa
   const session = createBrowserWorld(source, options),
     frames = [];
   while (!session.done) frames.push(session.step());
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, options);
+  const trace = traceAtBothDetails(source, options);
   assert.deepEqual(
     trace.samples,
     frames.map((f) => f.sample)
@@ -264,7 +265,7 @@ function transfer(privateBody: boolean) {
 test("a waiting rider occupies the common stop until boarding frees it for the next traveler", () => {
   const source = JSON.stringify(transfer(false)),
     config = { runId: "station", seed: "test", ticks: 25 };
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, config);
+  const trace = traceAtBothDetails(source, config);
   const waiting = trace.samples.find(
     (s) => s.transit.some((a) => a.stage === "waiting") && s.transit.some((a) => a.navigation === "crowded")
   );
@@ -284,7 +285,7 @@ test("a waiting rider occupies the common stop until boarding frees it for the n
 test("a private party reaches its parked vehicle separately and leaves by distinct foot routes", () => {
   const source = JSON.stringify(transfer(true)),
     config = { runId: "car", seed: "test", ticks: 16 };
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, config);
+  const trace = traceAtBothDetails(source, config);
   assert.deepEqual(
     trace.samples[0].transit.map((a) => a.at?.slice(0, 3)),
     [
@@ -325,7 +326,7 @@ test("shared origins admit a person only when the entrance has room, and an old 
       ]
     };
   const run = (spec: typeof source) =>
-    runSimfileTrace(parseSimfileSource(JSON.stringify(spec)).simfile, { runId: "entry", seed: "s", ticks: 35 });
+    traceAtBothDetails(JSON.stringify(spec), { runId: "entry", seed: "s", ticks: 35 });
   const trace = run(source);
   const start = trace.samples[0].transit;
   assert.ok(start.filter((a) => a.awaitingEntry && !a.at).length >= 2);

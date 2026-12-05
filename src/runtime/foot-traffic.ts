@@ -6,11 +6,14 @@ import { WalkableGround } from "./foot-ground.js";
 import { backOff, footStride, resolveJams, startRetreat, stepAside } from "./foot-jams.js";
 import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
-import { FootSpace } from "./foot-space.js";
+import { FootLog, FootSpace } from "./foot-space.js";
+import { assignDetail } from "./foot-interest.js";
 import { footSlices, pose, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
 const eps = 1e-10;
 export { footSlices };
+// "adaptive" skips collision work for walkers nobody can reach this tick; "full" never does.
+export type FootDetail = "adaptive" | "full";
 export type { FootAccount, FootKnot };
 
 export class FootTraffic {
@@ -20,13 +23,18 @@ export class FootTraffic {
   private readonly ground = new WalkableGround();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
+  private logs: { space: FootLog; ahead: FootLog; gates: Map<string, number | FootAccount> }[] = [];
   private tick = -1;
+  // Walker-ticks simulated in full and in coarse detail so far.
+  readonly census = { full: 0, coarse: 0 };
 
   constructor(
     readonly spacing: number,
     starts: Record<string, number> | undefined,
     nodes: BodyPose[],
-    private readonly clearances: Record<string, number> = {}
+    private readonly clearances: Record<string, number> = {},
+    private readonly detail: FootDetail = "adaptive",
+    private readonly margin = 0
   ) {
     this.maximum = Object.values(clearances).reduce((max, size) => Math.max(max, size), spacing);
     const occupied = new FootSpace(this.maximum);
@@ -56,9 +64,9 @@ export class FootTraffic {
     token.diameter = w.lane.size(0);
     const space = new FootSpace(this.maximum),
       gates = new Map<string, number | FootAccount>();
-    for (const { at, owner, diameter } of this.stationary.values()) space.occupy(owner, at, at, diameter);
+    for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
     for (const other of this.active) {
-      if (other.at) space.occupy(other, other.at, other.at, other.diameter);
+      if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
       for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
     }
     if (this.allowed(w, 0, 0, { space, gates }, start)) {
@@ -79,11 +87,17 @@ export class FootTraffic {
       owner = { here: at, resting: true };
     target.occupy(owner, at, at, diameter);
     for (const [id, other] of this.stationary)
-      if (id !== actor && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
+      if (id !== actor && this.near(other.at, at) && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
     for (const other of this.active)
-      if (other.actor !== actor && other.at && !target.free(other, other.at, other.at, other.diameter)) return false;
+      if (other.actor !== actor && other.at && this.near(other.at, at) && !target.free(other, other.at, other.at, other.diameter)) return false;
     this.stationary.set(actor, { at, owner, diameter });
     return true;
+  }
+
+  // Two resting bodies can only touch within the largest body width of each other.
+  private near(a: BodyPose, b: BodyPose): boolean {
+    const m = this.maximum;
+    return Math.abs(a[0] - b[0]) <= m && Math.abs(a[1] - b[1]) <= m && Math.abs(a[2] - b[2]) <= m;
   }
 
   vacate(actor: string): void {
@@ -112,6 +126,7 @@ export class FootTraffic {
   begin(tick: number): void {
     this.tick = tick;
     this.slices = [];
+    this.logs = [];
     this.fixed = new FootSpace(this.maximum);
     for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
     resolveJams(this.active, this.fixed, this.maximum, tick, this.ground);
@@ -123,16 +138,22 @@ export class FootTraffic {
       w.knots.push({ time: 0, step: w.step, at: w.at });
       w.token.plan = w.knots;
     }
+    if (this.detail === "adaptive") assignDetail(movers, this.stationary.values(), this.maximum, this.margin);
+    for (const w of movers) this.census[w.coarse ? "coarse" : "full"]++;
+    // A coarse walker takes the same steps against an empty world, so it moves exactly as it would in full.
     for (let i = 0; i < footSlices; i++) {
-      const slice = this.slice(i);
-      for (const w of movers)
+      const full = this.slice(i);
+      for (const w of movers) {
+        const slice = w.coarse ? this.log(i) : full;
         if (w.at && (!w.done || w.token.hold)) {
           w.token.here = w.at;
           slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
           for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
         }
+      }
       for (const w of movers)
         if (!w.done) {
+          const slice = w.coarse ? this.log(i) : full;
           this.advance(w, slice, i, i + 1);
           if (!w.done && w.at && !w.token.crowded) protectExit(w, slice.ahead);
         }
@@ -150,9 +171,20 @@ export class FootTraffic {
     return (this.slices[i] ??= { space: new FootSpace(this.maximum, this.fixed), ahead: new FootSpace(this.maximum), gates: new Map() });
   }
 
+  private log(i: number) {
+    return (this.logs[i] ??= { space: new FootLog(), ahead: new FootLog(), gates: new Map() });
+  }
+
   // Mid-tick vehicle arrivals share the reservations made by walkers at the start of the tick.
   run(token: FootAccount, from: number, budget: number): FootKnot[] {
     if (token.plan && from === 0) return token.plan;
+    // A body joining mid-tick must see the coarse walkers' reservations too.
+    this.logs.forEach((log, i) => {
+      const slice = this.slice(i);
+      log.space.replay(slice.space);
+      log.ahead.replay(slice.ahead!);
+    });
+    this.logs = [];
     const w = this.walker(token),
       end = Math.min(footSlices, from + budget);
     w.knots.push({ time: from, step: w.step, at: w.at });
