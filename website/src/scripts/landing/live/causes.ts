@@ -32,6 +32,12 @@ export const describeEvent = (event: RuntimeTraceEvent, names: Names): string =>
         : `${event.actor} left ${place(p.place)} on foot${p.route ? ` by ${p.route}` : ''}`;
     case 'presence.arrived':
       return `${event.actor} arrived at ${place(p.place)}`;
+    case 'goal.met':
+      return `${event.actor} reached ${place(p.place)} in time for its goal`;
+    case 'goal.late':
+      return `${event.actor} reached ${place(p.place)} ${p.minutes_late} minutes late`;
+    case 'goal.missed':
+      return `${event.actor} missed its goal at ${place(p.place)}`;
     case 'service.boarded':
       return `${event.actor} boarded ${p.body} at ${p.stop}`;
     case 'service.alighted':
