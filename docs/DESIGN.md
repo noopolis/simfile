@@ -74,7 +74,7 @@ reports, and optional patches to the authored world.
 6. Steered forces are agents, not schema. A market, a god, a rival brand, or a
    weather service with moods is an agent declared in Spawnfile and speaking
    through the same channels. Simfile ships only mechanical generator kinds:
-   deterministic and stochastic. Authored story is expressed as `fire: once`
+   deterministic, stochastic, and markov (a seeded chain over numbered states). Authored story is expressed as `fire: once`
    rules, with the same ledger and probe visibility as every other reaction.
    Every stochastic generator is seeded from the run seed.
 
@@ -488,6 +488,7 @@ Generators change world state without LLM interpretation. v0.1 supports only:
 
 - `deterministic`
 - `stochastic`
+- `markov`
 
 Firing semantics — a generator fires once per tick while active:
 
@@ -541,7 +542,27 @@ a variable id that shadows a builtin is a validation error.
 - `stochastic` applies one draw per active tick:
   `SHA-256(run_seed:generator_id:tick:draw_index)`, first 8 bytes read as an
   unsigned integer over 2^64 into [0,1), scaled into the declared
-  distribution. No authored seeds; replays roll identically.
+  distribution. No authored seeds; replays roll identically. Distributions
+  (frozen v1): `uniform: [min, max]` (constants), `normal: [mean, sd]`
+  (inverse-CDF of the draw), and `exponential: mean` (`-mean * ln(1 - u)`).
+  `normal` and `exponential` parameters are numbers or `eq` expressions read
+  at the draw, so a distribution can follow the calendar or the state
+  (seasonal amounts, regime-dependent spread). The draw is added to the
+  target, like every other non-signal writer; a fresh sample is the idiom
+  "signal to 0, then draw" in two generators.
+- `markov` sets its variable to the next state of a chain over states
+  `0..n-1`. `transitions` is a square n x n matrix: row i holds the per-tick
+  probability of moving from state i to each state j, as numbers or `eq`
+  expressions, with 0 on the diagonal; staying takes the remaining
+  probability. One unit draw per active tick walks the current row in state
+  order; entries clamp to [0, 1], and a row whose moves sum past 1 always
+  moves, in proportion. The variable's range must cover `0..n-1`; a
+  non-integer value rounds to the nearest state. As authored content, regime
+  switching needs a reset roll, a draw and a nested step ladder per row, read
+  a tick late; two genres use the chain (market calm/panic regimes and seasonal weather
+  regimes in the runtime tests), which is what admitted it under rules 2
+  and 3. Weather itself stays authored content: a WGEN-style weather world
+  is a chain of regimes plus `normal`/`exponential` draws and `eq` signals.
 There is no `scripted` generator kind: authored story is `fire: once` rules —
 same anatomy, same section, with ids, ledger records, and probe visibility.
 Generators generate; speech belongs to rules.
@@ -1110,8 +1131,8 @@ normative contract:
   at end of tick.
 - Stochastic streams: each draw is
   `SHA-256(run_seed + ":" + generator_id + ":" + tick + ":" + draw_index)`,
-  mapped to the declared distribution. No generator shares stream state with
-  another.
+  mapped to the declared distribution (a `markov` chain uses draw 0 as its
+  unit draw). No generator shares stream state with another.
 - Canonical export: UTF-8 JSONL, one event per line, keys sorted
   lexicographically, floats in shortest round-trip form. Variables round to a
   fixed decimal precision (default 6) at every assignment, so float drift

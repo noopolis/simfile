@@ -275,7 +275,21 @@ generators:
     uniform: [-0.01, 0.03]
 ```
 
-A stochastic generator requires `uniform`, a two-number tuple. It draws once per active tick from the stream derived from the run seed, generator ID, tick, and draw index, then adds the result to the target. Values are clamped to the variable range after generator application.
+A stochastic generator requires exactly one distribution: `uniform: [min, max]` (two numbers), `normal: [mean, sd]`, or `exponential: mean`. The `normal` and `exponential` parameters may be numbers or `eq` expressions, read when the draw happens. It draws once per active tick from the stream derived from the run seed, generator ID, tick, and draw index, then adds the result to the target. Values are clamped to the variable range after generator application. To take a fresh sample instead of a running sum, set the variable to 0 with a `set_eq` generator that sorts before the draw.
+
+### Markov
+
+```yaml
+generators:
+  market_mood:
+    kind: markov
+    variable: mood            # range 0..1 covers states 0 and 1
+    transitions:
+      - [0, 0.02]             # calm -> panic, per tick
+      - ["0.05 + 0.05 * volatility", 0]   # panic -> calm, read each tick
+```
+
+A markov generator sets its variable to the next state of a chain over states `0..n-1`. `transitions` is a square matrix whose row `i` holds the per-tick chance of moving from state `i` to each state `j`, as numbers or `eq` expressions, with `0` on the diagonal: staying takes whatever chance remains. One seeded unit draw per active tick decides the move. Entries clamp to `[0, 1]`; a row whose moves add up past 1 always moves, in proportion. The variable's range must cover every state.
 
 ## Rules
 

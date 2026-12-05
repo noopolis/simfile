@@ -9,7 +9,8 @@ with no I/O.
   It replaces `node:crypto` on the deterministic path so the browser entry and
   the CLI derive identical draws; `sha256.test.ts` pins it to `node:crypto`.
 - `stochastic.ts` maps `SHA-256(run_seed:generator_id:tick:draw_index)` to a
-  deterministic uniform sample.
+  deterministic uniform sample, and maps that unit draw to the frozen normal
+  (inverse CDF) and exponential distributions.
 
 Files are small, pure, and testable. Nothing here may import a Node builtin:
 the `simfile/browser` bundle includes this folder.

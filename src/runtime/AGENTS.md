@@ -47,6 +47,9 @@ a yielder never leaves a deck, a stair or a sidewalk.
   `variableFedBy` (declared `fed_by` writer per fed variable) and
   `variableScopes` (declared scope per variable) — both consumed by
   `world-act.ts` for act authorization and envelope scope.
+- `generator-draws.ts` compiles and applies the draw generators: `uniform`,
+  `normal` and `exponential` stochastic draws (parameters may be `eq`) and the
+  `markov` chain step.
 - `rule-actions.ts` lowers a fired rule's `do:` actions into world-effect
   events (`world.message`, `world.dm`) or variable
   mutations. Every world-effect event is a world.act variant and carries the

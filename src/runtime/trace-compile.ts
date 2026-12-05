@@ -5,6 +5,7 @@ import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
+import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
 
 interface RangeSpec {
   min: number;
@@ -26,12 +27,12 @@ export interface GeneratorRuntime {
   id: string;
   target: string;
   range: RangeSpec;
-  mode: "set" | "delta" | "stochastic";
+  mode: "set" | "delta" | "draw";
   when?: { node: ConditionNode; evaluator: ConditionEvaluator };
   delta?: number;
   deltaExpr?: CompiledExpression;
   setExpr?: CompiledExpression;
-  uniform?: [number, number];
+  draw?: GeneratorDraw;
 }
 
 export interface RuleRuntime {
@@ -112,14 +113,13 @@ const compileGenerator = (
     throw new Error(`generator ${generatorId} references unknown variable ${generator.variable}`);
   }
 
-  if (generator.kind === "stochastic") {
-    const [min = 0, max = 0] = generator.uniform;
+  if (generator.kind !== "deterministic") {
     return {
       id: generatorId,
       target: generator.variable,
       range,
-      mode: "stochastic",
-      uniform: [min, max],
+      mode: "draw",
+      draw: compileGeneratorDraw(generator),
       when: generator.when ? compileWhen(generator.when) : undefined
     };
   }

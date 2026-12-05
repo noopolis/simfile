@@ -1,4 +1,3 @@
-import { drawUniform } from "../kernel/stochastic.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
 import type { ClockRuntime } from "./clock.js";
 import { transitFootFields } from "./foot-journey.js";
@@ -6,6 +5,7 @@ import type { ClearanceWorld } from "./clearance-world.js";
 import { resolveClockState } from "./clock.js";
 import type { ConditionEventMatch } from "./condition.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
+import { applyGeneratorDraw } from "./generator-draws.js";
 import { runRuleActions } from "./rule-actions.js";
 import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelRoute } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
@@ -90,16 +90,10 @@ const runGenerator = (
     return;
   }
 
-  const [min, max] = generator.uniform ?? [0, 0];
-  const delta = drawUniform({
-    runSeed,
-    generatorId: generator.id,
-    tick,
-    drawIndex: 0,
-    min,
-    max
-  });
-  variables[generator.target] = (variables[generator.target] ?? 0) + delta;
+  if (!generator.draw) {
+    throw new Error(`generator ${generator.id} missing draw`);
+  }
+  applyGeneratorDraw(generator.draw, generator.target, variables, { runSeed, generatorId: generator.id, tick, drawIndex: 0 }, simTime);
 };
 
 const runRule = (
