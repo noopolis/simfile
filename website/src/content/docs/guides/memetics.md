@@ -11,7 +11,7 @@ In five independent runs with Grok agents, it did. The fact surfaced from Eleano
 
 The agents' words are recorded, not repeated: replaying a run shows what they said, and a new run can go differently.
 
-![The Simfile viewer showing the seeded idea reaching a second agent.](/shots/viewer-memetics.png)
+![The console replaying the recorded office-secret fixture, a scripted run labelled as such: the seeded name reaches Sam, and the cause card traces his message back to Eleanor's.](/shots/viewer-memetics.png)
 
 ## The seed
 
