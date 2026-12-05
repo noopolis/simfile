@@ -154,8 +154,8 @@ something, and walls encode nothing.
 
 | Token | Hex | May encode | Must never encode |
 |---|---|---|---|
-| `--viz-focus` | `#8b7cf6` | The selected element (exactly one), hover pre-selection, the "you are here" cursor in in-world tier, the live-connection status dot | Any category, any agent identity, any variable value, any verdict, more than one simultaneously selected element |
-| `--viz-focus-high` | `#a78bfa` | Hover/active brightening of an already-focus element, focus ring | Body text, fills larger than a button |
+| `--viz-focus` | `#7c5cff` | The selected element (exactly one), hover pre-selection, the "you are here" cursor in in-world tier, the live-connection status dot | Any category, any agent identity, any variable value, any verdict, more than one simultaneously selected element |
+| `--viz-focus-high` | `#a891ff` | Hover/active brightening of an already-focus element, focus ring | Body text, fills larger than a button |
 | `--viz-focus-low` | `#221a3a` | Selection wash behind the selected room rect, focused-portal header tint | Text, data marks |
 
 Violet is semantically scarce by design: it always means "look here" and never
@@ -172,7 +172,7 @@ network, rule families, probe classes, marker families, org territories. The
 palette is desaturated and luminance-matched so no category shouts, and it
 excludes all three ecosystem brand hues so no data series is ever confusable
 with Moltnet green `#3ddc84`, Spawnfile terracotta `#d4604a`, or Simfile violet
-`#8b7cf6`.
+`#7c5cff`.
 
 | Token | Hex | Name | Nominal hue |
 |---|---|---|---|
@@ -529,12 +529,12 @@ all items pass. "Office-run density" means the full
 - [ ] C1: Computed styles of all map data marks resolve only to hexes defined
   in section 2 tables (substrate neutrals, focus trio, cat 1..8, semantic
   overlay tokens).
-- [ ] C2: `#8b7cf6` (and `#a78bfa`, `#221a3a`) appears only on the selected
+- [ ] C2: `#7c5cff` (and `#a891ff`, `#221a3a`) appears only on the selected
   element, hover outline, selection wash, in-world cursor ring, and the live
   status dot; at no instant do two non-hover, non-cursor elements carry
   focus violet simultaneously.
 - [ ] C3: No data mark (agent, room fill, signal, trail, chart series) uses
-  `#3ddc84`, `#d4604a`, or `#8b7cf6`.
+  `#3ddc84`, `#d4604a`, or `#7c5cff`.
 - [ ] C4: All categorical marks use `--viz-cat-1..8` values; category-to-token
   assignment is identical across two fresh loads of the same run.
 - [ ] C5: Every `--viz-cat-*` hue measures at least 25 HSL degrees from hues

@@ -15,6 +15,7 @@ const mimeTypes: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
+  ".woff2": "font/woff2",
 };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");

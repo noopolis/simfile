@@ -1,3 +1,21 @@
+/* Fonts and accent shared with simfile.org, spawnfile.com and moltnet.dev:
+   Geist for text, Geist Mono for labels, Simfile purple for attention. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url("./fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/geist-mono-latin.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --bg: #090c0b;
@@ -7,22 +25,24 @@
   --sub: #bdc8c0;
   --mute: #919e95;
   --faint: #748178;
-  --green: #78dca1;
-  --green-hi: #a5edc1;
+  --violet: #7c5cff;
+  --violet-hi: #a891ff;
   --coral: #ef8b74;
-  --cyan: #78dca1;
+  --cyan: var(--violet-hi);
   --line: rgba(255, 255, 255, 0.09);
   --line-soft: rgba(255, 255, 255, 0.06);
   --line-bright: rgba(255, 255, 255, 0.16);
-  --tint: rgba(120, 220, 161, 0.10);
+  --tint: rgba(124, 92, 255, 0.12);
   --border: rgba(255, 255, 255, 0.07);
   --dashed: rgba(255, 255, 255, 0.05);
-  --accent: var(--green);
-  --accent-hi: var(--green-hi);
+  --accent: var(--violet);
+  --accent-hi: var(--violet-hi);
+  --sans: "Geist", system-ui, -apple-system, sans-serif;
+  --mono: "Geist Mono", "SF Mono", Menlo, ui-monospace, monospace;
   --role-declared: #f0c986;
   --role-derived: #6ea8fe;
   --role-refused: #ef8b74;
-  font-family: Geist, system-ui, -apple-system, sans-serif;
+  font-family: var(--sans);
   background: var(--bg);
   color: var(--ink);
 }
@@ -163,21 +183,22 @@ button {
   font-weight: 300;
 }
 
-.sigil,
 .brand {
   color: var(--accent);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.sigil {
-  font-size: 16px;
-  letter-spacing: 0;
+.brand b {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .version {
   color: var(--mute);
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -197,6 +218,7 @@ button {
 .subtitle {
   min-width: 0;
   color: var(--mute);
+  font-family: var(--mono);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;

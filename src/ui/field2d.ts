@@ -125,7 +125,7 @@ export class Field2D<TRaw = unknown> implements SimfilePrimitive {
     const heat = this.scene.heatmap;
     if (heat && heat.cells.length > 0) {
       const cellW = Math.max(3, (heat.cellSize ?? 1) * box.scale);
-      const rgb = heat.rgb ?? "120, 220, 161";
+      const rgb = heat.rgb ?? "124, 92, 255";
       for (const cell of heat.cells) {
         const [cx, cy] = this.project(cell.x, cell.y, box);
         ctx.fillStyle = `rgba(${rgb}, ${clamp(cell.v, 0.05, 0.85)})`;

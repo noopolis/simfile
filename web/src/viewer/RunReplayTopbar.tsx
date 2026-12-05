@@ -1,6 +1,7 @@
 import React from "react";
 
 import type { RunMeta } from "./RunMetaPanels.js";
+import { Wordmark } from "./Wordmark.js";
 
 export function RunReplayTopbar({
   chartsOpen = false,
@@ -57,8 +58,7 @@ export function RunReplayTopbar({
             </svg>
           </button>
         ) : null}
-        <span className="sigil">▦</span>
-        <span className="brand">SIMFILE</span>
+        <Wordmark />
         {groupLabel ? (
           <>
             <span aria-hidden="true" className="topbar-divider">/</span>

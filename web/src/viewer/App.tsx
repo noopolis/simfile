@@ -9,6 +9,7 @@ import { WorldHud } from "./WorldHud.js";
 import { replayModeErrorHeadline, replayMissingArtifactMessage, isReplayWorldError } from "./traceFixture.js";
 import { defaultRenderSettings } from "./renderSettings.js";
 import { buildViewerWorld, viewerSkins } from "./worldModel.js";
+import { Wordmark } from "./Wordmark.js";
 
 const fetchJson = async <T,>(url: string): Promise<T> => {
   const response = await fetch(url);
@@ -177,8 +178,7 @@ export const SimfileViewerApp = () => {
       <main className={`viewer-shell ${selectedSkin.className}`}>
         <header className="topbar">
           <div className="topbar-title">
-            <span className="sigil">▦</span>
-            <span className="brand">SIMFILE</span>
+            <Wordmark />
             <span className="version">v0.1</span>
             <span className="run-name">{runName}</span>
             <span className="subtitle">replay unavailable</span>
@@ -215,8 +215,7 @@ export const SimfileViewerApp = () => {
       <main className={`viewer-shell ${selectedSkin.className}`}>
         <header className="topbar">
           <div className="topbar-title">
-            <span className="sigil">▦</span>
-            <span className="brand">SIMFILE</span>
+            <Wordmark />
             <span className="version">v0.1</span>
             <span className="run-name">{runName}</span>
             <span className="subtitle">loading run trace</span>
@@ -230,8 +229,7 @@ export const SimfileViewerApp = () => {
     <main className={`viewer-shell ${selectedSkin.className}`}>
       <header className="topbar">
         <div className="topbar-title">
-          <span className="sigil">▦</span>
-          <span className="brand">SIMFILE</span>
+          <Wordmark />
           <span className="version">v0.1</span>
           <span className="run-name">{runName}</span>
           <span className="subtitle">{statusSubtitle}</span>

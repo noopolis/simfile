@@ -585,7 +585,7 @@ details.feed-what > .feed-headline::marker {
   margin: 0 4px;
   background: var(--accent);
   color: #0b2215;
-  box-shadow: 0 2px 10px rgba(120, 220, 161, 0.22);
+  box-shadow: 0 2px 10px rgba(124, 92, 255, 0.22);
 }
 
 .scrub-controls button.scrub-play-button:hover:not(:disabled) {
@@ -627,7 +627,7 @@ details.feed-what > .feed-headline::marker {
   border: 0;
   background: transparent;
   color: var(--ink);
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 12px;
   cursor: pointer;
 }
@@ -655,7 +655,7 @@ details.feed-what > .feed-headline::marker {
 .scrub-track-wrap input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 4px;
-  background: #344139;
+  background: #2b3036;
 }
 
 .scrub-track-wrap input[type="range"]::-webkit-slider-thumb {
@@ -665,8 +665,8 @@ details.feed-what > .feed-headline::marker {
   height: 12px;
   margin-top: -4px;
   border-radius: 50%;
-  border: 2px solid #b8edcc;
-  background: #88d4a6;
+  border: 2px solid var(--accent-hi);
+  background: var(--accent);
 }
 
 /* World tick stream: phase bands + spread dots (increment 3) */
@@ -1080,7 +1080,7 @@ details.feed-what > .feed-headline::marker {
 }
 
 .engine-badge-real-engine {
-  color: var(--green-hi);
+  color: var(--violet-hi);
   background: rgba(124, 92, 255, 0.1);
 }
 
@@ -1326,8 +1326,8 @@ details.feed-what > .feed-headline::marker {
 }
 
 .workspace-run-btn.is-active {
-  background: rgba(120, 220, 161, 0.1);
-  border-color: rgba(120, 220, 161, 0.35);
+  background: rgba(124, 92, 255, 0.12);
+  border-color: rgba(124, 92, 255, 0.4);
   color: var(--ink);
 }
 
@@ -2267,8 +2267,8 @@ details.feed-what > .feed-headline::marker {
 }
 
 .entity-row.is-selected {
-  background: rgba(120, 220, 161, 0.09);
-  border-color: rgba(120, 220, 161, 0.35);
+  background: rgba(124, 92, 255, 0.11);
+  border-color: rgba(124, 92, 255, 0.4);
 }
 
 .entity-row-name {
