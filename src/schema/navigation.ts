@@ -33,6 +33,8 @@ export function validateNavigation(world: Simfile): void {
       for (const [place, node] of Object.entries(places))
         if (!Object.hasOwn(world.places, place) || !network.nodes[node]) throw new Error("invalid foot place for " + actor + " at " + place);
     }
+    if ((network.foot_detail || network.foot_interest !== undefined) && !network.foot_spacing)
+      throw new Error("foot_detail and foot_interest require foot_spacing");
     if (network.single_file?.length && !network.foot_spacing) throw new Error("single_file requires foot_spacing");
     for (const section of network.single_file ?? [])
       if (!sections.has(section)) throw new Error("unknown single-file section " + section);

@@ -1,5 +1,5 @@
 import type { FootGate } from "./foot-lanes.js";
-import type { FootAccount } from "./foot-traffic.js";
+import type { FootAccount } from "./foot-walker.js";
 
 const eps = 1e-10;
 

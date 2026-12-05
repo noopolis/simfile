@@ -31,6 +31,14 @@ passing lanes of walking courses joined so far and declared standing spots, so
 a yielder never leaves a deck, a stair or a sidewalk.
 `foot-exit.ts` reserves the bend ahead of a leading walker.
 
+`foot-interest.ts` chooses each walker's detail per tick (`docs/FOOT_INTEREST.md`).
+A walker outside every interest zone whose padded reach meets no other walker or
+resting body is coarse: it takes the same slice steps against `EmptySpace`, so
+its motion equals full detail exactly. A body joining mid-tick replays the coarse
+walkers it could reach into the real slices first. `foot-walker.ts` holds the
+shared walker types; `foot-city.test-helper.ts` builds the synthetic city used by
+the equivalence and opt-in scaling tests.
+
 - `clock.ts` resolves tick, simulated time, and phases.
 - `dynamics-guard.ts` makes legacy trace/live runtimes fail closed when a
   Simfile declares a dynamics module they would otherwise ignore.

@@ -3,7 +3,7 @@ import { footPosition, type FootLane } from "./foot-lanes.js";
 import { FootSpace } from "./foot-space.js";
 import type { WalkableGround } from "./foot-ground.js";
 import { seededHash } from "./seeded-random.js";
-import type { FootAccount, FootKnot } from "./foot-traffic.js";
+import type { FootAccount, FootKnot } from "./foot-walker.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
 // one party backs out of the way, at most for the given number of ticks.

@@ -2,7 +2,7 @@ import { upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import { footPosition, type FootLane } from "./foot-lanes.js";
 import type { FootSpace } from "./foot-space.js";
-import type { FootAccount } from "./foot-traffic.js";
+import type { FootAccount } from "./foot-walker.js";
 
 // Reserve the next bend so following feet leave room for the leading walker to turn.
 export function protectExit(

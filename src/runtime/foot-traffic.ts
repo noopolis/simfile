@@ -1,60 +1,20 @@
 import type { BodyPose } from "../schema/movement.js";
-import { footPosition, footSweep, type FootLane, type FootGate } from "./foot-lanes.js";
+import { footSweep } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
 import { WalkableGround } from "./foot-ground.js";
-import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
+import { backOff, footStride, resolveJams, startRetreat, stepAside } from "./foot-jams.js";
 import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
-import { FootSpace } from "./foot-space.js";
-import type { GuidedTrip } from "./navigation-trip.js";
+import { EmptySpace, FootSpace } from "./foot-space.js";
+import { assignDetail, interestBox, overlaps } from "./foot-interest.js";
+import { footSlices, pose, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
-export const footSlices = 48;
 const eps = 1e-10;
-export interface FootKnot {
-  time: number;
-  step: number;
-  at?: BodyPose;
-}
-export interface FootAccount {
-  actor: string;
-  born: number;
-  hold: boolean;
-  diameter: number;
-  side: number;
-  crowded?: boolean;
-  yieldsTo?: object;
-  clearFor?: FootAccount;
-  waitsFor?: FootAccount;
-  resting?: boolean;
-  here?: BodyPose;
-  at?: BodyPose;
-  held: FootGate[];
-  course(): { trip: GuidedTrip; lane: FootLane };
-  plan?: FootKnot[];
-  stuck?: number;
-  retreat?: Retreat;
-}
-interface Walker {
-  token: FootAccount;
-  trip: GuidedTrip;
-  lane: FootLane;
-  step: number;
-  at?: BodyPose;
-  done: boolean;
-  knots: FootKnot[];
-  retry?: { other: FootAccount; pose: BodyPose; after: number };
-}
-interface Slice {
-  space: FootSpace;
-  ahead?: FootSpace;
-  canStand?: (at: BodyPose, diameter: number) => boolean;
-  gates: Map<string, number | FootAccount>;
-}
-
-function pose(walker: Walker, step: number, side = walker.token.side): BodyPose {
-  return footPosition(walker.lane.side(side), step / walker.trip.totalSteps);
-}
+export { footSlices };
+// "adaptive" skips collision work for walkers nobody can reach this tick; "full" never does.
+export type FootDetail = "adaptive" | "full";
+export type { FootAccount, FootKnot };
 
 export class FootTraffic {
   private readonly active = new Set<FootAccount>();
@@ -63,13 +23,19 @@ export class FootTraffic {
   private readonly ground = new WalkableGround();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
+  private coarse: Walker[] = [];
+  private readonly empty: Slice = { space: new EmptySpace(), gates: new Map() };
   private tick = -1;
+  // Walker-ticks simulated in full and in coarse detail so far, and coarse ticks replayed for mid-tick bodies.
+  readonly census = { full: 0, coarse: 0, replayed: 0 };
 
   constructor(
     readonly spacing: number,
     starts: Record<string, number> | undefined,
     nodes: BodyPose[],
-    private readonly clearances: Record<string, number> = {}
+    private readonly clearances: Record<string, number> = {},
+    private readonly detail: FootDetail = "adaptive",
+    private readonly margin = 0
   ) {
     this.maximum = Object.values(clearances).reduce((max, size) => Math.max(max, size), spacing);
     const occupied = new FootSpace(this.maximum);
@@ -99,10 +65,10 @@ export class FootTraffic {
     token.diameter = w.lane.size(0);
     const space = new FootSpace(this.maximum),
       gates = new Map<string, number | FootAccount>();
-    for (const { at, owner, diameter } of this.stationary.values()) space.occupy(owner, at, at, diameter);
+    for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
     for (const other of this.active) {
-      if (other.at) space.occupy(other, other.at, other.at, other.diameter);
-      for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
+      if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
+      if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
     }
     if (this.allowed(w, 0, 0, { space, gates }, start)) {
       token.at = start;
@@ -122,11 +88,17 @@ export class FootTraffic {
       owner = { here: at, resting: true };
     target.occupy(owner, at, at, diameter);
     for (const [id, other] of this.stationary)
-      if (id !== actor && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
+      if (id !== actor && this.near(other.at, at) && !target.free(other.owner, other.at, other.at, other.diameter)) return false;
     for (const other of this.active)
-      if (other.actor !== actor && other.at && !target.free(other, other.at, other.at, other.diameter)) return false;
+      if (other.actor !== actor && other.at && this.near(other.at, at) && !target.free(other, other.at, other.at, other.diameter)) return false;
     this.stationary.set(actor, { at, owner, diameter });
     return true;
+  }
+
+  // Two resting bodies can only touch within the largest body width of each other.
+  private near(a: BodyPose, b: BodyPose): boolean {
+    const m = this.maximum;
+    return Math.abs(a[0] - b[0]) <= m && Math.abs(a[1] - b[1]) <= m && Math.abs(a[2] - b[2]) <= m;
   }
 
   vacate(actor: string): void {
@@ -149,12 +121,13 @@ export class FootTraffic {
   private walker(token: FootAccount): Walker {
     const { trip, lane } = token.course(),
       step = trip.progressSteps;
-    return { token, trip, lane, step, at: token.at, done: step >= trip.totalSteps - eps, knots: [] };
+    return { token, trip, lane, step, at: token.at, done: step >= trip.totalSteps - eps, knots: [], coarse: false, revealed: false };
   }
 
   begin(tick: number): void {
     this.tick = tick;
     this.slices = [];
+    this.coarse = [];
     this.fixed = new FootSpace(this.maximum);
     for (const { at, owner, diameter } of this.stationary.values()) this.fixed.occupy(owner, at, at, diameter);
     resolveJams(this.active, this.fixed, this.maximum, tick, this.ground);
@@ -166,26 +139,57 @@ export class FootTraffic {
       w.knots.push({ time: 0, step: w.step, at: w.at });
       w.token.plan = w.knots;
     }
-    for (let i = 0; i < footSlices; i++) {
-      const slice = this.slice(i);
-      for (const w of movers)
-        if (w.at && (!w.done || w.token.hold)) {
-          w.token.here = w.at;
-          slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
-          for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
-        }
-      for (const w of movers)
-        if (!w.done) {
-          this.advance(w, slice, i, i + 1);
-          if (!w.done && w.at && !w.token.crowded) protectExit(w, slice.ahead);
-        }
+    if (this.detail === "adaptive") assignDetail(movers, this.stationary.values(), this.maximum, this.margin);
+    for (const w of movers) {
+      this.census[w.coarse ? "coarse" : "full"]++;
+      if (w.coarse) w.start = { diameter: w.token.diameter, here: w.token.here };
     }
+    this.coarse = movers.filter((w) => w.coarse);
+    this.stepSlices(movers, false);
     for (const w of movers) {
       const t = w.token;
       t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
       w.token.at = w.at;
       if (!w.done && w.step < Math.min(w.trip.stopAt ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
       if (w.done) this.finish(w.token);
+    }
+  }
+
+  // Each later mover sees the space occupied at the start plus everything already traversed in this
+  // slice. A coarse walker takes the same steps in an empty world, which is all it would meet; its
+  // reservations are made for real only when a body joining mid-tick could reach them.
+  private stepSlices(movers: Walker[], reveal: boolean): void {
+    for (let i = 0; i < footSlices; i++) {
+      const full = this.slice(i);
+      for (const w of movers) {
+        const slice = w.coarse && !reveal ? this.empty : full;
+        if (w.at && (!w.done || w.token.hold)) {
+          w.token.here = w.at;
+          slice.space.occupy(w.token, w.at, w.at, w.token.diameter);
+          for (const g of w.token.held) slice.gates.set(g.section, g.exclusive ? w.token : g.direction);
+        }
+      }
+      for (const w of movers)
+        if (!w.done) {
+          const slice = w.coarse && !reveal ? this.empty : full;
+          this.advance(w, slice, i, i + 1);
+          if (!w.done && w.at && !w.token.crowded && slice.ahead) protectExit(w, slice.ahead);
+        }
+    }
+  }
+
+  // Replays the coarse walkers this body could reach, from their state at the start of the tick.
+  private reveal(body: Walker): void {
+    const reach = interestBox(body, this.maximum, this.margin);
+    for (const c of this.coarse) {
+      if (c.revealed || !overlaps(reach, c.interest!)) continue;
+      c.revealed = true;
+      this.census.replayed++;
+      const token = c.token,
+        end = { diameter: token.diameter, here: token.here };
+      Object.assign(token, c.start);
+      this.stepSlices([{ ...c, step: c.knots[0].step, at: c.knots[0].at, knots: [{ ...c.knots[0] }] }], true);
+      Object.assign(token, end);
     }
   }
 
@@ -198,6 +202,7 @@ export class FootTraffic {
     if (token.plan && from === 0) return token.plan;
     const w = this.walker(token),
       end = Math.min(footSlices, from + budget);
+    this.reveal(w);
     w.knots.push({ time: from, step: w.step, at: w.at });
     for (let time = from; time < end - eps && !w.done; ) {
       const i = Math.floor(time + eps),
@@ -280,7 +285,7 @@ export class FootTraffic {
     let next = Math.min(limit, before + end - time);
     if (limit - next <= eps) next = limit;
     w.token.yieldsTo = undefined;
-    if (next > before && !this.allowed(w, before, next, slice, start, true)) {
+    if (next > before && !w.coarse && !this.allowed(w, before, next, slice, start, true)) {
       const wanted = next,
         original = w.token.side;
       let best = before,

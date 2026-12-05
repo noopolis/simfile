@@ -23,11 +23,12 @@ export class WalkableGround {
   }
 
   addCourse(course: ClearanceCourse): void {
+    const ids = course.map(([, x, y, z]) => Math.round(x * 1e4) + "/" + Math.round(y * 1e4) + "/" + Math.round(z * 1e4));
     for (let i = 1; i < course.length; i++) {
       const a: BodyPose = [course[i - 1][1], course[i - 1][2], course[i - 1][3], course[i - 1][4]],
         b: BodyPose = [course[i][1], course[i][2], course[i][3], course[i][4]];
       if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-6) continue;
-      const id = [a, b].map((p) => p.slice(0, 3).map((n) => Math.round(n * 1e4)).join("/")).sort().join("|");
+      const id = ids[i - 1] < ids[i] ? ids[i - 1] + "|" + ids[i] : ids[i] + "|" + ids[i - 1];
       if (this.seen.has(id)) continue;
       this.seen.add(id);
       const x0 = Math.floor(Math.min(a[0], b[0]) / this.unit), x1 = Math.floor(Math.max(a[0], b[0]) / this.unit);

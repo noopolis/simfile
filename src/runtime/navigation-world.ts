@@ -56,7 +56,7 @@ export class NavigationWorld {
     this.nodes = spec.nodes;
     this.footPlaces = spec.foot_places;
     this.narrow = new Set(spec.single_file);
-    if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance);
+    if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance, spec.foot_detail, spec.foot_interest);
     this.outgoing = this.nodes.map(() => new Map());
     this.incoming = this.nodes.map(() => []);
     for (const [from, to, third, fourth] of spec.links) {

@@ -141,3 +141,20 @@ export class FootSpace {
     }
   }
 }
+
+// The world as a walker nobody can reach this tick meets it: nothing in the way, nothing kept.
+export class EmptySpace extends FootSpace {
+  constructor() {
+    super(1);
+  }
+
+  override blocker(): undefined {
+    return undefined;
+  }
+
+  override closer(): undefined {
+    return undefined;
+  }
+
+  override occupy(): void {}
+}

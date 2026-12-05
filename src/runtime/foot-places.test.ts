@@ -3,6 +3,7 @@ import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { traceAtBothDetails } from "./foot-detail.test-helper.js";
 
 const move = (agent: string, route: string, to: string) => ({ action: "move", agent, route, to });
 const once = (when: object, ...actions: object[]) => ({ when, fire: "once", do: actions });
@@ -39,7 +40,7 @@ test("an unbound rider waits for their assigned desk, then occupies it until the
   const source = JSON.stringify(spec), options = { ticks: 16, seed: "places", runId: "foot-places" };
   const run = createBrowserWorld(source, options), frames = [];
   while (!run.done) frames.push(run.step());
-  const trace = runSimfileTrace(parseSimfileSource(source).simfile, options);
+  const trace = traceAtBothDetails(source, options);
   assert.deepEqual(frames.map(f => f.sample), trace.samples);
   assert.ok(frames[2]!.sample.transit.some(a => a.agent === "rider" && a.navigation === "crowded"));
   assert.deepEqual(frames[4]!.sample.occupancy.work, []);
