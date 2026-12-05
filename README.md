@@ -315,6 +315,13 @@ that actor leaves. A service passenger holds their waiting spot until boarding.
 If the door is occupied when someone needs to alight, the service stays at
 the stop until they can step out. Older worlds opt in by adding `foot_spacing`.
 
+Foot traffic uses interest management by default: a walker that no other body,
+claim, door, stop or closure can reach during a tick follows its route without
+collision work, and the run is identical to one at full detail. Set
+`navigation.foot_detail: full` to always simulate in full for comparison, and
+`navigation.foot_interest` to add metres of margin to every interest region.
+See `docs/FOOT_INTEREST.md`.
+
 A walking transit sample carries `at` and, for motion, a `trail` of physical
 poses with matching `trailTimes` in the interval from zero to one. Turns and
 holds have their own timestamps. Arrival and boarding events retain the last

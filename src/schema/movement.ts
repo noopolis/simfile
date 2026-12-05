@@ -48,6 +48,10 @@ export const navigationSchema = z.object({
   foot_places: z.record(key, z.record(key, node)).optional(),
   foot_clearance: z.record(z.string().regex(/^(0|[1-9][0-9]*)$/), size).optional(),
   single_file: z.array(key).optional(),
+  // Interest management: "adaptive" (default) skips collision work for walkers nobody can reach
+  // in the tick; "full" always does it. foot_interest widens every interest region, in metres.
+  foot_detail: z.enum(["adaptive", "full"]).optional(),
+  foot_interest: finite.nonnegative().optional(),
   changes: z.array(navigationChangeSchema).optional()
 }).strict();
 export type NavigationSpec = z.infer<typeof navigationSchema>;
