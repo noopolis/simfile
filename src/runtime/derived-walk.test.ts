@@ -47,6 +47,7 @@ describe("derived walking", () => {
   it("takes the walk's length over the walking speed, rounded up to whole ticks", () => {
     assert.equal(walkTicks(70, 1.5, 10), 5);
     assert.equal(walkTicks(60, 1.5, 10), 4);
+    assert.equal(walkTicks(61, 1.5, 10), 5);
     assert.equal(walkTicks(1, 3, 10), 1);
     assert.deepEqual(moves(world()), ["presence.arrived ana 0", "presence.arrived bo 0", "presence.left ana 0", "presence.arrived ana 5"]);
   });
