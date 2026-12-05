@@ -32,6 +32,10 @@ export const parseWayChain = (text: string): WayHop[] => {
     if (OPERATORS.has(next)) throw new Error(`expected a point name after ${operator}, not ${next}`);
     hops.push({ from: tokens[i - 1]!, to: next, oneWay: operator === ">" });
   }
-  if (!hops.length) throw new Error("a way joins at least two points");
+  if (!hops.length) {
+    throw new Error(tokens.length === 1 && tokens[0]!.includes("-")
+      ? `a way joins at least two points; ${JSON.stringify(tokens[0])} is one name, so put spaces around -`
+      : "a way joins at least two points");
+  }
   return hops;
 };

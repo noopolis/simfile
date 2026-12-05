@@ -1,4 +1,4 @@
-import { mapError, pointLabel, type IssuePath, type MapSource } from "./map-model.js";
+import { authoredPosition, mapError, pointLabel, type IssuePath, type MapSource } from "./map-model.js";
 
 export type Position = readonly [number, number, number];
 type LinkOptions = { lanes?: number; width?: number };
@@ -49,7 +49,7 @@ export const buildMapGraph = (source: MapSource): MapGraph => {
     const a = points[node - 1]!, b = points[node]!;
     if (byPosition(a.at, b.at) === 0) {
       const [first, second] = [a, b].sort((p, q) => pointLabel(p) < pointLabel(q) ? -1 : 1);
-      throw mapError(second!.origin, `points ${pointLabel(first!)} and ${pointLabel(second!)} share the position [${a.at.join(", ")}]`);
+      throw mapError(second!.origin, `points ${pointLabel(first!)} and ${pointLabel(second!)} share the position ${authoredPosition(a.at)}`);
     }
   }
   const positions = points.map((point) => point.at);
@@ -60,13 +60,14 @@ export const buildMapGraph = (source: MapSource): MapGraph => {
   const links: LoweredLink[] = [];
   const outgoing = positions.map(() => new Map<number, number>());
   for (const way of source.ways) {
-    const section = way.section ?? way.name;
+    const section = way.section;
     const options: LinkOptions | undefined = way.lanes !== undefined || way.width !== undefined
       ? { ...(way.lanes !== undefined && { lanes: way.lanes }), ...(way.width !== undefined && { width: way.width }) }
       : undefined;
     const add = (from: number, to: number) => {
       const key = `${from}>${to}`, first = declared.get(key);
       const label = `${pointLabel(points[from]!)} > ${pointLabel(points[to]!)}`;
+      if (first === way.origin) throw mapError(way.origin, `this way joins ${label} twice`);
       if (first) throw mapError(way.origin, `${label} is already declared by ${first.join(".")}`);
       declared.set(key, way.origin);
       outgoing[from]!.set(to, distance(positions[from]!, positions[to]!));

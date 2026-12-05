@@ -31,7 +31,7 @@ describe("map lowering: courses", () => {
   });
 
   it("measures progress by distance, from exactly 0 to exactly 1", () => {
-    const graph = graphOf({ a: [0, 0], b: [3, 0], c: [3, 0, 4], d: [3, 0, 7] }, ["a - b - c - d"]);
+    const graph = graphOf({ a: [0, 0], b: [3, 0], c: [3, 4], d: [3, 7] }, ["a - b - c - d"]);
     assert.deepEqual(progressAlong(graph, [0, 1, 2, 3]), [0, 0.3, 0.7, 1]);
   });
 
@@ -66,7 +66,7 @@ describe("map lowering: courses", () => {
 
   it("keeps an authored heading on a course", () => {
     const { simfile } = parseSimfileSource(mapWorld(`map:
-  points: { a: [0, 0], b: [10, 0, 0, 45], c: [10, 10] }
+  points: { a: [0, 0], b: { at: [10, 0], heading: 45 }, c: [10, 10] }
   ways: [a > b > c > a]`, `services:
   line:
     mode: shuttle

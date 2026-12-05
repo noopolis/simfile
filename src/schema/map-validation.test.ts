@@ -39,8 +39,21 @@ describe("map validation: the map itself", () => {
     refusesWith(ways("[oak - market, oak > market]"), ["map", "ways", 1], "oak > market is already declared by map.ways.0");
   });
 
-  it("refuses a chain that doubles back over its own pair", () => {
-    refusesWith(ways("[oak - market - oak]"), ["map", "ways", 0], "market > oak is already declared by map.ways.0");
+  it("refuses a chain that doubles back over its own pair, naming it once", () => {
+    refusesWith(ways("[oak - market - oak]"), ["map", "ways", 0], "this way joins market > oak twice");
+  });
+
+  it("hints at spaces when a single name holds a dash", () => {
+    refusesWith(ways("[oak-market]"), ["map", "ways", 0], "a way joins at least two points; \"oak-market\" is one name, so put spaces around -");
+  });
+
+  it("says what a way is when it is neither a chain nor a record with one", () => {
+    refusesWith(ways("[{ name: Oak Walk }]"), ["map", "ways", 0], "a way record needs a chain, such as chain: oak - market");
+    refusesWith(ways("[12]"), ["map", "ways", 0], "a way is a chain such as oak - market, or a record with a chain, not 12");
+    refusesWith(ways("[[oak, market]]"), ["map", "ways", 0], "a way is a chain such as oak - market, or a record with a chain, not [\"oak\",\"market\"]");
+    refusesWith(ways("\n    - oak - market: works"), ["map", "ways", 0],
+      "YAML reads \"oak - market: works\" as a record because of the colon; a chain has no colon");
+    refusesWith(ways("[{ chain: oak - market, lane: 2 }]"), ["map", "ways", 0], "Unrecognized key: \"lane\"");
   });
 
   it("accepts the two directions of a pair as two one-way ways", () => {
@@ -49,8 +62,8 @@ describe("map validation: the map itself", () => {
 
   it("refuses two points at one position", () => {
     refusesWith(mapWorld(`map:
-  points: { oak: [5, 0, 2], elm: [5, 2] }
-  ways: [oak - elm]`), ["map", "points", "oak"], "points elm and oak share the position [5, 0, 2]");
+  points: { oak: [5, 2, 0], elm: [5, 2] }
+  ways: [oak - elm]`), ["map", "points", "oak"], "points elm and oak share the position [5, 2]");
   });
 
   it("refuses a repeated inline point name while reading the YAML", () => {
@@ -205,10 +218,10 @@ ${stops("b", "d")}`), ["map", "points", "b"], "point b is passed heading 0 and h
       + "give it a loop to turn on or another turn back");
   });
 
-  it("accepts that point once it has its own heading", () => {
+  it("keeps an authored heading on a point a shuttle passes both ways", () => {
     const stops = `      - { id: s1, at: a, dwell_ticks: 1, travel_ticks: 2 }
       - { id: s2, at: c, dwell_ticks: 1, travel_ticks: 2 }`;
-    const { simfile } = parseSimfileSource(tram(stops, "{ a: [0, 0], b: [10, 0, 0, 0], c: [20, 0] }", "[a - b - c]"));
-    assert.deepEqual(simfile.services!.line!.stops[0]!.path[1], [0.5, 10, 0, 0, 0]);
+    const { simfile } = parseSimfileSource(tram(stops, "{ a: [0, 0], b: { at: [10, 0], heading: 30 }, c: [20, 0] }", "[a - b - c]"));
+    assert.deepEqual(simfile.services!.line!.stops[0]!.path[1], [0.5, 10, 0, 0, 0.5235987756]);
   });
 });
