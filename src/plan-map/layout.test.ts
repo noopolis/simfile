@@ -82,8 +82,16 @@ describe("plan map layout", () => {
     assert.deepEqual(buildPlanMap(input), layout);
   });
 
-  it("frames the land around the network and fills it as blocks", () => {
+  it("frames the land around the network, and only land streets enclose on every side is a block", () => {
     assert.ok(layout.frame.minX < 0 && layout.frame.maxX > 80 && layout.frame.minY < 0 && layout.frame.maxY > 52);
-    assert.ok(layout.blocks.length >= 1);
+    assert.deepEqual(layout.blocks, [], "a tree of streets encloses nothing");
+    const ring: Point[] = [[0, 0], [60, 0], [60, 40], [0, 40], [30, 0], [30, 40]];
+    const grid = buildPlanMap({
+      links: [[0, 4], [4, 1], [1, 2], [2, 5], [5, 3], [3, 0], [4, 5]].map(([from, to]) => ({ from: from!, to: to!, width: 4 })),
+      lines: [],
+      nodes: ring,
+      places: [],
+    });
+    assert.deepEqual(grid.blocks.map((block) => block.length).sort(), [4, 4]);
   });
 });

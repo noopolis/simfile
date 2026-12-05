@@ -30,12 +30,12 @@ export interface PlanMapStyle {
 }
 
 export const planMapStyle: PlanMapStyle = {
-  block: "#14171c",
+  block: "#171a20",
   building: "#1d2027",
   buildingEdge: "#252930",
   casing: "#0a0b0e",
   halo: "#101217",
-  land: "#111318",
+  land: "#121419",
   line: "#7c5cff",
   lineHi: "#a891ff",
   path: "#5b6270",

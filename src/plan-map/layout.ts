@@ -41,6 +41,7 @@ export interface MapStreetName {
 }
 
 export interface PlanMapLayout {
+  /** Land the streets enclose on every side; land that reaches the frame is open ground. */
   readonly blocks: readonly Point[][];
   readonly buildings: readonly Box[];
   readonly frame: Bounds;
@@ -157,7 +158,8 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   // A wide frame, so the land reaches past the screen edge at a fitted view.
   const pad = Math.max(30, Math.max(maxX - minX, maxY - minY) * 0.35);
   const frame: Bounds = { maxX: maxX + pad, maxY: maxY + pad, minX: minX - pad, minY: minY - pad };
-  const blocks = deriveBlocks(roads, frame);
+  const onFrame = (p: Point) => p[0] === frame.minX || p[0] === frame.maxX || p[1] === frame.minY || p[1] === frame.maxY;
+  const blocks = deriveBlocks(roads, frame).filter((block) => !block.some(onFrame));
 
   const sites = new BuildingSites(frame);
   for (const road of roads) sites.keepClear(road, road.width / 2 + SIDEWALK);
