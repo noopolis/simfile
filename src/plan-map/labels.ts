@@ -25,8 +25,8 @@ export interface PlacedLabel extends LabelCandidate {
 const cornersOf = (label: { angle: number; height: number; width: number; x: number; y: number }): Point[] =>
   boxCorners({ angle: label.angle, cx: label.x, cy: label.y, halfH: label.height / 2, halfW: label.width / 2 });
 
-/** Who wins a contested spot, highest first. */
-export const labelPriority = { selected: 100, place: 50, stop: 40, street: 30, vehicle: 20, walker: 10 } as const;
+/** Who wins a contested spot, highest first; room names give way to everything. */
+export const labelPriority = { selected: 100, place: 50, stop: 40, street: 30, vehicle: 20, walker: 10, room: 5 } as const;
 
 /** How a placed label is drawn. `shift` moves the text along its baseline, leaving room for a count. */
 export interface LabelInk {

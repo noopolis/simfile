@@ -246,6 +246,7 @@ export function RunReplayShell() {
         </section>
       )}
       onSelect={setActivePanel}
+      overlay={activity.card}
       showTabs={hasConversation || activePanel === "conversation"}
     />
   ) : activeGroup ? (

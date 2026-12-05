@@ -1,4 +1,4 @@
-// The live panel: loads the real engine, steps the tram-street world as the page
+// The live panel: loads the real engine, steps the small-town world as the page
 // plays it, draws it, and answers "what caused this?" from recorded cause ids.
 import { PlanMapBase } from '../../../../../src/plan-map/index.ts';
 import { causeChain, clockText, describeEvent, ruleInputs, type Names } from './causes';
@@ -216,7 +216,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
       filled = world.frames.length;
       fillBars();
     }
-    placed = place(view, frame, f);
+    placed = place(view, frame, f, geometry, surface.layout);
     drawWorld(ctx, surface, geometry, view, frame, placed, picked?.kind === 'event' ? undefined : picked);
     const pickKey = JSON.stringify(picked);
     if (k !== shownTick || pickKey !== shownPick) {

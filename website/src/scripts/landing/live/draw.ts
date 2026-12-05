@@ -1,9 +1,9 @@
 // Draws one moment of the live world as a city plan, top down: x to the right, z down.
 // The plan itself (blocks, streets, buildings, track, names) is the console's own
-// renderer; this file adds the walkers and the tram on top.
+// renderer; this file adds the walkers and the trams on top.
 import {
-  aroundMark, buildPlanMap, drawLabelPass, drawRing, drawVehicle, drawWalkers, fitMapView, labelPriority, mapToScreen,
-  measureLabel, planMapStyle, PlanMapBase,
+  aroundMark, buildPlanMap, drawArticulated, drawLabelPass, drawRing, drawVehicle, drawWalkers, fitMapView, framePoint, labelPriority,
+  mapToScreen, measureLabel, planMapStyle, PlanMapBase, restSpots, vehicleSections,
   type LabelCandidate, type LabelInk, type LabelRequest, type MapView, type PlanMapLayout, type WalkerState,
 } from '../../../../../src/plan-map/index.ts';
 import type { Geometry, Pose } from './geometry';
@@ -18,7 +18,7 @@ export const layoutFor = (geometry: Geometry): PlanMapLayout => buildPlanMap(geo
 
 export const fitView = (geometry: Geometry, width: number, height: number): View => {
   const { minX, maxX, minZ, maxZ } = geometry.bounds;
-  return fitMapView({ minX: minX - 4, maxX: maxX + 4, minY: minZ - 10, maxY: maxZ + 8 }, width, height, { bottom: 34, left: 6, right: 6, top: 34 });
+  return fitMapView({ minX: minX + 2, maxX: maxX - 2, minY: minZ + 2, maxY: maxZ - 2 }, width, height, { bottom: 30, left: 4, right: 4, top: 30 });
 };
 
 export const toScreen = (view: View, p: Pose | [number, number]): [number, number] =>
@@ -26,21 +26,47 @@ export const toScreen = (view: View, p: Pose | [number, number]): [number, numbe
 
 export interface Placed {
   walkers: Record<string, [number, number]>;
-  bodies: Record<string, { at: [number, number]; heading: number }>;
+  /** Walkers standing inside a place, in a room of its floor plan. */
+  indoors: Set<string>;
+  bodies: Record<string, { at: [number, number]; heading: number; sections?: { rear: [number, number]; front: [number, number] }[] }>;
 }
 
-/** Screen positions of every walker and body at fraction `f` of the frame's tick. */
-export const place = (view: View, frame: Frame, f: number): Placed => {
+/**
+ * Screen positions of every walker and body at fraction `f` of the frame's tick.
+ * A vehicle on its line's track has each section's ends on the rails; a walker
+ * at rest in a place stands in the room its floor plan keeps for occupants.
+ */
+export const place = (view: View, frame: Frame, f: number, geometry: Geometry, layout: PlanMapLayout): Placed => {
   const bodies: Placed['bodies'] = {};
   for (const [id, body] of Object.entries(frame.bodies)) {
     const pose = poseAt(body, f);
-    bodies[id] = { at: toScreen(view, pose), heading: pose[3] };
+    const spec = geometry.bodies[id];
+    const track = spec?.line ? geometry.tracks[spec.line] : undefined;
+    const sections = track && vehicleSections(track, [pose[0], pose[2]], pose[3], spec!.size[0]);
+    bodies[id] = {
+      at: toScreen(view, pose), heading: pose[3],
+      ...(sections ? { sections: sections.map((s) => ({ front: toScreen(view, s.front), rear: toScreen(view, s.rear) })) } : {}),
+    };
   }
   const walkers: Placed['walkers'] = {};
+  const resting = new Map<string, string[]>();
   for (const [id, walker] of Object.entries(frame.walkers)) {
-    if (walker.state !== 'riding') walkers[id] = toScreen(view, poseAt(walker, f));
+    if (walker.state === 'riding') continue;
+    const still = walker.state === 'home' && walker.place !== undefined
+      && (f >= 1 || !walker.trail || walker.trail.length < 2) && walker.from.every((v, i) => i === 3 || v === walker.to[i]);
+    if (still && layout.places.some((p) => p.id === walker.place)) resting.set(walker.place!, [...resting.get(walker.place!) ?? [], id]);
+    else walkers[id] = toScreen(view, poseAt(walker, f));
   }
-  return { walkers, bodies };
+  const indoors = new Set<string>();
+  for (const [placeId, ids] of resting) {
+    const room = layout.places.find((p) => p.id === placeId)!;
+    const spots = restSpots(room.plan, ids.length, 1.2);
+    ids.sort().forEach((id, i) => {
+      walkers[id] = toScreen(view, framePoint(room.frame, spots[i]!));
+      indoors.add(id);
+    });
+  }
+  return { walkers, indoors, bodies };
 };
 
 export interface Canvas {
@@ -70,12 +96,14 @@ export const drawWorld = (ctx: CanvasRenderingContext2D, canvas: Canvas, geometr
   };
 
   // The tram at its true size, along its heading, with its rider count.
-  for (const [id, { at, heading }] of Object.entries(placed.bodies)) {
+  for (const [id, { at, heading, sections }] of Object.entries(placed.bodies)) {
     const size = geometry.bodies[id]?.size ?? [4, 2, 2];
     const length = Math.max(14, size[0] * view.scale);
-    const width = Math.max(4, size[2] * view.scale);
+    const width = Math.max(5, size[2] * view.scale);
     const selected = selection?.kind === 'body' && selection.id === id;
-    drawVehicle(ctx, at[0], at[1], heading, length, width, { body: style.line, ...(selected ? { selected: style.lineHi } : {}) });
+    const colors = { body: style.line, ...(selected ? { selected: style.lineHi } : {}) };
+    if (sections) drawArticulated(ctx, sections, width, colors);
+    else drawVehicle(ctx, at[0], at[1], heading, length, width, colors);
     const riders = frame.bodies[id]?.passengers.length ?? 0;
     if (riders || selected) {
       const reachY = Math.max(width / 2, (length / 2) * Math.abs(Math.sin(heading))) + 3;

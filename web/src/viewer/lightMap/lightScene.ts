@@ -75,6 +75,8 @@ export interface LightBody {
   readonly width?: number;
   /** Node id to select on click; absent when the trace names no node for the body. */
   readonly nodeId?: string;
+  /** Articulated sections on its line's track, rear to front, in world units; absent off the track. */
+  readonly sections?: ReadonlyArray<{ readonly front: readonly [number, number]; readonly rear: readonly [number, number] }>;
   readonly x: number;
   readonly y: number;
 }

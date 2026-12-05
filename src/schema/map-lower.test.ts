@@ -13,7 +13,7 @@ import { loadTramStreet } from "./map.test-helper.js";
 import type { Simfile } from "./model.js";
 import { parseSimfileSource, readSimfileStreetNames } from "./parse.js";
 
-// Golden equivalence for the short form. examples/tram-street is written with a map file;
+// Golden equivalence for the short form. fixtures/maps/tram-street is written with a map file;
 // fixtures/maps/tram-street-raw is the same world as it was written before, in the
 // low-level form with hand-rounded keyframes.
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));

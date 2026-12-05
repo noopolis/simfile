@@ -1,5 +1,5 @@
 // Facts for the landing cards, computed when the site builds by running the
-// tram-street example through the real engine. Nothing here is typed by hand:
+// small-town example through the real engine. Nothing here is typed by hand:
 // change the Simfile and the cards change with it.
 import type { RuntimeTraceEvent } from 'simfile/browser';
 import { describeEvent, type Names } from './live/causes.ts';
@@ -61,8 +61,8 @@ const runSeed = (create: CreateWorld, { source, files }: ExampleSource, seed: st
 
 /** Runs the example with its own seed twice and with other seeds until one fills the market at another tick. */
 export const landingFacts = (create: CreateWorld, source: ExampleSource, names: Names): LandingFacts => {
-  const first = runSeed(create, source, 'tram-street-1');
-  const again = runSeed(create, source, 'tram-street-1');
+  const first = runSeed(create, source, 'small-town-1');
+  const again = runSeed(create, source, 'small-town-1');
   const fills = (run: { events: RuntimeTraceEvent[] }) => {
     const fired = run.events.find((e) => e.kind === 'rule.fired' && e.actor === RULE);
     return fired ? tickOf(fired) ?? undefined : undefined;

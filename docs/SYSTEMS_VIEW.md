@@ -799,33 +799,45 @@ Determinism contract:
 
 ## 13 · The Viewer — `simfile view` (Designed)
 
-### Seeing The Society: GlyphCSS Map And Portals
+### Seeing The Society: The Map And Portals
 
 A laboratory instrument, not a screensaver: everything with a place renders in
-one continuous live GlyphCSS map; every placeless scope — a mind, a chat, a
-memory bank — opens as a time-linked portal; and every glyph traces to a record.
+one continuous live map; every placeless scope (a mind, a chat, a memory bank)
+opens as a time-linked portal; and every mark traces to a record.
 Observer-tier by construction: it consumes only the public artifacts, and if it
-ever needs something the ledger doesn't carry, that's a ledger bug — never a
+ever needs something the ledger doesn't carry, that's a ledger bug, never a
 private API.
 
+The map is the console's built-in Canvas 2D light map. For worlds with
+`navigation` it draws the shared city-plan renderer (`src/plan-map/`), the same
+code the simfile.org live panel uses: a dark web map with blocks, cased
+streets, dashed footpaths, places as buildings with floor plans derived from
+their names, squares as plazas, tram track and platforms, vehicles that follow
+the track, walkers as haloed dots by state, and one label pass for every name.
+Worlds without navigation draw abstract room footprints and streets. The first
+console drew a GlyphCSS glyph map; the Canvas 2D map replaced it.
+
 ```text
-the map — GlyphCSS ASCII, isometric, Maps-grammar semantic zoom
-  office
-    filing_pressure glow
-  street
-  home
-  zoom bands: street → building → district → society
-  orgs as territory overlays · pressure = the traffic layer · day/night = phases
+the map: Canvas 2D, top down, pan and wheel zoom
+  places as buildings with floor plans; squares, markets, parks
+  streets, footpaths, tram line (the only violet data mark)
+  walkers as dots by state; occupancy counts by place names
+  scale bar, north arrow
 
-the self membrane — continuous rendering stops at the skin
-  head portal — world → eleanor
-    subagents as an inner org · sensorium (feeds, world/ mount)
-    memory strata · witnessed vs remembered, one time axis
+run replay: Conversation and Map views, one cursor
+  cause card: the event at the cursor and its recorded cause chain
+  activity strip: one bar per tick above the scrubber
+  place and agent index chips; Details panel; Charts; engine provenance
 
-chat portal — after-work-chat
-  transcript · roster · threads — text is HTML, never in the map
+the self membrane: continuous rendering stops at the skin
+  head portal: world > eleanor
+    subagents as an inner org, sensorium (feeds, world/ mount)
+    memory strata, witnessed vs remembered, one time axis
 
-report portal — probes · marker coverage
+chat portal: after-work-chat
+  transcript, roster, threads; text is HTML, never in the map
+
+report portal: probes, marker coverage
   portals recurse and stack; all follow the global time cursor
 ```
 
@@ -839,13 +851,13 @@ Accountable pixels: every body, glow, edge, and trail answers "which records
 make you true?" Motion included; the presence heuristic self-labels until the
 space module.
 
-Skins, not schema: all presentation in a viewer-owned `skin.yaml`
-(GlyphCSS-supported mesh assets, physical-vs-chat rooms); no skin still renders
-via seeded auto-layout.
+Skins, not schema (planned): all presentation in a viewer-owned `skin.yaml`
+(physical-vs-chat rooms, accents); no skin still renders via seeded
+auto-layout, as the console does today.
 
 Skin packs are expandable: the same run can be viewed as an office floorplan, a
 factory, a city, a campus, a country map, or an abstract room graph. Skin
-authoring is a viewer workflow (`simfile skin init|validate|preview|pack`), never
+authoring is a planned viewer workflow (`simfile skin init|validate|preview|pack`), never
 a Simfile schema change.
 
 Run it:

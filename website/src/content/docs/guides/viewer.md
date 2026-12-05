@@ -52,7 +52,7 @@ Every artifact declared by the manifest is checked against its recorded SHA-256.
 
 The scrubber uses one dense event cursor across the entire run. Records are first ordered deterministically by recorded time and stream identity, then causally repaired so a known cause cannot appear after its effect. A missing cause remains missing; replay never invents a link to make the sequence look complete.
 
-The global controls provide start, end, single-step, play or pause, and `0.5x`, `1x`, `2x`, `4x`, or `8x` playback. Playback is disabled when the browser requests reduced motion. When the run contains real `clock.sync` records, the scrubber also shows world ticks and phase bands. Seed-spread events appear as cyan dots only when their report event IDs join to actual timeline records.
+The global controls provide start, end, single-step, play or pause, and `0.5x`, `1x`, `2x`, `4x`, or `8x` playback. Playback is disabled when the browser requests reduced motion. When the run contains real `clock.sync` records, the scrubber also shows world ticks and phase bands. Seed-spread events appear as dots on the scrubber only when their report event IDs join to actual timeline records.
 
 ## Primary views and minds
 
@@ -66,9 +66,15 @@ seals.
 
 ### World map
 
-The map renders rooms, participants, signals, and derived presentation geometry from the `viewer.trace.v1` contract. Compose-and-observe runs without a place-bearing world show an informational room anchor and explicitly label participant placement as heuristic. Do not read those positions as recorded movement.
+The map is a Canvas 2D city plan drawn from the `viewer.trace.v1` contract, by the same renderer as the live world on the front page. A world with a street network draws as a dark city map: blocks, streets with their names, footpaths, tram track and platforms, buildings for places, and squares as plazas. Walkers are dots coloured by what they are doing, vehicles keep their declared size and articulated trams bend with the track. Drag to pan and scroll to zoom. The cause card at the lower left names the event at the cursor and the recorded events that caused it.
 
-In those runs the map's principal cursor-driven change is meme-spread highlighting. Physical movement replay requires presence records; the viewer does not synthesize them.
+![The console replaying examples/small-town: the town plan with its streets, market, park, two trams on the ring and the cause card.](/shots/viewer-city.png)
+
+Closer in, each place shows a floor plan: rooms for a home, a reading room and shelves for the library, an open office and a workshop for the works, stall rows for a market, lawns and trees for a park. The plan is presentation only, derived from the place's name and footprint with a fixed seed; the Simfile declares no rooms. Residents at a place stand in the room its plan keeps for them.
+
+![Floor plans at a closer zoom: homes with their rooms and residents, the market's stalls and the park.](/shots/viewer-floor-plan.png)
+
+A world with rooms but no street network draws its rooms and the paths between them. A compose-and-observe run without a place-bearing world has no map to draw: Map shows its recorded variables over time, or a run overview, and the cause card floats over the conversation instead. Positions only change when presence or movement records say so; the viewer does not synthesize movement.
 
 ### Room chat
 
@@ -106,7 +112,7 @@ Both use the global cursor. Breadcrumbs preserve the path through the world, tea
 When the manifest contains a `seed_declaration`, `observe` re-derives seed spread from the sealed transcript, causal streams, and memory artifacts. The viewer then projects those report records in four places:
 
 - the header shows `spread <reach>/<eligible>` and the lowest known first-appearance world tick;
-- cyan dots mark joined spread events on the scrubber;
+- dots mark joined spread events on the scrubber;
 - an `🧬 seed` badge marks messages classified on the `uttered` channel;
 - the relevant agent and room glow after each non-seed agent's first-appearance event reaches the cursor.
 

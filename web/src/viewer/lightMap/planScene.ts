@@ -1,4 +1,6 @@
-import { buildPlanMap, PlanMapBase, type PlanMapLayout } from "../../../../src/plan-map/index.js";
+import {
+  buildPlanMap, framePoint, PlanMapBase, restSpots, trackPath, vehicleSections, type PlanMapLayout, type TrackPath,
+} from "../../../../src/plan-map/index.js";
 import { priorSampleIndex } from "../spatialObjectModel.js";
 import type { ViewerPlan, ViewerPlanPose, ViewerPlanSample, ViewerSpatialSample } from "../types.js";
 import { emptyBounds, padBounds } from "./lightCamera.js";
@@ -21,6 +23,8 @@ export interface PlanLayer {
   /** The still map, drawn once per view and reused while time moves. */
   readonly base: PlanMapBase;
   readonly bodySizes: ReadonlyMap<string, readonly [number, number]>;
+  /** The track each service body runs on, in plan metres. */
+  readonly bodyTracks: ReadonlyMap<string, TrackPath>;
   /** The city plan in plan metres (y down): blocks, streets, buildings, track, stops and names. */
   readonly layout: PlanMapLayout;
   readonly roomToPlace: ReadonlyMap<string, string>;
@@ -65,6 +69,10 @@ export const buildPlanStaticScene = (plan: ViewerPlan): LightStaticScene & { pla
     plan: {
       base: new PlanMapBase(),
       bodySizes: new Map(plan.bodies.map((body) => [body.id, body.size] as const)),
+      bodyTracks: new Map(plan.bodies.flatMap((body) => {
+        const line = plan.lines.find((candidate) => candidate.id === body.line);
+        return line ? [[body.id, trackPath(line.track)] as const] : [];
+      })),
       layout,
       roomToPlace: new Map(plan.places.map((place) => [place.room_id, place.id] as const)),
     },
@@ -109,7 +117,10 @@ export const placePlanFrame = (
   const bodies: LightBody[] = (moving?.bodies ?? []).map((body) => {
     const pose = poseAlong(body.trail, f);
     const size = scene.plan.bodySizes.get(body.id);
+    const track = scene.plan.bodyTracks.get(body.id);
+    const sections = track && size ? vehicleSections(track, [pose[0], pose[1]], pose[2], size[0]) : undefined;
     return {
+      ...(sections ? { sections: sections.map((section) => ({ front: toWorld(section.front), rear: toWorld(section.rear) })) } : {}),
       heading: -pose[2],
       id: body.id,
       label: shortName(labels.get(body.id) ?? body.id),
@@ -148,7 +159,11 @@ export const placePlanFrame = (
   const occupancy = new Map<string, number>();
   for (const place of scene.places) {
     const roster = (resting.get(place.id) ?? []).sort();
-    const slots = placeSlots(place, roster.length);
+    // Occupants stand in the room the place's floor plan keeps for them.
+    const planned = scene.plan.layout.places.find((candidate) => candidate.id === place.id);
+    const slots = planned
+      ? restSpots(planned.plan, roster.length, 1.2).map((spot) => toWorld(framePoint(planned.frame, spot)))
+      : placeSlots(place, roster.length);
     roster.forEach((id, slot) => {
       const label = labels.get(id) ?? id;
       const [x, y] = slots[slot]!;

@@ -1,9 +1,9 @@
 # Simfile Viewer Design
 
-> Renderer note (2026-12): the console now draws the map with its built-in
-> Canvas 2D light map (`web/src/viewer/lightMap/`) and no longer depends on
-> GlyphCSS. GlyphCSS references below record the earlier design and apply to
-> the light map wherever they describe layout, layers and honesty rules.
+> Renderer note (2026-12): the first console drew a GlyphCSS glyph map; it was
+> replaced by the built-in Canvas 2D light map (`web/src/viewer/lightMap/`),
+> which draws worlds with navigation through the shared city-plan renderer
+> (`src/plan-map/`).
 
 > **Status:** This document includes proposed skin, live-tail, and Moltnet
 > attachment commands. The implemented surface is limited to the flags shown by
@@ -25,8 +25,8 @@ strictly observer-tier machinery: it consumes only the public observability
 contract and holds no privileged access to anything.
 
 One sentence version of the whole design: **everything with a place renders
-in one continuous live GlyphCSS map; every placeless scope opens as a
-portal; every glyph traces to a record.**
+in one continuous live map; every placeless scope opens as a portal; every
+mark traces to a record.**
 
 ## Design Rules
 
@@ -62,8 +62,8 @@ portal; every glyph traces to a record.**
    from it should also be impossible in the stack.
 
 6. The two-layer rule. Things with a place render in the continuous
-   GlyphCSS map. Scopes without a place — minds, chat-only rooms, DMs, docs,
-   memory banks, object histories — open as portals. The self/world
+   map. Scopes without a place (minds, chat-only rooms, DMs, docs,
+   memory banks, object histories) open as portals. The self/world
    boundary is the canonical placeless membrane: continuous rendering stops
    exactly at the skin of the agent.
 
@@ -132,7 +132,7 @@ no place-bearing world yet). A global scrub bar drives one cursor shared by
 the map, the room's conversation (with each agent turn's causal trace
 `message -> wake -> turn -> reply -> memory`, including the `mneme:`-caused
 "recall fed this turn" edge), a per-agent minds rail, and an agent storyline
-portal, all time-linked per rule 7. It is additive: the world/3D replay and
+portal, all time-linked per rule 7. It is additive: the world replay and
 live paths above are unchanged when the directory is not this shape.
 
 Future viewer flags, not current CLI surface:
@@ -300,13 +300,21 @@ privileged, body-shaped frame the user comes home to.
 
 ### The map
 
-One continuous live GlyphCSS scene renders everything above the self
-boundary that has a place. The default is an isometric ASCII map, not a
-photoreal 3D world:
+One continuous live map renders everything above the self boundary that has
+a place. It is the console's built-in Canvas 2D light map
+(`web/src/viewer/lightMap/`), a top-down plan, not a photoreal 3D world:
 
-- places as geometry (buildings, rooms, streets), laid out from the place
-  graph — or, pre-Space-Module, from the skin manifest plus deterministic
-  auto-layout over the room graph;
+- for worlds with `navigation` (the viewer trace carries `plan`), the shared
+  city-plan renderer (`src/plan-map/`, the same code the simfile.org live
+  panel uses) draws a dark web map: blocks, cased streets with sidewalks,
+  dashed footpaths, seeded generic buildings (decoration, never hit-tested),
+  places as building footprints with a floor plan derived from the place's
+  name and footprint (presentation only, no schema keys), squares as plazas,
+  tram track with sleepers and platforms, service vehicles as articulated
+  sections that follow the track, and walkers as haloed dots by state;
+- for worlds without navigation but with rooms and paths, the same light map
+  draws abstract room footprints and streets from deterministic auto-layout
+  over the room graph;
 - agent bodies at their presence locations; transit as movement along
   edges once the Space Module lands;
 - organizations as districts and campuses: the society altitude is not a
@@ -319,14 +327,12 @@ photoreal 3D world:
   perceptual for free.
 
 The map is a world, not a diorama, and its camera grammar is borrowed
-from the most-learned zoom model in existence: Google Maps. The default
-projection is isometric orthographic — an instrument argument, not taste:
-orthographic preserves comparable sizes across the frame, so a glow or a
-headcount at the scene's edge reads identically to one at its center
-(perspective flatters; isometric compares). It is also GlyphCSS-native:
-voxel/solid/wireframe glyph rendering keeps the map legible while the
-simulation is moving. Perspective/orbit can exist as an inspection mode,
-but the product grammar is map-first.
+from the most-learned zoom model in existence: Google Maps. The projection
+is top-down orthographic, an instrument argument, not taste: orthographic
+preserves comparable sizes across the frame, so a glow or a headcount at the
+scene's edge reads identically to one at its center (perspective flatters;
+orthographic compares). The map has pan and wheel zoom, a scale bar and a
+north arrow, and every name goes through one label collision pass.
 
 Zoom is continuous over discrete semantic bands, Maps-style, with content
 defined per band:
@@ -355,7 +361,7 @@ in DESIGN.md is untouched.
 ### Focus and portals
 
 The primary interaction is Maps-style focus, not page navigation. The
-GlyphCSS map stays mounted as the base layer; selecting a room, organization, or
+map stays mounted as the base layer; selecting a room, organization, or
 agent flies the camera to that rendered instance and opens the relevant
 portal stack beside it.
 
@@ -404,6 +410,9 @@ servers, mounted docs — all enumerable from the compile report), and
 memory as strata. The Jungian fixture is the
 reference case: a mind that is an org of animus and shadow renders with
 zero special cases, because in this stack a psyche is a small organization.
+Today the membrane interior portal (`web/src/portals/MembraneView.tsx`)
+still draws that contained map with the older tile map (`AsciiMap.tsx`); it
+is the only place that renderer survives.
 
 Portals stack with breadcrumbs (`world → luna → shadow → shadow's
 memory`). The portal stack is the concrete UI mechanic for frame-relative
@@ -490,60 +499,26 @@ culture; organizations → a society's norms.
 
 The viewer needs illustration assets, but assets must never become world
 semantics. The default viewer has to render a useful live map with zero
-authored art: deterministic GlyphCSS geometry, generic bodies, generated
-labels, basic pressure glows, and portal HTML are the fallback contract.
-Art then arrives through skins.
+authored art. Today it does: the Canvas 2D map draws blocks, streets,
+seeded generic buildings, floor plans derived from place names and
+footprints, walkers, vehicles and labels, and portals are HTML. That
+procedural drawing is the fallback contract. Art, if any, arrives later
+through skins.
 
-Asset sources, in preferred order:
-
-1. Project-owned skins. A simulation can ship `skin.yaml` plus local assets
-   under `skins/<name>/assets/` for its own offices, homes, agents, props,
-   and ambience.
-2. CC0 starter packs. The reference viewer skins should prefer public-domain
-   low-poly packs, so examples can ship, fork, and redistribute without
-   license friction.
-3. Generated asset packs. For generic worlds, use generated voxel/mesh
-   sets with checked-in prompts, source metadata, and content hashes so the
-   pack is reproducible enough to audit even if the generator is not.
-4. Explicitly licensed packs. Public-domain voxel/low-poly/icon
-   assets are acceptable only with license metadata in the skin manifest.
-5. Procedural primitives. When no asset exists, the renderer creates seeded
-   platforms, silhouettes, markers, and simple buildings from ids and
-   graph structure.
-
-The primary render assets are GlyphCSS-supported meshes: `.vox`, `.glb`,
-`.gltf`, `.obj`, and simple procedural polygon primitives. MagicaVoxel
-`.vox` is the reference authored format because it is small, easy to edit,
-and reads well at semantic-map scale. Bitmap assets are allowed for
-portraits, portal illustrations, and generated texture references; they are
-not the map renderer's base unit. UI icons come from the web app's icon
-library, not from world skins.
-
-Every non-procedural asset should carry:
+Every non-procedural asset a skin adds should carry its source and license:
 
 ```yaml
 assets:
-  office-open.vox:
+  office-open.png:
     source: generated | authored | cc0 | licensed
     license: CC0-1.0
-    prompt: prompts/office-open.md
     sha256: "..."
 ```
 
 The manifest is documentation and audit trail, not simulation input. If an
 asset is missing or forbidden by license checks, the viewer falls back to
-procedural geometry and keeps the live run visible.
-
-The first reference skin should be a small city/office pack, not a giant
-world. Poly Pizza's Scenes & Levels catalog is a good browsing surface for
-this, with Kenney's CC0 City Kit as the preferred first seed because it
-ships GLTF and simple low-poly building silhouettes. Start with 10-20
-assets: office building, home, street segment, park/tree, meeting room
-shell, desk/table, doorway, generic agent pawn, ambient screen/ticker, and
-marker beacon. At society and district zoom levels, the renderer should
-mostly use procedural districts, labels, territory shading, and activity
-pings; individual meshes matter only from building zoom inward. Paid packs
-are fine for private skins, but canonical fixtures should stay CC0.
+procedural drawing and keeps the live run visible. UI icons come from the
+web app's icon library, not from world skins.
 
 ## The Skin Manifest
 
@@ -561,16 +536,14 @@ world:
   ambience: office-day        # phase-driven soundscape set
 
 places:
-  office-hall:    { model: office-open.vox, footprint: large }
-  case-warroom:   { model: office-room.vox }
-  eleanor-home:   { model: house-small.vox }
+  office-hall:    { footprint: large }
 
 rooms:
   after-work-chat: { physical: false }          # portal-only chat room
   break-room:      { physical: true }
 
 agents:
-  eleanor: { model: avatar-f-1.vox, accent: "#c44" }
+  eleanor: { accent: "#c44" }
   market:  { embodiment: ambient, render: ticker-wall }
   oracle:  { embodiment: none }                 # portal-only presence
 
@@ -598,10 +571,6 @@ Rules:
   would smuggle domain nouns (`god`, `spirit`) into the kernel. The skin
   only chooses how placeless participants render: `ambient` (skybox, a
   radio murmuring, a ticker wall) or `none` (portal-only).
-- Asset pipeline: GlyphCSS is the reference renderer. Mesh assets may be
-  `.vox`, `.glb`, `.gltf`, `.obj`, or procedural primitives; `.vox` remains
-  the preferred hand-authored style because it is chunky, fast to author,
-  forgiving, and instantly reads as a simulation map.
 - The Dwarf Fortress lesson, adopted precisely: DF's virtue is the total
   separation of simulation from presentation (tilesets, Stonesense) and
   its legends mode — browsable history for every entity. The viewer copies
@@ -620,7 +589,7 @@ the same run record:
 - `city`: teams and rooms as buildings, streets, districts, campuses;
 - `campus`: multiple buildings with paths and courtyards;
 - `countries`: orgs as territories on a political/economic map;
-- `abstract-rooms`: graph/map layout with glyph platforms and portals, no
+- `abstract-rooms`: graph/map layout with room footprints and portals, no
   fictional place claim;
 - `terminal-board`: mostly schematic, optimized for dense monitoring.
 
@@ -637,11 +606,7 @@ A skin pack is a directory or package:
 ```text
 skins/city/
 ├── skin.yaml
-├── assets/
-│   ├── office-building.glb
-│   ├── home-small.vox
-│   └── agent-pawn.vox
-├── prompts/                  # for generated assets, optional
+├── assets/                   # optional art, each file with source and license
 └── README.md                 # license/source notes and intended genre
 ```
 
@@ -732,8 +697,8 @@ aggregate state (message-rate glow, pressure levels, headcount). Mid:
 bodies, movement, room activity indicators. Near: conversational
 indicators — who is speaking, activity bursts. Full text never renders in
 the map; text lives in portals, where it is real HTML. This division is
-also what keeps the GlyphCSS scene within a glyph-grid and mesh budget at
-society scale.
+also what keeps each canvas frame cheap at society scale: the still map is
+cached per view, so playback draws one image plus the moving marks.
 
 ## Object Portals (v3, With Entity Lifecycle)
 
@@ -751,21 +716,20 @@ must never become the reason the kernel grows a game system.
 
 ## Rendering Stack
 
-- Map: GlyphCSS via `@glyphcss/react` (or the vanilla custom element where
-  useful) — a live ASCII polygon/mesh scene rendered into `<pre>` frames,
-  with orthographic map controls as the default interaction. The scene uses
-  GlyphCSS hotspots for selectable rooms, agents, org membranes, and
-  salient events.
+- Map: the light map (`web/src/viewer/lightMap/`), Canvas 2D on one canvas
+  with pan and wheel zoom. Worlds with navigation draw through the shared
+  city-plan renderer (`src/plan-map/`), which simfile.org's live panel also
+  uses. Each draw records hit targets, so clicks find the walker, body or
+  place under the pointer; generic buildings are never hit-tested.
 - Portals: plain HTML/React — transcripts, memory strata, strip charts,
   cascades. Text is text.
 - Both layers hang off one store: the ledger/event feed, the compile
   report graph, telemetry series, the selection set, and the global time
   cursor. Linked selection and time-linking are store subscriptions, not
   cross-layer message passing.
-- GlyphCSS's Three-compatible subpaths are allowed for authoring mesh
-  transforms with familiar names, but the runtime renderer is GlyphCSS, not
-  Three.js. The invariant from GlyphCSS carries over: one render cycle
-  writes each `<pre>` once; no cell-by-cell DOM patching.
+- One coalesced animation frame per change; the still map is cached per
+  view, so playback draws one image plus the moving marks. The map never
+  advances time.
 - Charts in portals follow the pressure-lens spec: aligned time axes,
   phase bands, event pins. No decorative animation (rule 3 applies to
   motion too: things move on screen only when records say they moved).
@@ -775,17 +739,18 @@ must never become the reason the kernel grows a game system.
 ```text
 simfile/
 ├── src/
-│   └── cli/            # `simfile view` command: static server + read API
+│   ├── cli/            # `simfile view` command: static server + read API
+│   └── plan-map/       # shared city-plan renderer (console and website)
 └── web/
     ├── AGENTS.md       # canonical local guide, per repository rules
     ├── CLAUDE.md       # compatibility symlink to AGENTS.md
     ├── index.html      # Vite entry
     ├── src/
-    │   ├── store/      # ledger feed, report graph, time cursor, selection
-    │   ├── map/        # GlyphCSS scene: layout, bodies, LOD, lenses
-    │   ├── portals/    # head, chat, doc, memory, object, report portals
-    │   ├── chrome/     # time bar, ticker, minimap, tier indicator
-    │   └── skin/       # skin manifest loading, defaults, auto-layout
+    │   ├── store/      # the run-replay store: timeline, cursor, selection
+    │   ├── viewer/     # consoles, panes, map stage; lightMap/ is the map
+    │   ├── portals/    # placeless-scope portals for run replay
+    │   ├── chrome/     # run-replay chrome around the map and portals
+    │   └── shell/      # console frame: topbar, library, details, footer
     ├── public/
     └── package.json
 ```
@@ -914,9 +879,9 @@ replaying the same emitted records afterward.
   crossing vocabulary is closed at six types and versioned in this
   document.
 - The two-layer rule is normative: placed things in one continuous live
-  GlyphCSS map — isometric orthographic by default (measurement honesty),
-  perspective/orbit as inspection modes, semantic zoom on the Google Maps
-  grammar with spatial clustering and membrane-territory overlays;
+  map, top-down orthographic (measurement honesty), semantic zoom on the
+  Google Maps grammar with spatial clustering and membrane-territory
+  overlays;
   placeless scopes as time-linked portals; the self boundary always opens
   a portal; portals recurse the same renderer and stack with breadcrumbs.
 - Whether a room is physical or informational is a skin decision. All
@@ -928,9 +893,10 @@ replaying the same emitted records afterward.
   silently escalated; the viewer adds no write path of its own.
 - Opening portals, looking, and scrubbing are never events; pausing a live
   world is an operator act with external provenance.
-- The map renders with GlyphCSS; portals are HTML. GlyphCSS-supported mesh
-  assets (`.vox`, `.glb`, `.gltf`, `.obj`) and procedural primitives are
-  the visual substrate, with `.vox` as the preferred hand-authored style.
+- The map renders with Canvas 2D (the light map, and the shared city-plan
+  renderer for worlds with navigation); portals are HTML. Procedural
+  drawing from recorded data is the visual substrate; no authored art is
+  required.
 - Every rendered element is accountable to records; motion included. The
   presence heuristic self-labels until the Space Module provides ground
   truth.

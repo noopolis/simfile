@@ -53,6 +53,68 @@ export const drawVehicle = (
   ctx.restore();
 };
 
+/**
+ * An articulated rail vehicle whose sections each run between two points on
+ * the track (screen pixels, rear to front), so it bends with the rails: line
+ * colour, a light roof stripe, rounded ends and a dark joint between sections.
+ */
+export const drawArticulated = (
+  ctx: Ctx,
+  sections: ReadonlyArray<{ readonly front: readonly [number, number]; readonly rear: readonly [number, number] }>,
+  width: number,
+  colors: { readonly body: string; readonly edge?: string; readonly roof?: string; readonly selected?: string },
+): void => {
+  const pieces = sections.map(({ front, rear }) => ({
+    angle: Math.atan2(front[1] - rear[1], front[0] - rear[0]),
+    cx: (front[0] + rear[0]) / 2,
+    cy: (front[1] + rear[1]) / 2,
+    length: Math.max(width, Math.hypot(front[0] - rear[0], front[1] - rear[1])),
+  }));
+  const piece = (p: (typeof pieces)[number], grow: number, index: number) => {
+    const r = width * 0.3;
+    const first = index === 0;
+    const last = index === pieces.length - 1;
+    ctx.save();
+    ctx.translate(p.cx, p.cy);
+    ctx.rotate(p.angle);
+    ctx.beginPath();
+    ctx.roundRect(-p.length / 2 - grow, -width / 2 - grow, p.length + grow * 2, width + grow * 2,
+      [first ? width / 2 : r, last ? width / 2 : r, last ? width / 2 : r, first ? width / 2 : r].map((v) => v + grow));
+    ctx.restore();
+  };
+  if (colors.selected) {
+    ctx.strokeStyle = colors.selected;
+    ctx.lineWidth = 1.5;
+    pieces.forEach((p, i) => { piece(p, 3, i); ctx.stroke(); });
+  }
+  // Joints: a short dark bellows between neighbouring sections.
+  ctx.strokeStyle = colors.edge ?? "rgba(8, 6, 20, 0.75)";
+  ctx.lineWidth = width * 0.7;
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  for (let i = 1; i < sections.length; i += 1) {
+    ctx.moveTo(sections[i - 1]!.front[0], sections[i - 1]!.front[1]);
+    ctx.lineTo(sections[i]!.rear[0], sections[i]!.rear[1]);
+  }
+  ctx.stroke();
+  pieces.forEach((p, i) => {
+    piece(p, 0, i);
+    ctx.fillStyle = colors.body;
+    ctx.fill();
+    ctx.strokeStyle = colors.edge ?? "rgba(8, 6, 20, 0.75)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (width >= 5) {
+      ctx.save();
+      ctx.translate(p.cx, p.cy);
+      ctx.rotate(p.angle);
+      ctx.fillStyle = colors.roof ?? "rgba(255, 255, 255, 0.28)";
+      ctx.fillRect(-p.length * 0.38, -width * 0.12, p.length * 0.76, width * 0.24);
+      ctx.restore();
+    }
+  });
+};
+
 export type WalkerState = "home" | "moving" | "waiting";
 
 /**

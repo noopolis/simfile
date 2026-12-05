@@ -1,3 +1,4 @@
+import { drawBuildingPlan, drawGroundPlan, roomLabels, roomNameScale } from "./floorplan-draw.js";
 import { boxCorners, type Box, type Point } from "./geometry.js";
 import {
   alongPiece, labelPriority, placeLabels,
@@ -80,6 +81,7 @@ const drawGround = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions
     ctx.strokeStyle = style.plazaEdge;
     ctx.lineWidth = 1;
     ctx.stroke();
+    drawGroundPlan(ctx, view, place, style);
   }
 
   ctx.beginPath();
@@ -98,6 +100,7 @@ const drawGround = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions
   ctx.strokeStyle = style.placeEdge;
   ctx.lineWidth = 1;
   ctx.stroke();
+  for (const place of layout.places) if (!place.square) drawBuildingPlan(ctx, view, place, style);
 };
 
 const drawNetwork = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions, style: PlanMapStyle): void => {
@@ -194,7 +197,9 @@ export const planLabels = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDraw
     const bottom = Math.max(...corners.map((c) => c[1]));
     const left = Math.min(...corners.map((c) => c[0]));
     const right = Math.max(...corners.map((c) => c[0]));
-    const inside = place.square || (right - left >= width + 8 && bottom - top >= size.height + 4);
+    // Close in, a building's own rooms carry names, so its name stands outside.
+    const roomy = !place.square && s >= roomNameScale && place.plan.rooms.length > 1;
+    const inside = !roomy && (place.square || (right - left >= width + 8 && bottom - top >= size.height + 4));
     const candidates: LabelCandidate[] = [
       ...(inside ? [{ angle: 0, x: cx, y: cy }] : []),
       { angle: 0, x: cx, y: top - size.height / 2 - 3 },
@@ -233,6 +238,9 @@ export const planLabels = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDraw
     });
     inks.set(id, { color: style.lineHi, font: stopFont, spacing: "0.02em", text: stop.label });
   }
+  const rooms = roomLabels((text, font) => measureLabel(ctx, text, font, "0.02em"), layout.places, view, fonts.sans, style);
+  for (const [id, ink] of rooms.inks) inks.set(id, ink);
+  requests.push(...rooms.requests);
   return { inks, requests };
 };
 

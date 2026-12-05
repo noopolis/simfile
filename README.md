@@ -23,39 +23,29 @@ git clone https://github.com/noopolis/simfile.git
 cd simfile
 npm ci
 npm run build
-node dist/cli/index.js run examples/tram-street/Simfile --local --ticks 80 --out runs/tram-street
-node dist/cli/index.js view runs/tram-street
+node dist/cli/index.js run examples/small-town/Simfile --local --ticks 80 --out runs/small-town
+node dist/cli/index.js view runs/small-town
 ```
 
-[`examples/tram-street`](examples/tram-street/README.md) is a small street in pure YAML: eight residents, a tram line with four stops and a market. Some walk, three ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
+[`examples/small-town`](examples/small-town/README.md) is a small town in pure YAML: ten residents, four rows of homes, a library, a works, a cafe, a market square and a park, with two trams running one way round a ring line of six stops. Some walk, three ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
 
-The street is a map of named points in metres (`[x, z]`) and the ways between them, and everything that moves refers to points by name:
+The town is a map of named points in metres (`[x, z]`) and the ways between them, kept in a GeoJSON file beside the Simfile, and everything that moves refers to points by name:
 
 ```yaml
-map:
-  points:
-    oak-1: [25, 12]
-    oak-lane: [30, 12]
-    oak-corner: [30, 27]
-    west-platform: [6, 29]
-    # ...
-  ways:
-    - oak-1 - oak-lane - oak-corner                       # "-" is two-way
-    - west-platform > market-platform-east > east-platform # ">" is one-way
-    # ...
+map: ./town.geojson     # points such as oak-1 and library-platform, and the ways between them
 
 services:
-  line-1:
+  ring:
     mode: tram
     stops:
-      - { id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3 }
+      - { id: library, at: library-platform, dwell_ticks: 1, travel_ticks: 2 }
       # ...
 
 routes:
-  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { from: oak-1, to: stall-1 } }
+  oak-market: { from: oak, to: market, travel_ticks: 12, walk: { from: oak-1, to: stall-1 } }
 ```
 
-A walk names its ends and takes the shortest way between them. Simfile derives the tram's course along its track and lowers the map to the navigation network the engine runs. A large or generated map can live in its own GeoJSON file instead: `map: ./street.geojson`. See [maps](https://simfile.org/reference/navigation/#maps).
+A walk names its ends and takes the shortest way between them. Simfile derives the tram's course along its track, curves included, and lowers the map to the navigation network the engine runs. A small map can also be written inline. See [maps](https://simfile.org/reference/navigation/#maps).
 
 Run it again and the ledger is byte for byte the same. Add `--seed another-seed` and the market fills at a different tick. The same file runs live on [simfile.org](https://simfile.org), in the browser, through `simfile/browser`.
 

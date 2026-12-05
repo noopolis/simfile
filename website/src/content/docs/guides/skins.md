@@ -3,7 +3,7 @@ title: Presentation Packs
 description: A short appendix on viewer-owned presentation that never changes Simfile semantics.
 ---
 
-Presentation belongs to the viewer, not the Simfile schema. The same run can be arranged as a compact glyph map, office floor, abstract organization map, or another visual surface without changing one world fact.
+Presentation belongs to the viewer, not the Simfile schema. The same run can be drawn as a city plan, an office floor, an abstract organization map, or another visual surface without changing one world fact.
 
 The current viewer ships a small built-in skin list and deterministic auto-layout. Rooms, agents, variables, and membranes are keyed by stable artifact IDs; no schema field sets colors, models, camera positions, or embodiment.
 

@@ -27,10 +27,12 @@ trace's spatial samples).
   widths, dashed paths, buildings for places beside their doors, plazas for
   squares, generic seeded buildings, tram track with sleepers, shared
   platforms and collision-avoided names (street names when the map gives
-  them). On top: occupancy counts by place names, vehicles at their declared
-  size, walkers as haloed dots by state along their recorded trails, a scale
-  bar and a north arrow. No place declares rooms or levels yet, so indoor
-  places draw as footprints.
+  them). Places draw a floor plan derived from their name and footprint
+  (presentation only), and resting walkers stand in the room it keeps for
+  occupants. On top: occupancy counts by place names, vehicles at their
+  declared size (a service vehicle as articulated sections on its line's
+  track), walkers as haloed dots by state along their recorded trails, a
+  scale bar and a north arrow.
 - `LightMap.tsx`: React wrapper with the metrics, controls and legend readouts,
   a slot for extra readouts (the world index chips) and one for a bottom card
   (the event at the cursor), plus a focus request that centres the map.
