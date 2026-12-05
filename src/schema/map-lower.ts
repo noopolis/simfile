@@ -204,3 +204,23 @@ const lowerNavigation = (out: Json, graph: MapGraph, headings: readonly number[]
     ...navigation
   };
 };
+
+/** A way the map names, as a line through its points in plan metres ([x, z]). */
+export interface MapStreetName {
+  name: string;
+  points: [number, number][];
+}
+
+/**
+ * The named ways of a Simfile's map, for viewers that print street names.
+ * Names never reach the engine; this reads them beside the lowering.
+ */
+export const mapStreetNames = (document: unknown, files?: SimfileFiles): MapStreetName[] => {
+  if (!isRecord(document) || document.map === undefined) return [];
+  const source = readMapSource(document.map, files);
+  return source.ways.flatMap((way) => {
+    if (!way.name || way.hops.length === 0) return [];
+    const at = (index: number): [number, number] => [source.points[index]!.at[0], source.points[index]!.at[2]];
+    return [{ name: way.name, points: [at(way.hops[0]!.from), ...way.hops.map((hop) => at(hop.to))] }];
+  });
+};

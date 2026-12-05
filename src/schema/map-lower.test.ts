@@ -8,11 +8,12 @@ import YAML from "yaml";
 
 import { stableStringify } from "../ledger/stable.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
-import { lowerSimfileMap } from "./map-lower.js";
+import { lowerSimfileMap, mapStreetNames } from "./map-lower.js";
+import { loadTramStreet } from "./map.test-helper.js";
 import type { Simfile } from "./model.js";
-import { parseSimfileSource } from "./parse.js";
+import { parseSimfileSource, readSimfileStreetNames } from "./parse.js";
 
-// Golden equivalence for the short form. examples/tram-street is written with a map;
+// Golden equivalence for the short form. examples/tram-street is written with a map file;
 // fixtures/maps/tram-street-raw is the same world as it was written before, in the
 // low-level form with hand-rounded keyframes.
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
@@ -36,7 +37,8 @@ const withoutPositions = (value: unknown): unknown => Array.isArray(value) ? val
     : value;
 
 describe("tram-street golden: short form against the raw form", async () => {
-  const short = parseSimfileSource(await read("examples/tram-street/Simfile")).simfile;
+  const example = await loadTramStreet();
+  const short = parseSimfileSource(example.source, { files: example.files }).simfile;
   const raw = parseSimfileSource(await read("fixtures/maps/tram-street-raw/Simfile")).simfile;
   const shortNav = short.navigation!, rawNav = raw.navigation!;
   const shortNode = new Map(shortNav.nodes.map((node, i) => [key(node), i]));
@@ -105,8 +107,8 @@ describe("tram-street golden: short form against the raw form", async () => {
 });
 
 describe("tram-street golden: lowering", async () => {
-  const source = await read("examples/tram-street/Simfile");
-  const lowered = lowerSimfileMap(YAML.parse(source)) as Record<string, unknown>;
+  const { files, source } = await loadTramStreet();
+  const lowered = lowerSimfileMap(YAML.parse(source), files) as Record<string, unknown>;
 
   it("lowers to the recorded low-level form", async () => {
     const golden = JSON.parse(await read("fixtures/maps/tram-street.lowered.json")) as Record<string, unknown>;
@@ -115,9 +117,22 @@ describe("tram-street golden: lowering", async () => {
   });
 
   it("runs identically when its lowered form is written out by hand", () => {
-    const fromShort = run(parseSimfileSource(source).simfile);
+    const fromShort = run(parseSimfileSource(source, { files }).simfile);
     const fromLowered = run(parseSimfileSource(JSON.stringify(lowered), { path: "Simfile.json" }).simfile);
     assert.deepEqual(fromLowered.events.map(stableStringify), fromShort.events.map(stableStringify));
     assert.deepEqual(fromLowered.samples.map(stableStringify), fromShort.samples.map(stableStringify));
+  });
+});
+
+describe("street names", () => {
+  it("reads the names an inline map gives its ways, as lines of [x, z], and nothing else", () => {
+    const map = { points: { a: [0, 0], b: [10, 0], c: [10, 5, 2] }, ways: [{ chain: "a - b > c", name: "High Street" }, "a - c"] };
+    assert.deepEqual(mapStreetNames({ map }), [{ name: "High Street", points: [[0, 0], [10, 0], [10, 5]] }]);
+    assert.deepEqual(mapStreetNames({}), []);
+  });
+
+  it("finds no names in a Simfile that does not read", () => {
+    assert.deepEqual(readSimfileStreetNames("map: ./missing.geojson"), []);
+    assert.deepEqual(readSimfileStreetNames("map: [unclosed"), []);
   });
 });

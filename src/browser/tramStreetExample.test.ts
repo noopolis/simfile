@@ -1,21 +1,20 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { stableStringify } from "../ledger/stable.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
 import { parseSimfileSource } from "../schema/parse.js";
+import { loadTramStreet } from "../schema/map.test-helper.js";
 import { createBrowserWorld, type RuntimeTraceEvent } from "./index.js";
 
-// The pure-YAML example the website runs live in the page. It must stay browser-safe and
-// keep its story: walkers walk, riders board and alight the tram, and everyone arrives.
-const examplePath = path.resolve(fileURLToPath(new URL("../../examples/tram-street/Simfile", import.meta.url)));
+// The pure-YAML example the website runs live in the page, its map handed over as text.
+// It must stay browser-safe and keep its story: walkers walk, riders board and alight
+// the tram, and everyone arrives.
 const TICKS = 80;
+const { files, source: exampleSource } = await loadTramStreet();
 
 const stepAll = (source: string, seed?: string): { events: RuntimeTraceEvent[]; samples: string[] } => {
-  const world = createBrowserWorld(source, { runId: "tram-street", ticks: TICKS, seed });
+  const world = createBrowserWorld(source, { runId: "tram-street", ticks: TICKS, seed, files });
   const events: RuntimeTraceEvent[] = [];
   const samples: string[] = [];
   while (!world.done) {
@@ -29,23 +28,22 @@ const stepAll = (source: string, seed?: string): { events: RuntimeTraceEvent[]; 
 
 describe("examples/tram-street", () => {
   it("declares no dynamics, so the browser entry accepts it", async () => {
-    const source = await readFile(examplePath, "utf8");
-    const { simfile, warnings } = parseSimfileSource(source);
+    const { simfile, warnings } = parseSimfileSource(exampleSource, { files });
     assert.equal(simfile.dynamics, undefined);
     assert.deepEqual(warnings, []);
   });
 
   it("steps in the browser exactly like the native batch trace", async () => {
-    const source = await readFile(examplePath, "utf8");
+    const source = exampleSource;
     const browser = stepAll(source);
-    const native = runSimfileTrace(parseSimfileSource(source).simfile, { runId: "tram-street", seed: "tram-street-1", ticks: TICKS });
+    const native = runSimfileTrace(parseSimfileSource(source, { files }).simfile, { runId: "tram-street", seed: "tram-street-1", ticks: TICKS });
     assert.deepEqual(browser.events.map(stableStringify), native.events.map(stableStringify));
     assert.deepEqual(browser.samples, native.samples.map(stableStringify));
     assert.deepEqual(stepAll(source).samples, browser.samples);
   });
 
   it("boards and sets down tram riders, and every resident who sets out arrives", async () => {
-    const { events } = stepAll(await readFile(examplePath, "utf8"));
+    const { events } = stepAll(exampleSource);
     const of = (kind: string) => events.filter((event) => event.kind === kind).map((event) => event.actor).sort();
     assert.deepEqual(of("service.boarded"), ["cy", "dee", "hal"]);
     assert.deepEqual(of("service.alighted"), ["cy", "dee", "hal"]);

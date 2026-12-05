@@ -63,9 +63,12 @@ gate markers and service courses stay the only form the engine sees.
   stops with node numbers and courses, and derives walks written by their ends. It must stay free of Node builtins.
 - `map-file.ts` is the CLI-side reader for the referenced map file: it stays
   inside the Simfile's folder and checks the size before reading.
-- `map.test-helper.ts` holds the small map worlds and the sidecar rewrite the
-  tests share; `map-lower.test.ts` is the tram-street golden equivalence and
-  `map-determinism.test.ts` the source-order property test.
+- `map.test-helper.ts` holds the small map worlds, the sidecar rewrite and the
+  tram-street loader the tests share. The example keeps its map in
+  `examples/tram-street/street.geojson`; `fixtures/maps/tram-street-inline` is
+  the same world written inline, and the sidecar rewrite of it must equal the
+  example exactly. `map-lower.test.ts` is the tram-street golden equivalence and
+  `map-determinism.test.ts` the source-order and inline-against-file test.
 - `parse.ts` parses YAML or JSON text, lowers any `map`, and validates the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.

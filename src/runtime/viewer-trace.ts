@@ -268,11 +268,12 @@ export const buildViewerTrace = (
   simfile: Simfile,
   trace: RuntimeTrace,
   markers: readonly MarkerCoverageResult[],
-  probes: readonly ProbeEvaluationResult[]
+  probes: readonly ProbeEvaluationResult[],
+  streets: ViewerPlan["streets"] = []
 ): ViewerContractTrace => {
   const rooms = buildViewerRooms(simfile, trace);
   const corridors = buildViewerCorridors(simfile, rooms);
-  const plan = buildViewerPlan(simfile);
+  const plan = buildViewerPlan(simfile, streets);
   const planSamples = buildViewerPlanSamples(simfile, trace);
   const spatialSamples = buildViewerSpatialSamples(simfile, trace).map((sample, index) =>
     planSamples?.[index] === undefined ? sample : { ...sample, plan: planSamples[index]! });

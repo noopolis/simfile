@@ -5,9 +5,11 @@ eight residents. Some walk to the market or to work; three walk to a stop,
 wait, ride the tram and walk on. A seeded `bustle` variable decides when the
 market fills, so a different seed changes when that happens.
 
-The street is a `map`: named points in metres and the ways between them,
-`oak-1 - oak-lane - oak-corner` for a two-way sidewalk and
-`west-platform > market-platform-east > ...` for the one-way tram loop. A walk
+The street is a map file beside the Simfile, `map: ./street.geojson`: GeoJSON
+in local metres, with named Points for doors, corners and platforms and
+LineStrings for the ways between them, two-way sidewalks and a one-way
+(`"oneway": true`) tram loop. Ways may carry a `name`; the maps on simfile.org
+print it along the street. A walk
 names where it starts and ends and takes the shortest way between them,
 keeping straight on where two ways are equally long, and
 each tram stop names its platform; Simfile

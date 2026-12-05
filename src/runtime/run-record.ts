@@ -14,6 +14,7 @@ import { parseCanonicalLedgerJsonl } from "../ledger/validation.js";
 import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
 import type { Simfile } from "../schema/model.js";
+import { readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/projectDeclaration.js";
 import { serializeCanonicalEvents } from "./trace-export.js";
 import { runSimfileTrace } from "./trace-run.js";
@@ -264,7 +265,9 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     world_acts: trace.actResults
   };
   const telemetry = telemetryFor(options.simfile, trace);
-  const viewerTrace = buildViewerTrace(options.simfile, trace, markers, probes);
+  // Street names are presentation only: the engine never sees them, the viewer prints them.
+  const streets = readSimfileStreetNames(options.sourceText, { path: options.sourcePath, files: options.sourceFiles });
+  const viewerTrace = buildViewerTrace(options.simfile, trace, markers, probes, streets);
 
   await mkdir(options.outDir, { recursive: true });
   const manifestPath = join(options.outDir, "manifest.yaml");

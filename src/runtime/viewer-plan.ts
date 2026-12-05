@@ -14,6 +14,8 @@ export interface ViewerPlan {
   links: Array<{ from: number; to: number; width: number }>;
   nodes: Array<[number, number]>;
   places: Array<{ at: [number, number]; id: string; kind: "room" | "square"; label: string; room_id: string }>;
+  /** Street names the map gives, each a line through its points; absent when it gives none. */
+  streets?: Array<{ name: string; points: Array<[number, number]> }>;
 }
 
 export type ViewerPlanPose = [number, number, number];
@@ -90,7 +92,7 @@ const placePositions = (simfile: Simfile): Map<string, [number, number]> => {
   return result;
 };
 
-export const buildViewerPlan = (simfile: Simfile): ViewerPlan | undefined => {
+export const buildViewerPlan = (simfile: Simfile, streets: ViewerPlan["streets"] = []): ViewerPlan | undefined => {
   const navigation = simfile.navigation;
   if (navigation === undefined) return undefined;
   const nodes = navigation.nodes.map(toPoint);
@@ -120,7 +122,7 @@ export const buildViewerPlan = (simfile: Simfile): ViewerPlan | undefined => {
     const at = positions.get(id);
     return at === undefined ? [] : [{ at, id, kind: place.kind, label: place.label ?? id, room_id: spatialRoomId(simfile, id) }];
   });
-  return { bodies, lines, links, nodes, places };
+  return { bodies, lines, links, nodes, places, ...(streets.length ? { streets } : {}) };
 };
 
 const payloadOf = (event: RuntimeTraceEvent): Record<string, unknown> =>

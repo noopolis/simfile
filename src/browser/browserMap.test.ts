@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { captureStdout } from "../cli/index.test-helper.js";
 import { runCli } from "../cli/index.js";
-import { MAP_REFERENCE, sidecarSource } from "../schema/map.test-helper.js";
+import { loadTramStreet, MAP_REFERENCE, TRAM_STREET } from "../schema/map.test-helper.js";
 import { createBrowserWorld, type RuntimeTraceEvent } from "./index.js";
 
 // A world whose map lives in its own file: the CLI reads the file beside the Simfile,
@@ -29,8 +29,7 @@ const stepAll = (source: string, files: Record<string, string>) => {
 };
 
 describe("simfile/browser with a map file", async () => {
-  const source = sidecarSource(await readFile(path.join(root, "examples/tram-street/Simfile"), "utf8"));
-  const map = await readFile(path.join(root, "fixtures/maps/tram-street.geojson"), "utf8");
+  const { map, source } = await loadTramStreet();
 
   it("refuses the world when the map file text is missing, naming the key to pass", () => {
     const missing = (files?: Record<string, string>) => assert.throws(() => createBrowserWorld(source, { runId: "r", ticks: 1, files }),
@@ -53,7 +52,7 @@ describe("simfile/browser with a map file", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "simfile-map-run-"));
     try {
       await writeFile(path.join(dir, "Simfile"), source);
-      await copyFile(path.join(root, "fixtures/maps/tram-street.geojson"), path.join(dir, "street.geojson"));
+      await copyFile(path.join(root, TRAM_STREET.map), path.join(dir, "street.geojson"));
       const out = path.join(dir, "run");
       const code = await captureStdout(() => runCli(["run", path.join(dir, "Simfile"), "--local", "--ticks", String(TICKS),
         "--out", out, "--run-id", "tram-street"]));

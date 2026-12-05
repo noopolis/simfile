@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import YAML from "yaml";
 
 import { stableStringify } from "../ledger/stable.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
-import { MAP_REFERENCE as REF, sidecarSource } from "./map.test-helper.js";
+import { loadTramStreet, MAP_REFERENCE as REF, sidecarSource } from "./map.test-helper.js";
 import { parseSimfileSource } from "./parse.js";
-
-const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
-const read = (file: string) => readFile(path.join(root, file), "utf8");
 
 const random = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -31,8 +25,7 @@ const shuffle = <T>(items: readonly T[], next: () => number): T[] => {
 const lowered = (source: string, files?: Record<string, string>) => stableStringify(parseSimfileSource(source, { files }).simfile);
 
 describe("maps lower the same whatever the source order", async () => {
-  const inline = await read("examples/tram-street/Simfile");
-  const geojson = await read("fixtures/maps/tram-street.geojson");
+  const { inline, map: geojson } = await loadTramStreet();
   const expected = lowered(inline);
 
   it("shuffles inline points and ways, and turns two-way chains around, over 32 seeds", () => {
@@ -62,11 +55,11 @@ describe("maps lower the same whatever the source order", async () => {
 });
 
 describe("the same world as an inline map and as a map file", async () => {
-  const inline = await read("examples/tram-street/Simfile");
-  const files = { [REF]: await read("fixtures/maps/tram-street.geojson") };
+  const { files, inline, source: example } = await loadTramStreet();
 
-  it("swaps the inline map for the reference and nothing else", () => {
+  it("is the example exactly: the inline world with its map swapped for the reference and nothing else", () => {
     const source = sidecarSource(inline);
+    assert.equal(source, example);
     assert.match(source, /^map: \.\/street\.geojson$/mu);
     assert.equal(YAML.parse(source).navigation.foot_spacing, 0.65);
     assert.ok(source.length < inline.length - 1000);

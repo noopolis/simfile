@@ -1,21 +1,27 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { parseSimfileSource } from "../schema/parse.js";
+import { loadTramStreet } from "../schema/map.test-helper.js";
+import { parseSimfileSource, readSimfileStreetNames } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { buildViewerPlan, buildViewerPlanSamples, thinTrail } from "./viewer-plan.js";
 
-const examplePath = path.resolve(fileURLToPath(new URL("../../examples/tram-street/Simfile", import.meta.url)));
-
 const load = async () => {
-  const { simfile } = parseSimfileSource(await readFile(examplePath, "utf8"));
+  const { files, source } = await loadTramStreet();
+  const { simfile } = parseSimfileSource(source, { files });
   return { simfile, trace: runSimfileTrace(simfile, { runId: "plan", seed: "tram-street-1", ticks: 40 }) };
 };
 
 describe("viewer plan", () => {
+  it("carries the street names the map file gives, and none when given none", async () => {
+    const { files, source } = await loadTramStreet();
+    const { simfile } = parseSimfileSource(source, { files });
+    const plan = buildViewerPlan(simfile, readSimfileStreetNames(source, { files }))!;
+    assert.deepEqual(plan.streets!.map((street) => street.name), ["Tram Street", "Tram Street", "Oak Street", "Elm Street", "Market Walk"]);
+    assert.deepEqual(plan.streets![2]!.points, [[30, 12], [30, 27], [30, 33], [30, 48]]);
+    assert.equal(buildViewerPlan(simfile)!.streets, undefined);
+  });
+
   it("lays out the street plan in metres with one band per undirected link", async () => {
     const { simfile } = await load();
     const plan = buildViewerPlan(simfile)!;

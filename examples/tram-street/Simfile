@@ -19,62 +19,8 @@ places:
 
 presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: canal, gus: canal, eli: mill, hal: library }
 
-# The street in metres. Points are [x, z]; a way joins them with "-" (two-way) or ">" (one-way).
-map:
-  points:
-    # Doors and the market stalls.
-    oak-1: [25, 12]
-    oak-2: [35, 12]
-    elm-1: [85, 12]
-    elm-2: [95, 12]
-    canal-1: [25, 48]
-    canal-2: [35, 48]
-    mill-1: [95, 48]
-    library-door: [6, 10]
-    works-1: [108, 10]
-    works-2: [120, 10]
-    works-3: [114, 16]
-    stall-1: [54, 50]
-    stall-2: [66, 50]
-    stall-3: [57, 56]
-    stall-4: [63, 56]
-    # Lanes, corners and the two sidewalks either side of the tram.
-    oak-lane: [30, 12]
-    elm-lane: [90, 12]
-    canal-row: [30, 48]
-    mill-row: [90, 48]
-    library-corner: [6, 27]
-    oak-corner: [30, 27]
-    south-middle: [60, 27]
-    elm-corner: [90, 27]
-    works-corner: [114, 27]
-    canal-corner: [30, 33]
-    market-gate: [60, 33]
-    mill-corner: [90, 33]
-    square: [60, 44]
-    # The tram track: east along z 29, a loop at each end, west along z 31.
-    west-platform: [6, 29]
-    market-platform-east: [60, 29]
-    east-platform: [114, 29]
-    east-loop: [118, 30]
-    east-return: [114, 31]
-    market-platform-west: [60, 31]
-    west-return: [6, 31]
-    west-loop: [2, 30]
-  ways:
-    - library-door - library-corner - oak-corner - south-middle - elm-corner - works-corner
-    - canal-corner - market-gate - mill-corner
-    - oak-1 - oak-lane - oak-2
-    - elm-1 - elm-lane - elm-2
-    - canal-1 - canal-row - canal-2
-    - oak-lane - oak-corner - canal-corner - canal-row
-    - elm-lane - elm-corner - mill-corner - mill-row - mill-1
-    - south-middle - market-gate - square
-    - stall-1 - square - stall-2
-    - stall-3 - square - stall-4
-    - works-1 - works-corner - works-2
-    - works-corner - works-3
-    - west-platform > market-platform-east > east-platform > east-loop > east-return > market-platform-west > west-return > west-loop > west-platform
+# The street, in metres, is a GeoJSON file beside this one.
+map: ./street.geojson
 
 navigation:
   foot_spacing: 0.65
