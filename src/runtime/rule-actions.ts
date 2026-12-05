@@ -2,7 +2,7 @@ import { transitFootFields } from "./foot-journey.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
-import type { TravelResolver } from "./trace-compile.js";
+import type { TravelResolver, TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 
@@ -92,6 +92,66 @@ export interface SpatialActionContext {
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
   transit.has(target) || (target.startsWith("agent:") && transit.has(target.slice("agent:".length)));
 
+export interface PartyDeparture {
+  /** The leading actor first, then its companions. */
+  riders: readonly string[];
+  to: string;
+  /** Whether the move named its route, which the departure then records. */
+  named: boolean;
+  travel: TravelRoute | undefined;
+  /** Extra fields for each `presence.left` payload. */
+  extra?: Record<string, unknown>;
+}
+
+/**
+ * Sets a party off from the place its leader stands at: the one movement path behind rule
+ * moves and `go` acts. Nothing happens, and no event is minted, when any rider is elsewhere
+ * or travelling, or the travel cannot start.
+ */
+export const departParty = (
+  runId: string,
+  seq: number,
+  tick: number,
+  simTime: number,
+  departure: PartyDeparture,
+  causeEventIds: readonly string[],
+  spatial: SpatialActionContext,
+  emit: (event: RuntimeTraceEvent) => void
+): { seq: number; departed: boolean } => {
+  const { riders, travel } = departure;
+  const agent = riders[0]!, from = spatial.presence[agent];
+  const stay = { seq, departed: false };
+  if (from === undefined || riders.some(id => spatial.transit.has(id) || spatial.presence[id] !== from)) return stay;
+  if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) return stay;
+  if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return stay;
+  const walk = travel.walk && !("blocked" in travel.walk)
+    ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
+  const binding = travel.clearance?.[agent];
+  if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, departure.to, tick, travel.ticks, riders)) return stay;
+  const body = binding && "body" in binding ? { body: binding.body, driver: agent } : undefined;
+  const ride = travel.ride && "line" in travel.ride ? travel.ride : undefined;
+  const chosen = {
+    ...(departure.named || travel.mode ? { route: travel.id } : {}),
+    ...(travel.mode ? { mode: travel.mode } : {}), ...body,
+    ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
+  };
+  for (const id of riders) {
+    spatial.clearance?.navigation?.feet?.vacate(id);
+    delete spatial.presence[id];
+    spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen, arrivalTick: tick + travel.ticks,
+      ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(id)!.pose) });
+    if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
+  }
+  if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, [...riders], tick, spatial.transit, causeEventIds);
+  let next = seq;
+  for (const id of riders) {
+    emit(createActionEvent(runId, next++, "presence.left", simTime, id, from, from, {
+      agent: id, place: from, tick, ...chosen, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
+    }, causeEventIds));
+  }
+  return { seq: next, departed: true };
+};
+
 const emitRuleActionEvents = (
   runId: string,
   seq: number,
@@ -114,39 +174,8 @@ const emitRuleActionEvents = (
   if (action.action === "move") {
     const from = spatial.presence[action.agent];
     const riders = [action.agent, ...(action.with ?? [])];
-    if (from === undefined || riders.some(id => spatial.transit.has(id) || spatial.presence[id] !== from)) {
-      return seq;
-    }
-    const travel = spatial.travel(riders, from, action.to, action.route);
-    if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) {
-      return seq;
-    }
-    if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return seq;
-    const walk = travel.walk && !("blocked" in travel.walk)
-      ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
-    const binding = travel.clearance?.[action.agent];
-    if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, action.to, tick, travel.ticks, riders)) return seq;
-    const body = binding && "body" in binding ? { body: binding.body, driver: action.agent } : undefined;
-    const ride = travel.ride && "line" in travel.ride ? travel.ride : undefined;
-    const chosen = {
-      ...(action.route || travel.mode ? { route: travel.id } : {}),
-      ...(travel.mode ? { mode: travel.mode } : {}), ...body,
-      ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
-    };
-    for (const agent of riders) {
-      spatial.clearance?.navigation?.feet?.vacate(agent);
-      delete spatial.presence[agent];
-      spatial.transit.set(agent, { agent, from, to: action.to, ...chosen, arrivalTick: tick + travel.ticks,
-        ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(agent)!.pose) });
-      if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(agent)!, tick);
-    }
-    if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, riders, tick, spatial.transit, causeEventIds);
-    for (const agent of riders) {
-      emit(createActionEvent(runId, seq++, "presence.left", simTime, agent, from, from, {
-        agent, place: from, tick, ...chosen, ...transitFootFields(spatial.transit.get(agent)!)
-      }, causeEventIds));
-    }
-    return seq;
+    const travel = from === undefined ? undefined : spatial.travel(riders, from, action.to, action.route);
+    return departParty(runId, seq, tick, simTime, { riders, to: action.to, named: action.route !== undefined, travel }, causeEventIds, spatial, emit).seq;
   }
 
   // Frozen-in-transit agents cannot receive agent-targeted effects. The

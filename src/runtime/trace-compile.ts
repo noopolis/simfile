@@ -5,6 +5,7 @@ import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { parseClockSpec } from "./clock.js";
 import { createDerivedWalking } from "./derived-walk.js";
+import { DERIVED_WALK, type TravelOption } from "./goal-types.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
@@ -64,6 +65,9 @@ export interface TravelRoute {
  */
 export type TravelResolver = (riders: readonly string[], from: string, to: string, route?: string) => TravelRoute | undefined;
 
+/** The ways a party can take between two places, declared routes in id order, then a derived walk. */
+export type TravelOptions = (riders: readonly string[], from: string, to: string) => { option: TravelOption; travel: TravelRoute }[];
+
 export interface CompiledTraceRuntime {
   clearance?: ClearanceWorld;
   initialPresence: Record<string, string>;
@@ -73,6 +77,7 @@ export interface CompiledTraceRuntime {
   travelRoutes: Map<string, TravelRoute>;
   /** Declared routes first, then derived walks. */
   travel: TravelResolver;
+  travelOptions: TravelOptions;
   initialState: Record<string, number>;
   placeIds: string[];
   ranges: Map<string, RangeSpec>;
@@ -275,12 +280,24 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     const walk = derived(riders, from, to);
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk };
   };
+  const routeIds = Object.keys(simfile.routes).sort(compareIds);
+  const travelOptions: TravelOptions = (riders, from, to) => {
+    const options = routeIds.flatMap((id) => {
+      const declared = travelRoutes.get(routeKey(from, to, id));
+      if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
+      const mode = declared.mode ?? (declared.walk ? "walk" : "route");
+      return [{ option: { key: id, mode, ticks: declared.ticks }, travel: declared }];
+    });
+    const walk = derived?.(riders, from, to);
+    return walk ? [...options, { option: { key: DERIVED_WALK, mode: "walk", ticks: walk.ticks }, travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk } }] : options;
+  };
   return {
     initialPresence: { ...simfile.presence },
     ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation) }),
     transit: new Map(),
     travelRoutes,
     travel,
+    travelOptions,
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
     ranges,

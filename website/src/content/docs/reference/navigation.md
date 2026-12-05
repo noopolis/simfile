@@ -344,6 +344,9 @@ a route written as `walk: {from, to}` with the same ends would take, closures
 and foot traffic included; its `presence.left` event names no route. A world
 that declares no walking speed derives nothing and runs exactly as before.
 
+An actor that holds [goals](/reference/goals) travels the same way: its
+`go` act names a route, a mode, or neither.
+
 In the [low-level form](#low-level-form) `at` is a node number. A place
 point needs a map or a navigation network, and so does a walking speed.
 

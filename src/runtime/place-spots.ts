@@ -1,12 +1,20 @@
 import type { Simfile } from "../schema/model.js";
 import { canDeriveWalk, standingNode } from "../schema/walking.js";
 
-/** Moves the source declares, as actor, from and to: a rule's move from the actor's starting place. */
-const declaredMoves = (simfile: Simfile): [string, string, string][] => Object.values(simfile.rules)
-  .flatMap((rule) => rule.do.flatMap((action) => action.action === "move" && !action.route
+/**
+ * Moves the source declares, as actor, from and to: a rule's move from the actor's starting
+ * place, and an actor's goals in order, the first from where it starts.
+ */
+const declaredMoves = (simfile: Simfile): [string, string, string][] => [
+  ...Object.values(simfile.rules).flatMap((rule) => rule.do.flatMap((action) => action.action === "move" && !action.route
     ? [action.agent, ...(action.with ?? [])].flatMap((agent) =>
       simfile.presence[agent] === undefined ? [] : [[agent, simfile.presence[agent]!, action.to] as [string, string, string]])
-    : []));
+    : [])),
+  ...Object.entries(simfile.actors ?? {}).flatMap(([agent, actor]) => {
+    const stops = [simfile.presence[agent], ...(actor.goals ?? []).map((goal) => goal.at)];
+    return stops[0] === undefined ? [] : stops.slice(1).map((to, i) => [agent, stops[i]!, to!] as [string, string, string]);
+  })
+];
 
 /**
  * The network nodes each place is drawn around: the ends of its declared walks and ride

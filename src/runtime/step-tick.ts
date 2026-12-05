@@ -9,9 +9,10 @@ import { applyGeneratorDraw } from "./generator-draws.js";
 import { runRuleActions } from "./rule-actions.js";
 import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelResolver } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
+import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
-export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed";
 
 export const WORLD_ACTOR = "@world";
 
@@ -186,6 +187,8 @@ export interface StepSimfileTickContext {
   seq: number;
   worldActsForTick?: readonly QueuedWorldAct[];
   worldActResultsByActId: ReadonlyMap<string, WorldActResult>;
+  /** Goals, notices and policies of the run's actors, when it has any. */
+  goals?: GoalEngine;
 }
 
 export interface StepSimfileTickResult {
@@ -259,6 +262,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   }
   ctx.runtime.clearance?.advance(tick, transit, simTime);
   if (transitions?.length) emitServiceTransitions();
+  const arrivals: { actor: string; place: string; eventId: string }[] = [];
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
@@ -279,6 +283,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id]));
+    arrivals.push({ actor: state.agent, place: state.to, eventId: tickEvents.at(-1)!.event_id });
     seq += 1;
   }
 
@@ -293,8 +298,14 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     }
   }
 
+  const goals = ctx.goals;
+  const goalStep: GoalStepContext = { runId: ctx.runId, tick, simTime, clockSyncId: clockSync.event_id, emit: emitTickEvent,
+    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance } };
+  if (goals) seq = goals.settle(goalStep, seq, arrivals);
+
   const tickState: Record<string, number> = { ...ctx.state };
   seq = applyWorldActsAtTick(tick, simTime, ctx.worldActsForTick, tickState, {
+    ...(goals && { go: (act, eventId, next) => goals.go(goalStep, next, act.actor, act.input, [eventId], { act_id: act.act_id }) }),
     runId: ctx.runId,
     precision: ctx.precision,
     ranges: ctx.runtime.ranges,
@@ -303,6 +314,9 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     nextSeq: seq,
     emit: emitTickEvent
   });
+  // Mechanical acts land after agentic and external ones, in actor id order.
+  if (goals) seq = goals.applyDecided(goalStep, seq);
+  if (transitions?.length) emitServiceTransitions();
 
   for (const generator of ctx.runtime.generators) {
     runGenerator(generator, tickState, tick, simTime, phase, candidates, ctx.seed);
@@ -348,6 +362,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     );
     if (transitions?.length) emitServiceTransitions();
   }
+
+  goals?.decide(tick, simTime, presence, transit);
 
   for (const [id, value] of Object.entries(nextVariables)) {
     const range = ctx.runtime.ranges.get(id);

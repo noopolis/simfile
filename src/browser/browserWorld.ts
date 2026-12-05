@@ -1,6 +1,7 @@
 import type { NavigationChange } from "../schema/movement.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { createSimfileTraceSession } from "../runtime/trace-session.js";
+import type { ObserveResult } from "../runtime/goal-engine.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
 
 /** Largest Simfile source the browser entry will parse, in UTF-16 code units. */
@@ -46,6 +47,8 @@ export interface BrowserWorldSession {
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
   step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  /** One granted sense of an actor with goals, read as a policy reads it; an agent's agenda carries its notices after `since`. */
+  observe(actor: string, sense: string, since?: number): ObserveResult;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
   finish(): RuntimeTraceEvent[];
 }
@@ -146,6 +149,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     },
     warnings: Object.freeze([...warnings]),
     step,
+    observe: (actor, sense, since) => session.observe(actor, sense, since),
     scheduleNavigation(changes) {
       if (faulted) throw new Error("browser world session faulted on an earlier call; create a fresh session");
       return session.scheduleNavigation(changes);

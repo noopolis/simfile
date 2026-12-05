@@ -25,6 +25,11 @@ The world is pure YAML with no `dynamics` module, so the same file runs in a
 web page through `simfile/browser`. It is the live world on
 [simfile.org](https://simfile.org).
 
+Four residents commute from goals, not rules: each holds a place and a time
+(`hal` at the works by 00:02) and its `goal_seeker` policy leaves when its
+estimate says, preferring the tram. The goals end `goal.met` or
+`goal.late` in the ledger. The rest of the town moves by rules.
+
 ## Run it
 
 From a clean clone, with Node.js 22.19 or later:
@@ -46,7 +51,8 @@ market fills at a different tick.
 
 ## What to look at
 
-- Every `presence.left` event names the `rule.fired` event that caused it.
+- Every `presence.left` event names its cause: the `rule.fired` event of a
+  rule move, or the tick's `clock.sync` for a commuter whose policy decided.
 - `service.boarded` and `service.alighted` show who rode a tram, and where.
 - Walkers keep 0.65 m apart (`foot_spacing`), so a crowd at a corner waits.
 - The maps draw each building's floor plan from its name and footprint: rooms

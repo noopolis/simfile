@@ -140,6 +140,36 @@ describe("executeSimfileRun", () => {
     }
   });
 
+  it("moves an agent by the go acts in --acts and records its goal in the sealed ledger", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "simfile-run-driver-go-"));
+    try {
+      const source = `simfile_version: "0.1"
+name: errand
+clock: { seed: errand-seed, tick: 1s, sim_per_tick: 1m }
+places: { home: { at: door }, shop: { at: till } }
+presence: { ana: home }
+movement: { walk_speed: 1 }
+map:
+  points: { door: [0, 0], till: [300, 0] }
+  ways: [door - till]
+actors:
+  ana:
+    policy: agent
+    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    goals: [{ at: shop, by: "00:20" }]
+`;
+      const simfilePath = path.join(root, "Simfile"), actsPath = path.join(root, "acts.json"), outDir = path.join(root, "out");
+      await writeFile(actsPath, JSON.stringify([{ at_tick: 12, act_id: "ana-go", action: "affordance:go", input: { to: "shop" }, actor: "ana", principal_id: "agent:ana" }]));
+      await executeSimfileRun({ actsPath, outDir, runId: "errand", seed: "errand-seed", simfile: parseSimfileSource(source, { path: simfilePath }).simfile,
+        simfilePath, sourceText: source, ticks: 20, clock: fixedClock });
+      const ledger = (await readFile(path.join(outDir, "ledger.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { kind: string; provenance: string });
+      assert.deepEqual(ledger.filter((event) => event.kind !== "clock.sync").map((event) => `${event.kind}/${event.provenance}`),
+        ["presence.arrived/mechanical", "world.act/agentic", "presence.left/mechanical", "presence.arrived/mechanical", "goal.met/mechanical"]);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   it("rejects a malformed project viewer declaration before output", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "simfile-run-driver-viewer-"));
     try {

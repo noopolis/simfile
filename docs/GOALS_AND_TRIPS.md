@@ -1,8 +1,9 @@
 # Goals, Trips and One Behavior Contract
 
-Status: design. Slice 1 of the build order (derived walking) is built; see
-"Derived routing and travel time". "What exists today" describes the code
-before it; everything else is planned. It extends the movement reference
+Status: design. Slices 1 (derived walking) and 2 (contract and goals) of the
+build order are built; see "Derived routing and travel time" and "Built
+(slice 2)". "What exists today" describes the code before them; everything
+else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
 Noopolis decisions 6 to 8 (`noopolis/docs/population.md`) and the weather
@@ -111,7 +112,9 @@ Nothing tells any actor about a closure "ahead" that it cannot sense.
 A goal is a place and a time, held by the actor, never a departure order:
 `at` (a place, a cohort anchor such as `work`, or weighted places), `by`,
 `early`, `late`, `give_up`, `not_before`, `days`, `through` (required
-waypoints, in order) and `stay` (how long to remain).
+waypoints, in order) and `stay` (how long to remain). A goal's `at` names a
+place id; `places.<id>.at` names a map point. The two keys share a word, not
+a kind of value.
 
 - **One world clock**, Simfile's `clock`. Day `d` is
   `floor(sim_time / 24h)`; clock times (`"09:00"`) are times of day.
@@ -119,11 +122,16 @@ waypoints, in order) and `stay` (how long to remain).
   keeps days with `d mod every` in `on`; the schema names no weekdays.
 - **Instances.** A goal opens one instance per active day: at `not_before`,
   else when the day's previous goal ends (arrival plus `stay`), else at 00:00.
-  Its deadline is the first `by` at or after the opening, so "home by 01:00,
-  not before 23:00" crosses midnight.
+  Its deadline is that day's `by`, or the next day's when `by` comes before
+  the goal's own opening time (`not_before`, else 00:00), so "home by 01:00,
+  not before 23:00" crosses midnight. A late previous goal never rolls a
+  goal to the next day (owner decision, 2026-12-05): if the opening comes
+  after `by`, the actor leaves as soon as it can and the goal ends late, or
+  missed at `by + give_up`.
 - **Outcomes.** Arriving in `[by - early, by + late]` is `goal.met`; after
   `by + late` but before `by + give_up` is `goal.late` (minutes late); still
-  open at `by + give_up` ends `goal.missed`. `give_up` (at least `late`,
+  open at `by + give_up` ends `goal.missed`, an arrival at exactly that
+  moment included. `give_up` (at least `late`,
   default 1h) means a silent agent's goal always ends. A trip under way
   continues; only the goal closes.
 - **Draw keys** carry the day:
@@ -162,6 +170,13 @@ What differs is where the estimate and margin come from.
 and goal in its store, updated on arrival, starting from a declared prior or
 the free-flow time on the (static, public) map. Known practice: *day-to-day
 learning*; MATSim re-runs whole days, here an actor learns within one run.
+
+**Mode choice** (owner decision, 2026-12-05) weighs declared mode
+preferences, not travel time only: `goal_seeker` takes `modes`, a preference
+per mode (`{tram: 2, walk: 1}`, unlisted 1, `0` never), and picks the way
+whose estimate divided by its preference is least. Weather joins the weighing
+later, as the weather add-on's open question 4 asks. Known practice:
+*generalized cost* in mode choice.
 
 ## The route planner as an instrument
 
@@ -209,6 +224,14 @@ replanning* (MATSim).
 and joined as walks already do. Noopolis writes it only for actors who hold
 the preference.
 
+**Soft waypoints** (owner decision, 2026-12-05) sit beside required ones: a
+place passed unless it costs more than a stated detour. The syntax is
+reserved now and built in slice 4: a `through` entry is a place (required)
+or `{at: <place>, detour: <duration>}` (soft), as in
+`through: [market, {at: park, detour: 10m}]`, "through the market, and through
+the park unless that costs more than ten minutes". The planner compares the
+way with and without the soft place.
+
 ## Derived routing and travel time
 
 - **Place points.** A place gains `at: <point>`. A walk between any two
@@ -238,6 +261,66 @@ starting place, else the place's point. A party takes its slowest member's
 time, each on its own way. A world with no walking speed derives nothing and
 runs byte-identical to before. Reference:
 `website/src/content/docs/reference/navigation.md#walks-without-routes`.
+
+## Built (slice 2)
+
+`actors`, `policies` (`goal_seeker`), goals with the time model, notices,
+habit and `affordance:go` run in `src/runtime/goal-*.ts`; the reference is
+`website/src/content/docs/reference/goals.md`. Decisions the design left open:
+
+- **Start.** A named actor starts from `presence`; `start` stays the cohort
+  key.
+- **Grants.** An actor's contract grants are `actors.<id>.grants`
+  (`senses`, `affordances`), the actor form of a cohort's `grants`, checked
+  against the closed sets `sense:agenda`, `sense:here` and `affordance:go`.
+  `world.grants` stays the world server's participant grant.
+- **Agents.** An agent sends `go` as a queued world act
+  (`"action": "affordance:go"`, `input: {to, route?, mode?}`) through
+  `--acts` or the browser's `step(acts)`; it reads senses through the
+  session's `observe(actor, sense, since?)`. The world server's MCP binding
+  waits for slice 6.
+- **Go input** is strict: `to`, `route` and `mode` only. `through` and
+  `lookup` are reserved for slices 3 and 4 and refused until built, like any
+  unknown key (`invalid_input`). Ingestion refuses `not_authorized` (not an
+  agent granted `affordance:go`), `unknown_place` and `unknown_route`. A go
+  that cannot start at its tick is refused then, with no ledger event:
+  `already_travelling`, `already_there`, `unknown_mode` or `no_way`. A
+  mechanical policy whose act is refused is asked again at the end of that
+  tick and told which way was refused, so it tries another.
+- **Way ids.** `route` names one way exactly: a declared route by its id, or
+  `walk` for the walk derived from the map (so, in a world with policies,
+  no route may be called `walk`). A `goal_seeker` acts with the way id it chose, so the way
+  travelled is the way chosen and the habit it learns. `mode` takes the first
+  way of that mode, declared routes first.
+- **Notices** are the closed kinds `goal.added`, `goal.opened`, `goal.met`,
+  `goal.late`, `goal.missed`, `here.left`, `here.arrived`, `here.held` and
+  `here.moving`, found by comparing two readings of granted senses; progress
+  is read, never noticed. A requested decision time is the situation's `due`
+  flag, not a notice. An agent's notices are numbered and kept, the last 256;
+  reading never removes them, each reader passes its own cursor (`since`),
+  and a reader that fell behind the kept ones is told how many it `lost`.
+- **Timing.** Mechanical policies first decide at the end of tick 0, so
+  their earliest departure is tick 1. Departures cite that tick's
+  `clock.sync`; agent departures cite their `world.act`.
+- **Windows.** `early` caps how far ahead an actor leaves (margin at most
+  `early`); arriving before `by - early` still counts as `goal.met`. A goal
+  without `by` is left for as soon as it opens, is met on arrival, and gives
+  up `give_up` after opening. A goal that opens where the actor stands is met
+  at once.
+- **Ways.** The options a `goal_seeker` weighs are the declared routes for
+  the pair, in id order, then the derived walk (mode `walk`); a declared
+  route's mode is its `mode`, its line's mode, `walk` for a walk, else
+  `route`. Habit is kept per origin, destination and way id.
+- **Checks.** A policy preferring a mode no way in the world has, or giving
+  every mode 0, is an error, as is a uniform margin running from larger to
+  smaller. An agent with goals but no `affordance:go`, and a goal with no
+  declared route or derived walk to its place, are warnings, like a rule move
+  with no route.
+- **Names.** Built-in policy kinds are snake_case like other enum values:
+  `goal_seeker`.
+- **Draws.** A stochastic margin draws
+  `SHA-256(run_seed:goal:<actor>:<goal>:<day>:margin)`: the named-actor form
+  of the cohort key.
 
 ## Cohorts
 
@@ -406,7 +489,7 @@ top-level sections; `places.<id>.at`, `movement.walk_speed` and
 ```yaml
 policies:
   punctual:
-    kind: goal-seeker
+    kind: goal_seeker
     estimate: habit
 cohorts:
   commuters:
@@ -447,7 +530,7 @@ instruments:
     refresh: 5m
 policies:
   wandering:
-    kind: goal-seeker
+    kind: goal_seeker
     estimate: planner
     planner: planner
 cohorts:
@@ -482,14 +565,20 @@ cohorts:
 ### An LLM player with a goal
 
 Simfile holds Ana's body; her mind (identity, persona, tools) is a Spawnfile
-agent that reaches this body over the world server MCP.
+agent that reaches this body over the world server MCP. As built, an actor
+starts from `presence` and holds its contract grants under `actors`; the
+`world` grant is the world server's (slice 6), and `through` arrives in slice 4.
 
 ```yaml
+presence:
+  ana: oak
 actors:
   ana:
     policy: agent
-    start: oak
     walk_speed: 1.4
+    grants:
+      senses: [sense:agenda, sense:here]
+      affordances: [affordance:go]
     goals:
       - at: works
         by: "09:00"
@@ -520,7 +609,7 @@ One PR per slice, tests beside the code.
 1. **Derived walking**: place points, `walk_speed`. Tests: derived equals
    hand-written; old worlds byte-identical. *Done when* tram-street runs
    without its walk-only routes, same arrivals.
-2. **Contract and goals**: `actors`, `goal-seeker`, habit, notices, time
+2. **Contract and goals**: `actors`, `goal_seeker`, habit, notices, time
    model, `go`; agents via `--acts`. Tests: same situation, same act;
    ungranted senses refused; met, late, missed across midnight. *Done when*
    tram-street's commuters run from goals.
@@ -543,12 +632,10 @@ One PR per slice, tests beside the code.
 
 Resolved by the owner (2026-12-05): a silent agent has no fallback; lookups
 that lead to a decision are ledgered and cited; `trip_detail: crowd` by
-default, `everyone` per run.
+default, `everyone` per run; mode choice weighs declared mode preferences
+(and later weather), not travel time only; waypoints may be soft as well as
+required (see "On the way").
 
-1. **Mode choice.** Does `goal-seeker` pick among planner options by time
-   only, or by declared mode weights (weather add-on open question 4)?
-2. **Soft waypoints.** Required only, or "the park, unless it costs ten
-   minutes more"?
-3. **Fixtures.** Which two fixtures from different genres admit these keys?
-4. **Stele.** Should Stele learn a "withheld" stream status from the manifest,
+1. **Fixtures.** Which two fixtures from different genres admit these keys?
+2. **Stele.** Should Stele learn a "withheld" stream status from the manifest,
    beyond simply not seeing the stream?

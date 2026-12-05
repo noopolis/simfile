@@ -1,0 +1,127 @@
+simfile_version: "0.1"
+name: small-town
+# examples/small-town as it was before its commuters ran from goals: walks derived from the
+# map, every departure a rule. Tests run it with the example's town.geojson.
+# A small town at the start of the day: ten residents walk to the market, the
+# works and the park, and two trams run one way round the ring that circles it.
+# Pure YAML, no dynamics module, so it also runs in a web page.
+
+clock:
+  seed: small-town-1
+  tick: 1s
+  sim_per_tick: 6s
+
+places:
+  oak: { label: Oak Row }
+  elm: { label: Elm Row }
+  rose: { label: Rose Row }
+  mill: { label: Mill Row }
+  library: { label: Library }
+  works: { label: Works, at: works-3 }
+  cafe: { label: Cafe, at: cafe-2 }
+  market: { label: Market, kind: square, at: stall-1 }
+  park: { label: Park, kind: square, at: bench-2 }
+
+presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: rose, gus: rose, eli: mill, ivy: mill, hal: library, jo: cafe }
+
+# Walks between places come from the map: metres per second, and a few slower walkers.
+movement: { walk_speed: 1.55 }
+actors: { eli: { walk_speed: 1.3 }, fox: { walk_speed: 1.1 }, ivy: { walk_speed: 1.3 } }
+
+# The streets, in metres, are a GeoJSON file beside this one.
+map: ./town.geojson
+
+navigation:
+  foot_spacing: 0.65
+  foot_starts: { ana: oak-1, dee: oak-2, bo: elm-1, fox: elm-2, cy: rose-1, gus: rose-2, eli: mill-1, ivy: mill-2, hal: library-1, jo: cafe-1 }
+  foot_places: { bo: { market: stall-2 }, eli: { market: stall-3 }, gus: { market: stall-4 } }
+
+# One way round the ring. Each leg runs along the track to the next stop.
+services:
+  ring:
+    mode: tram
+    stops:
+      - { id: library, at: library-platform, dwell_ticks: 1, travel_ticks: 2 }
+      - { id: works, at: works-platform, dwell_ticks: 1, travel_ticks: 5 }
+      - { id: mill, at: mill-platform, dwell_ticks: 1, travel_ticks: 3 }
+      - { id: rose, at: rose-platform, dwell_ticks: 1, travel_ticks: 2 }
+      - { id: park, at: park-platform, dwell_ticks: 1, travel_ticks: 4 }
+      - { id: west-gate, at: west-gate-platform, dwell_ticks: 1, travel_ticks: 3 }
+
+bodies:
+  tram-1: { at: library-platform, size: [24, 2.4, 2.4], service: { line: ring, start: library } }
+  tram-2: { at: rose-platform, size: [24, 2.4, 2.4], service: { line: ring, start: rose } }
+
+# Walks need no route: each takes the shortest way from where the walker stands to the
+# place's point (or its foot_places spot). Routes remain for the tram rides.
+routes:
+  library-works:
+    from: library
+    to: works
+    direction: one_way
+    travel_ticks: 14
+    ride: { line: ring, board: library, alight: works, access_ticks: 3, exit_ticks: 3,
+      access: { from: library-1, to: library-stop }, exit: { from: works-stop, to: works-1 } }
+  oak-works:
+    from: oak
+    to: works
+    direction: one_way
+    travel_ticks: 20
+    ride: { line: ring, board: west-gate, alight: works, access_ticks: 3, exit_ticks: 3,
+      access: { from: oak-2, to: west-gate-stop }, exit: { from: works-stop, to: works-2 } }
+  rose-library:
+    from: rose
+    to: library
+    direction: one_way
+    travel_ticks: 24
+    ride: { line: ring, board: rose, alight: library, access_ticks: 6, exit_ticks: 3,
+      access: { from: rose-1, to: rose-stop }, exit: { from: library-stop, to: library-2 } }
+
+variables:
+  minutes: { scope: global, initial: 0, range: 0..100 }
+  bustle: { scope: global, initial: 0.4, range: 0..1 }
+
+generators:
+  time: { kind: deterministic, variable: minutes, delta: 0.1 }
+  mood: { kind: stochastic, variable: bustle, uniform: [-0.08, 0.1] }
+
+rules:
+  hal-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.1 }
+    do: [{ action: move, agent: hal, route: library-works, to: works }]
+  dee-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.3 }
+    do: [{ action: move, agent: dee, route: oak-works, to: works }]
+  cy-reads:
+    fire: once
+    when: { variable: minutes, above: 0.5 }
+    do: [{ action: move, agent: cy, route: rose-library, to: library }]
+  fox-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.8 }
+    do: [{ action: move, agent: fox, to: works }]
+  coffee:
+    fire: once
+    when: { variable: minutes, above: 1.2 }
+    do:
+      - { action: move, agent: ivy, to: cafe }
+      - { action: move, agent: jo, to: park }
+  market-opens:
+    fire: once
+    when: { variable: minutes, above: 1.5 }
+    do:
+      - { action: move, agent: ana, to: market }
+      - { action: move, agent: bo, to: market }
+  market-fills:
+    fire: once
+    when: { variable: bustle, above: 0.7 }
+    do:
+      - { action: move, agent: gus, to: market }
+      - { action: move, agent: eli, to: market }
+
+probes:
+  market-fills:
+    when: { event: rule.fired, actor: market-fills }
+    expect: { at_least: 1 }

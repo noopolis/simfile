@@ -5,7 +5,7 @@ import { validateCanonicalLedgerEvents } from "../ledger/validation.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { ingestWorldActs, validateWorldAct, WORLD_ACT_KIND } from "./world-act.js";
-import type { QueuedWorldAct } from "./types.js";
+import type { QueuedVariableSetAct, QueuedWorldAct } from "./types.js";
 
 const parse = (source: string) => parseSimfileSource(source, { path: "Simfile.yaml" }).simfile;
 
@@ -38,7 +38,7 @@ rules:
         content: "Observation notice."
 `);
 
-const act = (overrides: Partial<QueuedWorldAct> = {}): QueuedWorldAct => ({
+const act = (overrides: Partial<QueuedVariableSetAct> = {}): QueuedVariableSetAct => ({
   at_tick: 0,
   act_id: "act-1",
   action: "variable:set",

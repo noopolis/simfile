@@ -1,0 +1,96 @@
+import { parseDurationSeconds } from "../kernel/duration.js";
+import { normalQuantile } from "../kernel/stochastic.js";
+import type { GoalSeekerPolicy } from "../schema/goals.js";
+import type { AgendaEntry, Decision, Situation, TravelOption } from "./goal-types.js";
+
+const DEFAULT_LEARN = 0.5;
+
+/** A goal_seeker's private memory: smoothed travel ticks per origin, destination and way. */
+export interface HabitStore {
+  habit: Map<string, number>;
+}
+
+export const habitKey = (from: string, to: string, option: string): string => `${from}>${to}>${option}`;
+
+/** One unit draw in [0, 1) from the actor's own seeded stream, by key. */
+export type PolicyDraw = (key: string) => number;
+
+/** What the static, public map tells a policy: the ways between two places and the tick length. */
+export interface PublicMap {
+  secondsPerTick: number;
+  options(from: string, to: string): readonly TravelOption[];
+}
+
+export interface CompiledGoalSeeker {
+  /** The margin in seconds for one trip; drawn trips read the actor's stream. */
+  margin(draw: PolicyDraw, key: string): number;
+  /** Whether the margin is drawn per trip, which makes the policy stochastic. */
+  stochastic: boolean;
+  learn: number;
+  preference(mode: string): number;
+}
+
+export const compileGoalSeeker = (policy: GoalSeekerPolicy): CompiledGoalSeeker => {
+  const margin = policy.margin;
+  const seconds = (value: string) => parseDurationSeconds(value);
+  const drawn = (unit: (u: number) => number) => (draw: PolicyDraw, key: string) => Math.max(0, unit(draw(key)));
+  return {
+    margin: margin === undefined ? () => 0
+      : typeof margin === "string" ? () => seconds(margin)
+        : "uniform" in margin ? drawn((u) => seconds(margin.uniform[0]) + (seconds(margin.uniform[1]) - seconds(margin.uniform[0])) * u)
+          : "normal" in margin ? drawn((u) => seconds(margin.normal[0]) + seconds(margin.normal[1]) * normalQuantile(u))
+            : drawn((u) => -seconds(margin.exponential) * Math.log(1 - u)),
+    stochastic: margin !== undefined && typeof margin !== "string",
+    learn: policy.learn ?? DEFAULT_LEARN,
+    preference: (mode) => policy.modes?.[mode] ?? 1
+  };
+};
+
+/** Moves a habit toward one trip's actual ticks: `habit + learn * (actual - habit)`. */
+export const learnHabit = (store: HabitStore, key: string, prior: number, actual: number, learn: number): void => {
+  const habit = store.habit.get(key) ?? prior;
+  store.habit.set(key, habit + learn * (actual - habit));
+};
+
+const deadline = (entry: AgendaEntry): number => entry.by ?? entry.opens!;
+
+/**
+ * The built-in goal_seeker. It works toward the open or coming goal with the earliest
+ * deadline that is somewhere else, picks the way whose estimate (its habit, else the
+ * map's free-flow time) divided by its mode preference is least, and leaves when
+ * now >= by - estimate - margin, never before the goal opens and never more than `early`
+ * ahead. It reads only its situation, its store and its draws.
+ */
+export const decideGoalSeeker = (
+  policy: CompiledGoalSeeker,
+  map: PublicMap,
+  situation: Situation,
+  store: HabitStore,
+  draw: PolicyDraw
+): Decision => {
+  const here = situation.senses["sense:here"], agenda = situation.senses["sense:agenda"];
+  if (!here || !agenda || !("place" in here) || !situation.affordances.includes("affordance:go")) return { acts: [] };
+  const target = agenda.goals
+    .filter((entry) => (entry.state === "open" || entry.state === "upcoming") && entry.opens !== undefined && entry.at !== here.place)
+    .sort((a, b) => deadline(a) - deadline(b) || a.opens! - b.opens! || a.day - b.day || a.goal - b.goal)[0];
+  if (!target) return { acts: [] };
+  const spt = map.secondsPerTick;
+  // A way the world just refused for this place is not tried again in this decision.
+  const refused = new Set(situation.refused.filter((entry) => entry.input.to === target.at).map((entry) => entry.input.route));
+  let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
+  for (const option of map.options(here.place, target.at)) {
+    const preference = policy.preference(option.mode);
+    if (preference <= 0 || refused.has(option.key)) continue;
+    const estimate = (store.habit.get(habitKey(here.place, target.at, option.key)) ?? option.ticks) * spt;
+    const perceived = estimate / preference;
+    if (!best || perceived < best.perceived) best = { option, estimate, perceived };
+  }
+  if (!best) return { acts: [] };
+  const margin = policy.margin(draw, `${target.goal}:${target.day}:margin`);
+  const ahead = target.early === undefined ? margin : Math.min(margin, target.early);
+  const leaveAt = target.by === undefined ? target.opens! : Math.max(target.opens!, target.by - best.estimate - ahead);
+  const leaveTick = Math.ceil(leaveAt / spt - 1e-9);
+  if (leaveTick > situation.now.tick + 1) return { acts: [], next: leaveTick - 1 };
+  // The act names the chosen way itself, so the way travelled is the way chosen and the habit it learns.
+  return { acts: [{ affordance: "affordance:go", input: { to: target.at, route: best.option.key } }] };
+};

@@ -1,6 +1,7 @@
 import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
+import { validateGoals } from "./goals-semantic.js";
 import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -178,6 +179,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
   validateWalking(simfile, warnings);
+  warnings.push(...validateGoals(simfile));
   const lines = simfile.services ?? {};
   for (const [line, spec] of Object.entries(lines)) {
     const stops = new Set(spec.stops.map(stop => stop.id));
@@ -207,6 +209,16 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
       .filter(([, variable]) => variable.fed_by !== undefined)
       .map(([variableId]) => variableId)
   );
+
+  // Like a rule move, a goal with no way to its place from the actor's last goal is suspect.
+  for (const [actorId, actor] of Object.entries(simfile.actors ?? {})) {
+    let from = simfile.presence[actorId];
+    for (const [index, goal] of (actor.goals ?? []).entries()) {
+      if (from !== undefined && from !== goal.at && !canTravel(from, goal.at) && !canWalkTo(simfile, actorId, goal.at))
+        warnings.push(`actor "${actorId}" goal ${index} has no way from ${from} to ${goal.at}`);
+      from = goal.at;
+    }
+  }
 
   for (const [agentId, placeId] of Object.entries(simfile.presence)) {
     if (!placeIds.has(placeId)) {
