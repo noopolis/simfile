@@ -37,6 +37,13 @@ This folder contains the browser UI for replaying Simfile run records.
 - `AsciiMap.tsx` renders the default replay console surface: a dense ASCII/tile map with room, corridor, signal, and agent layers. Its optional `tick` is a simulated world tick, never the event-index scrub cursor; when absent, it renders bodies at declared room anchors with no spatial/presence overlay or motion claim, while a documented numeric geometry seed satisfies the renderer-host contract without presenting tick 0 as observed. Increment 3's optional `glowScopes` prop (a set of node `scope`s) renders the matching tile cell(s)/anchor with the pulsing "glow" class — the seeded meme's first-appearance highlight; omitted/empty renders no glow at all.
 - `WorldMapStage.tsx` is the world console's map: a matching viewer extension draws it, otherwise `lightMap/` does. `DefaultRunStage.tsx` uses the same light map for run replay when the record has sampled objects or streets.
 - `lightMap/` is the built-in Canvas 2D map; see its guide.
+- `WorldIndexChips.tsx` replaces the long place and agent lists: one chip per
+  group opening a searchable popover; picking a row selects it, focuses the map
+  and opens details.
+- `activityModel.ts` (pure, tested) buckets recorded events per tick for the
+  activity strip and follows recorded causes for the cause card;
+  `RunActivity.tsx` and `CauseCard.tsx` render them for run replay, and the
+  world console builds the same strip from its ledger facts.
 - `sceneMotion.ts` places presence-driven walkers on rooms and paths; `roomLayout.ts` applies the room-spread setting. Both feed the light map and `AsciiMap.tsx`.
 - `RenderSettingsPanel.tsx` and `renderSettings.ts` define runtime visual controls.
 - `types.ts` is the shared contract between the viewer server, trace artifact, and React components.

@@ -106,7 +106,7 @@ export function ScrubBar({
   );
   const currentEvent = timeline?.events[cursor];
   const phaseBands = useMemo(
-    () => (timeline ? derivePhaseBands(timeline.events).filter((band) => typeof band.phase === "string" && band.phase.length > 0) : []),
+    () => (timeline ? derivePhaseBands(timeline.events).filter((band) => band.phase.length > 0 && band.phase !== "unknown") : []),
     [timeline],
   );
   const clockReadout = useMemo(() => (timeline ? currentClockReadout(timeline.events, cursor) : undefined), [timeline, cursor]);
@@ -252,7 +252,7 @@ export function ScrubBar({
       speed={<SpeedMenu onChange={setSpeed} value={speed} />}
       status={(
         <span title={`${readoutFor(currentEvent, cursor, max)} · ${cadenceReadout}`}>
-          {clockReadout ? `${clockReadout.phase} · ` : ""}{readoutFor(currentEvent, cursor, max)} · {cadenceReadout}
+          {clockReadout && clockReadout.phase !== "unknown" ? `${clockReadout.phase} · ` : ""}{readoutFor(currentEvent, cursor, max)} · {cadenceReadout}
         </span>
       )}
       transport={{

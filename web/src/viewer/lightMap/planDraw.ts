@@ -58,6 +58,7 @@ export const drawPlanGround = (ctx: CanvasRenderingContext2D, input: LightDrawIn
     const [x, y] = toScreen(camera, stop.x, stop.y);
     ctx.fillStyle = theme.accentHi;
     ctx.fillRect(Math.round(x) - 1, Math.round(y) - 6, 2, 12);
+    if (camera.scale < 6) continue;
     ctx.fillStyle = theme.faint;
     ctx.fillText(stop.id.toUpperCase(), x, y + 9);
   }

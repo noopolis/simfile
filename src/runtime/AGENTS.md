@@ -129,6 +129,10 @@ the equivalence and opt-in scaling tests.
   point: prints one schema-shaped JSONL record per line to stdout, no banner.
 - `run-record.ts` writes sealed run-record artifacts and re-exports the
   causal-fixture builder for a single import surface.
+- `viewer-plan.ts` adds the street plan (nodes, links with widths, service
+  tracks and stops, body sizes, place positions) and per-sample walker and
+  body poses with their in-tick trails to the viewer trace of a world with
+  `navigation`. The trace also records `tick_duration_ms` from the clock.
 - `trace.ts` is the folder barrel.
 
 Runtime modules must stay independent from Spawnfile internals and browser UI code.
