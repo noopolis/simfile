@@ -8,6 +8,7 @@ import {
   type LightHitTargets,
 } from "./lightHitTest.js";
 import { lightDataPalette, readLightTheme, type LightTheme } from "./lightPalette.js";
+import { buildPlanStaticScene, placePlanFrame, type PlanLayer } from "./planScene.js";
 import {
   buildLightStaticScene,
   placeLightFrame,
@@ -85,13 +86,14 @@ export class LightMapController {
 
   setWorld(world: LightWorldInput): void {
     const sameLayout = this.world !== undefined
+      && this.world.plan === world.plan
       && this.world.rooms === world.rooms
       && this.world.roomPaths === world.roomPaths
       && this.world.spatialSamples === world.spatialSamples
       && this.world.roomScale === world.roomScale;
     this.world = world;
     if (!sameLayout || this.scene === undefined) {
-      this.scene = buildLightStaticScene(world);
+      this.scene = world.plan ? buildPlanStaticScene(world.plan) : buildLightStaticScene(world);
       this.refit(!this.userMoved || this.scene === undefined);
     }
     this.frameTick = Number.NaN;
@@ -171,7 +173,9 @@ export class LightMapController {
     if (!this.world || !this.scene || this.viewport.width === 0 || this.viewport.height === 0) return;
     const started = performance.now();
     if (this.frame === undefined || this.frameTick !== this.view.tick) {
-      this.frame = placeLightFrame(this.world, this.scene, this.view.tick);
+      this.frame = this.scene.plan
+        ? placePlanFrame(this.world, this.scene as LightStaticScene & { plan: PlanLayer }, this.view.tick)
+        : placeLightFrame(this.world, this.scene, this.view.tick);
       this.frameTick = this.view.tick;
       this.onFrame?.(this.frame);
     }

@@ -4,7 +4,7 @@ import { GenericMetricsStage } from "./GenericMetricsStage.js";
 import type { RunTimeline } from "../store/timeline.js";
 import type { RunMeta, RunMetaVariableSample } from "./RunMetaPanels.js";
 import { LightMap } from "./lightMap/index.js";
-import type { RoomGeometry, RoomPath, ViewerNode, ViewerPresenceEvent, ViewerSpatialSample } from "./types.js";
+import type { RoomGeometry, RoomPath, ViewerNode, ViewerPlan, ViewerPresenceEvent, ViewerSpatialSample } from "./types.js";
 import { WorldMapRendererHost } from "./WorldMapRendererHost.js";
 import type { ViewerPrimarySurface, WorldMapRendererFrame } from "./WorldMapRendererHost.js";
 import { selectWorldMapRenderer } from "./worldMapRendererCatalog.js";
@@ -92,6 +92,7 @@ export interface DefaultRunStageProps {
   /** The node the light map highlights; defaults to `selectedNode`. Empty highlights nothing. */
   readonly mapSelectionId?: string;
   readonly paletteId?: string;
+  readonly plan?: ViewerPlan;
   readonly presenceByAgent?: Record<string, ViewerPresenceEvent[]>;
   readonly roomPaths?: RoomPath[];
   readonly rooms?: RoomGeometry[];
@@ -199,6 +200,7 @@ export function DefaultRunStage({
   onToggleLabels,
   mapSelectionId,
   paletteId,
+  plan,
   presenceByAgent = noPresence,
   roomPaths = noPaths,
   rooms = noRooms,
@@ -249,7 +251,7 @@ export function DefaultRunStage({
   }
 
   const hasSpatialObjects = spatialSamples.some((sample) => (sample.objects?.length ?? 0) > 0);
-  if (hasSpatialObjects || roomPaths.length > 0) {
+  if (hasSpatialObjects || roomPaths.length > 0 || plan) {
     return (
       <div className="default-stage">
         <LightMap
@@ -257,6 +259,7 @@ export function DefaultRunStage({
           onSelect={onSelect}
           {...(onToggleLabels ? { onToggleLabels } : {})}
           {...(paletteId ? { paletteId } : {})}
+          {...(plan ? { plan } : {})}
           presenceByAgent={presenceByAgent}
           roomPaths={roomPaths}
           rooms={rooms}

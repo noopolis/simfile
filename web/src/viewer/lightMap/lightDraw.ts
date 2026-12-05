@@ -2,6 +2,7 @@ import { gridStep, toScreen, type LightBounds, type LightCamera, type LightViewp
 import type { LightHit, LightHitTargets } from "./lightHitTest.js";
 import type { LightDataPalette, LightTheme } from "./lightPalette.js";
 import type { LightFrame, LightStaticScene } from "./lightScene.js";
+import { drawPlanGround } from "./planDraw.js";
 
 export interface LightDrawInput {
   readonly agentScale: number;
@@ -82,44 +83,54 @@ const drawStreets = (ctx: CanvasRenderingContext2D, input: LightDrawInput): void
 };
 
 const placeRect = (camera: LightCamera, place: LightStaticScene["places"][number]) => {
-  const [x0, y0] = toScreen(camera, place.x - place.halfW, place.y + place.halfH);
-  const [x1, y1] = toScreen(camera, place.x + place.halfW, place.y - place.halfH);
-  return { x0, x1, y0, y1 };
+  const [cx, cy] = toScreen(camera, place.x, place.y);
+  const hw = place.halfW * camera.scale;
+  const hh = place.halfH * camera.scale;
+  const angle = place.angle ?? 0;
+  const ex = Math.abs(Math.cos(angle)) * hw + Math.abs(Math.sin(angle)) * hh;
+  const ey = Math.abs(Math.sin(angle)) * hw + Math.abs(Math.cos(angle)) * hh;
+  return { angle, cx, cy, hh, hw, x0: cx - ex, x1: cx + ex, y0: cy - ey, y1: cy + ey };
 };
 
 const drawPlaces = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets["places"] => {
   const { camera, frame, scene, selectedId, showLabels, theme } = input;
+  const plan = scene.plan !== undefined;
   const rects: Array<LightHitTargets["places"][number]> = [];
   for (const place of scene.places) {
     const rect = placeRect(camera, place);
-    rects.push({ id: place.id, ...rect });
-    const width = rect.x1 - rect.x0;
-    const height = rect.y1 - rect.y0;
+    rects.push({ id: place.id, x0: rect.x0, x1: rect.x1, y0: rect.y0, y1: rect.y1 });
     const selected = place.id === selectedId;
-    const radius = place.square ? Math.min(width, height) / 2 : Math.min(8, width / 4, height / 4);
+    const width = rect.hw * 2;
+    const height = rect.hh * 2;
+    const radius = place.square ? Math.min(width, height) / 2 : Math.min(plan ? 3 : 8, width / 4, height / 4);
+    ctx.save();
+    ctx.translate(rect.cx, rect.cy);
+    ctx.rotate(-rect.angle);
     ctx.beginPath();
-    ctx.roundRect(rect.x0 + 0.5, rect.y0 + 0.5, width - 1, height - 1, radius);
-    ctx.fillStyle = theme.scene;
+    ctx.roundRect(-rect.hw + 0.5, -rect.hh + 0.5, width - 1, height - 1, radius);
+    ctx.fillStyle = plan ? (place.square ? "#141723" : "#1a1d29") : theme.scene;
     ctx.fill();
-    ctx.fillStyle = selected ? "rgba(124, 92, 255, 0.16)" : "rgba(124, 92, 255, 0.055)";
+    ctx.fillStyle = selected ? "rgba(124, 92, 255, 0.22)" : plan ? "rgba(124, 92, 255, 0.04)" : "rgba(124, 92, 255, 0.055)";
     ctx.fill();
-    ctx.strokeStyle = selected ? theme.accentHi : "rgba(168, 145, 255, 0.34)";
+    ctx.strokeStyle = selected ? theme.accentHi : plan ? "rgba(255, 255, 255, 0.16)" : "rgba(168, 145, 255, 0.34)";
     ctx.lineWidth = selected ? 1.5 : 1;
     ctx.setLineDash(place.square && !selected ? [3, 3] : []);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
     if (!showLabels && !selected) continue;
+    const label = plan ? place.label.toUpperCase() : place.label;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    ctx.font = `500 12px ${theme.sans}`;
+    ctx.font = plan ? `500 10px ${theme.mono}` : `500 12px ${theme.sans}`;
     ctx.fillStyle = selected ? theme.ink : theme.sub;
-    ctx.fillText(place.label, rect.x0 + 1, rect.y0 - 7);
-    const labelEnd = rect.x0 + 1 + ctx.measureText(place.label).width;
+    ctx.fillText(label, rect.x0 + 1, rect.y0 - 6);
+    const labelEnd = rect.x0 + 1 + ctx.measureText(label).width;
     const count = String(frame.occupancy.get(place.id) ?? 0);
-    ctx.font = `500 11px ${theme.mono}`;
+    ctx.font = `500 ${plan ? 10 : 11}px ${theme.mono}`;
     const countX = Math.max(rect.x1 - 1 - ctx.measureText(count).width, labelEnd + 8);
     ctx.fillStyle = count !== "0" ? theme.accentHi : theme.faint;
-    ctx.fillText(count, countX, rect.y0 - 7);
+    ctx.fillText(count, countX, rect.y0 - 6);
   }
   return rects;
 };
@@ -130,23 +141,23 @@ export const batchedBodyLimit = 200;
 const drawBodies = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets["bodies"] => {
   const { agentScale, camera, frame, palette, selectedId, showLabels, theme } = input;
   const dense = frame.bodies.length > batchedBodyLimit;
-  const halfLength = (dense ? 4 : 10) * agentScale;
-  const halfWidth = (dense ? 1.4 : 3.5) * agentScale;
   const targets: Array<LightHitTargets["bodies"][number]> = [];
   for (const body of frame.bodies) {
     const [x, y] = toScreen(camera, body.x, body.y);
+    const halfLength = body.length !== undefined ? Math.max(6, body.length * camera.scale / 2) : (dense ? 4 : 10) * agentScale;
+    const halfWidth = body.width !== undefined ? Math.max(2.5, body.width * camera.scale / 2) : (dense ? 1.4 : 3.5) * agentScale;
     targets.push({ halfLength, halfWidth, heading: body.heading, id: body.id, x, y, ...(body.nodeId ? { nodeId: body.nodeId } : {}) });
   }
   if (dense) {
     ctx.beginPath();
     for (const target of targets) {
-      const dx = Math.cos(target.heading) * halfLength;
-      const dy = -Math.sin(target.heading) * halfLength;
+      const dx = Math.cos(target.heading) * target.halfLength;
+      const dy = -Math.sin(target.heading) * target.halfLength;
       ctx.moveTo(target.x - dx, target.y - dy);
       ctx.lineTo(target.x + dx, target.y + dy);
     }
     ctx.strokeStyle = palette.body;
-    ctx.lineWidth = halfWidth * 2;
+    ctx.lineWidth = (targets[0]?.halfWidth ?? 1.4) * 2;
     ctx.lineCap = "round";
     ctx.globalAlpha = 0.85;
     ctx.stroke();
@@ -156,13 +167,17 @@ const drawBodies = (ctx: CanvasRenderingContext2D, input: LightDrawInput): Light
     const target = targets[index]!;
     const selected = body.nodeId !== undefined && body.nodeId === selectedId;
     if (dense && !selected) return;
+    const { halfLength, halfWidth } = target;
     ctx.save();
     ctx.translate(target.x, target.y);
     ctx.rotate(-body.heading);
     ctx.beginPath();
     ctx.roundRect(-halfLength, -halfWidth, halfLength * 2, halfWidth * 2, halfWidth);
     ctx.fillStyle = palette.body;
+    ctx.shadowColor = palette.body;
+    ctx.shadowBlur = 10;
     ctx.fill();
+    ctx.shadowBlur = 0;
     if (selected) {
       ctx.strokeStyle = theme.accentHi;
       ctx.lineWidth = 1.5;
@@ -170,10 +185,12 @@ const drawBodies = (ctx: CanvasRenderingContext2D, input: LightDrawInput): Light
     }
     ctx.restore();
     if (showLabels && frame.bodies.length <= 40) {
-      ctx.font = `500 11px ${theme.mono}`;
+      ctx.font = `500 10px ${theme.mono}`;
       ctx.textAlign = "center";
-      ctx.fillStyle = theme.faint;
-      ctx.fillText(body.label, target.x, target.y - halfWidth - 7);
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = theme.sub;
+      const riders = body.riders ? ` · ${body.riders} aboard` : "";
+      ctx.fillText(`${body.label}${riders}`, target.x, target.y - Math.max(halfWidth, halfLength * Math.abs(Math.sin(body.heading))) - 8);
     }
   });
   return targets;
@@ -185,10 +202,10 @@ const drawActors = (
 ): Pick<LightHitTargets, "actorIds" | "actorRadius" | "actorXY"> => {
   const { agentScale, camera, frame, palette, selectedId, showLabels, theme } = input;
   const count = frame.actors.length;
-  const chips = count <= chipActorLimit;
+  const chips = count <= chipActorLimit && input.scene.plan === undefined;
   const radius = chips
     ? Math.min(14, Math.max(5, camera.scale * 0.14)) * agentScale
-    : Math.max(1.6, 2.6 * agentScale);
+    : input.scene.plan ? Math.max(2.4, 3.4 * agentScale) : Math.max(1.6, 2.6 * agentScale);
   const actorXY = new Float64Array(count * 2);
   const actorIds = frame.actors.map((actor) => actor.id);
   frame.actors.forEach((actor, index) => {
@@ -200,7 +217,7 @@ const drawActors = (
     for (const moving of [false, true]) {
       ctx.beginPath();
       frame.actors.forEach((actor, index) => {
-        if (actor.moving !== moving) return;
+        if (actor.moving !== moving || actor.waiting) return;
         const x = actorXY[index * 2]!;
         const y = actorXY[index * 2 + 1]!;
         ctx.moveTo(x + radius, y);
@@ -211,6 +228,25 @@ const drawActors = (
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    ctx.beginPath();
+    frame.actors.forEach((actor, index) => {
+      if (!actor.waiting) return;
+      ctx.moveTo(actorXY[index * 2]! + radius + 0.5, actorXY[index * 2 + 1]!);
+      ctx.arc(actorXY[index * 2]!, actorXY[index * 2 + 1]!, radius + 0.5, 0, tau);
+    });
+    ctx.strokeStyle = palette.walker;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    if (input.scene.plan && showLabels && count <= nameActorLimit) {
+      ctx.font = `500 10px ${theme.mono}`;
+      ctx.fillStyle = theme.sub;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      frame.actors.forEach((actor, index) => {
+        if (actor.placeId !== undefined || actor.id === selectedId || actor.id === input.hover?.id) return;
+        ctx.fillText(actor.label, actorXY[index * 2]! + radius + 5, actorXY[index * 2 + 1]! - radius - 3);
+      });
+    }
   } else {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -299,7 +335,8 @@ const describeHit = (input: LightDrawInput, hit: LightHit): string | undefined =
 export const drawLightMap = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets => {
   drawBackdrop(ctx, input);
   drawCorners(ctx, input.camera, input.scene.bounds);
-  drawStreets(ctx, input);
+  if (input.scene.plan) drawPlanGround(ctx, input, input.scene.plan);
+  else drawStreets(ctx, input);
   const places = drawPlaces(ctx, input);
   const bodies = drawBodies(ctx, input);
   const actors = drawActors(ctx, input);

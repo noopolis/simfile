@@ -275,6 +275,7 @@ export const SimfileViewerApp = () => {
             onSelect={selectNode}
             onToggleLabels={toggleLabels}
             paletteId={paletteId}
+            {...(world.plan ? { plan: world.plan } : {})}
             presenceByAgent={world.presenceByAgent}
             renderSettings={sceneRenderSettings}
             roomPaths={world.roomPaths}

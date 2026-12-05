@@ -42,6 +42,7 @@ export function LightMap({
   onSelect,
   onToggleLabels,
   paletteId = "violet",
+  plan,
   presenceByAgent,
   roomPaths,
   roomScale = 1,
@@ -79,8 +80,8 @@ export function LightMap({
   }, []);
 
   useLayoutEffect(() => {
-    controllerRef.current?.setWorld({ nodes, presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs });
-  }, [nodes, presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs]);
+    controllerRef.current?.setWorld({ nodes, ...(plan ? { plan } : {}), presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs });
+  }, [nodes, plan, presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs]);
 
   useLayoutEffect(() => {
     controllerRef.current?.setView({ agentScale, paletteId, selectedId: selectedNodeId, showLabels, tick });
@@ -90,7 +91,7 @@ export function LightMap({
     controllerRef.current?.refreshTheme();
   }, [themeKey]);
 
-  const places = rooms.length;
+  const places = plan ? plan.places.length : rooms.length;
   const palette = lightDataPalette(paletteId);
   const paletteStyle = {
     "--map-body": palette.body,

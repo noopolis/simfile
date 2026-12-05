@@ -209,6 +209,7 @@ export function RunReplayShell() {
               mapSelectionId={world.nodes.find((node) => node.scope === selection)?.id ?? ""}
               onToggleLabels={() => setMapView((view) => ({ ...view, showLabels: !view.showLabels }))}
               paletteId={mapView.paletteId}
+              {...(world.plan ? { plan: world.plan } : {})}
               presenceByAgent={world.presenceByAgent}
               roomPaths={world.roomPaths}
               rooms={world.roomGeometries}

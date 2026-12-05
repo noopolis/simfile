@@ -2,7 +2,7 @@ import { memo, useMemo, useState } from "react";
 
 import { LightMap } from "./lightMap/index.js";
 import type { RenderSettings } from "./renderSettings.js";
-import type { RoomGeometry, RoomPath, ViewerNode, ViewerPresenceEvent, ViewerSpatialSample } from "./types.js";
+import type { RoomGeometry, RoomPath, ViewerNode, ViewerPlan, ViewerPresenceEvent, ViewerSpatialSample } from "./types.js";
 import { WorldMapRendererHost } from "./WorldMapRendererHost.js";
 import { selectWorldMapRenderer } from "./worldMapRendererCatalog.js";
 import { buildWorldMapRendererFrame } from "./worldMapRendererFrame.js";
@@ -12,6 +12,7 @@ interface WorldMapStageProps {
   onSelect: (id: string) => void;
   onToggleLabels: () => void;
   paletteId: string;
+  plan?: ViewerPlan;
   presenceByAgent: Record<string, ViewerPresenceEvent[]>;
   renderSettings: RenderSettings;
   roomPaths: RoomPath[];
@@ -32,6 +33,7 @@ export const WorldMapStage = memo(function WorldMapStage({
   onSelect,
   onToggleLabels,
   paletteId,
+  plan,
   presenceByAgent,
   renderSettings,
   roomPaths,
@@ -77,6 +79,7 @@ export const WorldMapStage = memo(function WorldMapStage({
         onSelect={onSelect}
         onToggleLabels={onToggleLabels}
         paletteId={paletteId}
+        {...(plan ? { plan } : {})}
         presenceByAgent={presenceByAgent}
         roomPaths={roomPaths}
         roomScale={renderSettings.roomScale}

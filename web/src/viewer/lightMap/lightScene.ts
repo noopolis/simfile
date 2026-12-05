@@ -2,6 +2,7 @@ import { createRoomLayout } from "../roomLayout.js";
 import { createAgentPlacements } from "../sceneMotion.js";
 import { priorSampleIndex, spatialObjectsAtPresentationTick } from "../spatialObjectModel.js";
 import type {
+  ViewerPlan,
   RoomGeometry,
   RoomPath,
   ViewerNode,
@@ -9,10 +10,13 @@ import type {
   ViewerSpatialSample,
 } from "../types.js";
 import { emptyBounds, padBounds, type LightBounds } from "./lightCamera.js";
+import type { PlanLayer } from "./planScene.js";
 
 /** Everything the light map reads, all of it data the console already loaded. */
 export interface LightWorldInput {
   readonly nodes: readonly ViewerNode[];
+  /** The street plan, when the world has navigation; it replaces the abstract room layout. */
+  readonly plan?: ViewerPlan;
   readonly presenceByAgent: Readonly<Record<string, ViewerPresenceEvent[]>>;
   readonly roomPaths: readonly RoomPath[];
   readonly roomScale: number;
@@ -22,6 +26,8 @@ export interface LightWorldInput {
 }
 
 export interface LightPlace {
+  /** Footprint rotation in radians; absent for axis-aligned places. */
+  readonly angle?: number;
   readonly halfH: number;
   readonly halfW: number;
   readonly id: string;
@@ -41,6 +47,8 @@ export interface LightStaticScene {
   readonly bounds: LightBounds;
   readonly layout: { paths: RoomPath[]; rooms: RoomGeometry[] };
   readonly places: readonly LightPlace[];
+  /** Street bands, tracks and stops in metres, when the world has a plan. */
+  readonly plan?: PlanLayer;
   readonly streets: readonly LightStreet[];
 }
 
@@ -51,6 +59,8 @@ export interface LightActor {
   readonly label: string;
   readonly moving: boolean;
   readonly placeId?: string;
+  /** Standing at a stop for a service rather than walking. */
+  readonly waiting?: boolean;
   readonly x: number;
   readonly y: number;
 }
@@ -59,6 +69,10 @@ export interface LightBody {
   readonly heading: number;
   readonly id: string;
   readonly label: string;
+  /** Size in world units, when the record declares one. */
+  readonly length?: number;
+  readonly riders?: number;
+  readonly width?: number;
   /** Node id to select on click; absent when the trace names no node for the body. */
   readonly nodeId?: string;
   readonly x: number;
@@ -143,14 +157,15 @@ export const placeSlots = (place: LightPlace, count: number): Array<[number, num
   const rows = Math.ceil(count / columns);
   const cell = Math.min(innerW / columns, innerH / rows);
   const slots: Array<[number, number]> = [];
+  const cos = Math.cos(place.angle ?? 0);
+  const sin = Math.sin(place.angle ?? 0);
   for (let index = 0; index < count; index += 1) {
     const row = Math.floor(index / columns);
     const inRow = Math.min(columns, count - row * columns);
     const column = index % columns;
-    slots.push([
-      place.x + (column - (inRow - 1) / 2) * cell,
-      centerY + ((rows - 1) / 2 - row) * cell,
-    ]);
+    const dx = (column - (inRow - 1) / 2) * cell;
+    const dy = centerY - place.y + ((rows - 1) / 2 - row) * cell;
+    slots.push([place.x + dx * cos - dy * sin, place.y + dx * sin + dy * cos]);
   }
   return slots;
 };
