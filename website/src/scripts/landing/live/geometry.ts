@@ -1,5 +1,5 @@
-// What the drawing needs from the Simfile, read with the engine's own parser:
-// the walkable network, the service lines, the bodies and where each place is.
+// What the drawing needs from the Simfile, read with the engine's own parser (which
+// lowers its map): the walkable network, the service lines, the bodies and where each place is.
 import { parseSimfileSource } from '../../../../../src/schema/parse.ts';
 
 export type Pose = [number, number, number, number];
@@ -32,7 +32,11 @@ const describeCondition = (when: unknown): string => {
 export const readGeometry = (source: string): Geometry => {
   const { simfile } = parseSimfileSource(source);
   const nodes = (simfile.navigation?.nodes ?? []) as Pose[];
-  const links = (simfile.navigation?.links ?? []).map((link) => [link[0], link[1]] as [number, number]);
+  // Links a service course runs along are track, drawn with the lines; the rest is walkable.
+  const track = new Set(Object.values(simfile.services ?? {}).flatMap((service) => service.stops.flatMap((stop) =>
+    (stop.via ?? []).slice(1).map(([, node], i) => `${stop.via![i]![1]}>${node}`))));
+  const links = (simfile.navigation?.links ?? []).filter((link) => !track.has(`${link[0]}>${link[1]}`))
+    .map((link) => [link[0], link[1]] as [number, number]);
   const lines = Object.entries(simfile.services ?? {}).map(([id, service]) => ({
     id,
     stops: service.stops.map((stop) => ({ id: stop.id, path: stop.path.map(([, x, y, z, h]) => [x, y, z, h] as Pose) })),

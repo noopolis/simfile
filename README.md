@@ -29,6 +29,34 @@ node dist/cli/index.js view runs/tram-street
 
 [`examples/tram-street`](examples/tram-street/README.md) is a small street in pure YAML: eight residents, a tram line with four stops and a market. Some walk, three ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
 
+The street is a map of named points in metres and the ways between them, and everything that moves refers to points by name:
+
+```yaml
+map:
+  points:
+    oak-1: [25, 12]
+    oak-lane: [30, 12]
+    oak-corner: [30, 27]
+    west-platform: [6, 29]
+    # ...
+  ways:
+    - oak-1 - oak-lane - oak-corner                       # "-" is two-way
+    - west-platform > market-platform-east > east-platform # ">" is one-way
+    # ...
+
+services:
+  line-1:
+    mode: tram
+    stops:
+      - { id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3 }
+      # ...
+
+routes:
+  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { via: [oak-1, oak-lane, oak-corner, canal-corner, market-gate, square, stall-1] } }
+```
+
+Simfile derives the tram's course along its track and lowers the map to the navigation network the engine runs. A large or generated map can live in its own GeoJSON file instead: `map: ./street.geojson`. See [maps](https://simfile.org/reference/navigation/#maps).
+
 Run it again and the ledger is byte for byte the same. Add `--seed another-seed` and the market fills at a different tick. The same file runs live on [simfile.org](https://simfile.org), in the browser, through `simfile/browser`.
 
 ## What you get
