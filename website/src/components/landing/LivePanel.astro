@@ -25,14 +25,14 @@ const files = example.shown.map((file, index) => ({
         </div>
         <span class="file-meta">
           {files.map((file) => (
-            <a href={file.url} rel="noopener" data-file-link={file.index} hidden={file.index !== 0} aria-label={`${file.path} on GitHub`}>source ↗</a>
+            <a href={file.url} rel="noopener" data-file-link={file.index} hidden={file.index !== 0} aria-label={`${file.path} on GitHub`} title={file.path}>↗</a>
           ))}
           <span class="dot" data-dot aria-hidden="true"></span>
         </span>
       </div>
       {files.map((file) => (
         <pre id={`file-pane-${file.index}`} role="tabpanel" aria-labelledby={`file-tab-${file.index}`} data-pane={file.index}
-          data-yaml={file.index === 0 ? '' : undefined} hidden={file.index !== 0} tabindex="0">{file.lines.map((text, i) => (
+          data-yaml={file.index === 0 ? '' : undefined} data-wrap={file.name.endsWith('.geojson') ? '' : undefined} hidden={file.index !== 0} tabindex="0">{file.lines.map((text, i) => (
           <span class="source-line" data-line={i}><span class="n" aria-hidden="true">{i + 1}</span><Fragment set:html={file.highlight(text)} /></span>
         ))}</pre>
       ))}

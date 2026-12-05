@@ -9,9 +9,11 @@
 .file-tabs button:hover { color: var(--ink); }
 .file-tabs button[aria-selected="true"] { border-color: var(--line-2); background: #121317; color: var(--ink); }
 .file-tabs button:focus-visible { outline: 1px solid var(--sig); outline-offset: 1px; }
-.file-meta { display: flex; align-items: center; gap: .5rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-meta { display: flex; flex: none; align-items: center; gap: .5rem; }
 .file-meta a[hidden] { display: none; }
 .live-file pre[hidden] { display: none; }
+/* The map file is one feature per line: wrap it, with the number hanging, so ids and coordinates show. */
+.live-file pre[data-wrap] .source-line { white-space: pre-wrap; overflow-wrap: break-word; padding-left: calc(2.5ch + .7rem); text-indent: calc(-2.5ch - .7rem); }
 .live-file pre { flex: 1 1 0; min-height: 0; margin: 0; overflow: auto; font-size: .6875rem; line-height: 1.6; color: var(--ink); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .source-line { display: block; white-space: pre; padding-right: .75rem; transition: background .25s; }
 .source-line .n { display: inline-block; width: 2.5ch; margin-right: .7rem; color: var(--faint); text-align: right; user-select: none; }
