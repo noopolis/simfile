@@ -63,6 +63,10 @@ export const readGeometry = (source: string, files: Record<string, string> = {})
     mark(route.from, first?.[0]?.[1]);
     mark(route.to, last?.at(-1)?.[1]);
   }
+  // Walks derived from the map start and end at place points and standing spots.
+  for (const spots of Object.values(simfile.navigation?.foot_places ?? {}))
+    for (const [place, node] of Object.entries(spots)) mark(place, node);
+  for (const [id, place] of Object.entries(simfile.places)) mark(id, place.at);
   const starts: Record<string, Pose> = {};
   for (const [agent, node] of Object.entries(simfile.navigation?.foot_starts ?? {})) {
     if (nodes[node]) starts[agent] = nodes[node];
