@@ -11,7 +11,7 @@ checked out anywhere; never infer a sibling repository or import its source.
 ├── README.md              # Package overview and quickstart
 ├── docs/                  # Design and research docs: DESIGN, VIEW_DESIGN,
 │                          # VIEW_STYLEGUIDE, SITE_DESIGN, SYSTEMS_VIEW,
-│                          # RESEARCH, COVERAGE
+│                          # RESEARCH, COVERAGE, FOOT_INTEREST
 ├── archive/               # Historical plans and reviews
 ├── fixtures/observe/      # Frozen recorded evidence for tests
 ├── scripts/               # Maintained TypeScript development tools
