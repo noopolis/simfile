@@ -4,7 +4,7 @@ This folder holds deterministic ledger primitives with no process or network I/O
 
 - `stable.ts` implements canonical JSON serialization and deterministic event envelopes. The
   envelope carries simfile's native copy of the shared `noopolis.causal-event.v1` wire contract
-  (see `specs/causal-event.v1.schema.json` and `specs/CAUSAL.md` at the repo root — referenced,
+  (specified by `@noopolis/stele` and Spawnfile's `specs/CAUSAL.md`; referenced,
   never imported): `version`, `run_id`, `emitter{system:"simfile",stream_id,seq}`, `principal_id`,
   `recorded_at`, `cause_event_ids`, plus simfile's own `kind`/`sim_time`/`actor`/`target`/`scope`
   fields. `event_id` is `simfile:<runId>:<seq>`.

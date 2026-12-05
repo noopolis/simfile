@@ -1,6 +1,8 @@
-# World Address Modules
+# World Runtime
 
-This folder owns Simfile's public world-resource address boundary.
+This folder owns Simfile's world runtime: resource addresses, acts and their
+results, grants and affordances, decisions, checkpoints, request ledgers and
+observation, composed behind `WorldRuntime` (`runtime.ts`).
 
 - `addresses.ts` parses authored local references and resolves them into canonical
   world addresses. Authored input stays local; only resolution emits `world://`.

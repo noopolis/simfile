@@ -14,6 +14,7 @@ and composable visual primitives for Simfile viewer extensions and custom consol
   Docks keep a fixed width so changing numbers never resize them.
 - `hud-controls.ts`: control rendering and the control signature shared by every slot.
 - `field2d.ts`: Continuous 2D spatial arena (`Field2D`).
+- `field3d.ts`: Continuous 3D spatial arena (`Field3D`).
 - `grid2d.ts`: Discrete 2D cellular grid (`Grid2D`).
 - `series.ts`: Synchronized multi-panel time series (`SeriesPlot`).
 - `bars.ts`: Categorical distribution bar chart (`DistributionBars`).

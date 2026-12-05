@@ -13,3 +13,4 @@ here.txt
 fixtures/**/runs/
 fixtures/sims/tiny-football/.local/
 web/public/cssoccer/
+.worktrees/
