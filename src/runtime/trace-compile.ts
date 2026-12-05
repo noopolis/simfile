@@ -3,6 +3,8 @@ import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, Simfile
 import type { TransitState } from "./types.js";
 import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
+import { parseClockSpec } from "./clock.js";
+import { createDerivedWalking } from "./derived-walk.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
@@ -56,6 +58,12 @@ export interface TravelRoute {
   reverse?: boolean;
 }
 
+/**
+ * Picks how a party travels between places: the route named on the move, else a declared
+ * route for the pair, else (with no route named) a walk derived from the network.
+ */
+export type TravelResolver = (riders: readonly string[], from: string, to: string, route?: string) => TravelRoute | undefined;
+
 export interface CompiledTraceRuntime {
   clearance?: ClearanceWorld;
   initialPresence: Record<string, string>;
@@ -63,6 +71,8 @@ export interface CompiledTraceRuntime {
   transit: Map<string, TransitState>;
   /** The selected route and duration for a directional move. */
   travelRoutes: Map<string, TravelRoute>;
+  /** Declared routes first, then derived walks. */
+  travel: TravelResolver;
   initialState: Record<string, number>;
   placeIds: string[];
   ranges: Map<string, RangeSpec>;
@@ -256,11 +266,21 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     index(route.from, route.to);
     if (route.direction === "bidirectional") index(route.to, route.from, true);
   }
+  // A world that declares no walking speed walks only its declared routes, exactly as before.
+  const walks = simfile.movement?.walk_speed !== undefined || Object.values(simfile.actors ?? {}).some((actor) => actor.walk_speed !== undefined);
+  const derived = walks ? createDerivedWalking(simfile, parseClockSpec(simfile.clock).simPerTickSeconds) : undefined;
+  const travel: TravelResolver = (riders, from, to, route) => {
+    const declared = travelRoutes.get(routeKey(from, to, route));
+    if (declared || route !== undefined || !derived) return declared;
+    const walk = derived(riders, from, to);
+    return walk && { id: "", ticks: walk.ticks, walk: walk.walk };
+  };
   return {
     initialPresence: { ...simfile.presence },
     ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation) }),
     transit: new Map(),
     travelRoutes,
+    travel,
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
     ranges,

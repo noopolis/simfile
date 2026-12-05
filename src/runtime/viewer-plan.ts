@@ -79,9 +79,10 @@ const placePositions = (simfile: Simfile): Map<string, [number, number]> => {
   for (const [agent, node] of Object.entries(simfile.navigation?.foot_starts ?? {})) {
     mark(simfile.presence[agent], node);
   }
-  for (const [place, spots] of Object.entries(simfile.navigation?.foot_places ?? {})) {
-    for (const node of Object.values(spots)) mark(place, node);
+  for (const spots of Object.values(simfile.navigation?.foot_places ?? {})) {
+    for (const [place, node] of Object.entries(spots)) mark(place, node);
   }
+  for (const [place, spec] of Object.entries(simfile.places)) mark(place, spec.at);
   const result = new Map<string, [number, number]>();
   for (const [place, points] of ends) {
     result.set(place, [
