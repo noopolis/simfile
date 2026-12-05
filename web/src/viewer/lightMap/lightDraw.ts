@@ -124,17 +124,40 @@ const drawPlaces = (ctx: CanvasRenderingContext2D, input: LightDrawInput): Light
   return rects;
 };
 
+/** Above this many bodies, each draws as one short stroke in a single batched path. */
+export const batchedBodyLimit = 200;
+
 const drawBodies = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets["bodies"] => {
   const { agentScale, camera, frame, palette, selectedId, showLabels, theme } = input;
-  const halfLength = 10 * agentScale;
-  const halfWidth = 3.5 * agentScale;
+  const dense = frame.bodies.length > batchedBodyLimit;
+  const halfLength = (dense ? 4 : 10) * agentScale;
+  const halfWidth = (dense ? 1.4 : 3.5) * agentScale;
   const targets: Array<LightHitTargets["bodies"][number]> = [];
   for (const body of frame.bodies) {
     const [x, y] = toScreen(camera, body.x, body.y);
     targets.push({ halfLength, halfWidth, heading: body.heading, id: body.id, x, y, ...(body.nodeId ? { nodeId: body.nodeId } : {}) });
+  }
+  if (dense) {
+    ctx.beginPath();
+    for (const target of targets) {
+      const dx = Math.cos(target.heading) * halfLength;
+      const dy = -Math.sin(target.heading) * halfLength;
+      ctx.moveTo(target.x - dx, target.y - dy);
+      ctx.lineTo(target.x + dx, target.y + dy);
+    }
+    ctx.strokeStyle = palette.body;
+    ctx.lineWidth = halfWidth * 2;
+    ctx.lineCap = "round";
+    ctx.globalAlpha = 0.85;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  frame.bodies.forEach((body, index) => {
+    const target = targets[index]!;
     const selected = body.nodeId !== undefined && body.nodeId === selectedId;
+    if (dense && !selected) return;
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(target.x, target.y);
     ctx.rotate(-body.heading);
     ctx.beginPath();
     ctx.roundRect(-halfLength, -halfWidth, halfLength * 2, halfWidth * 2, halfWidth);
@@ -150,9 +173,9 @@ const drawBodies = (ctx: CanvasRenderingContext2D, input: LightDrawInput): Light
       ctx.font = `500 11px ${theme.mono}`;
       ctx.textAlign = "center";
       ctx.fillStyle = theme.faint;
-      ctx.fillText(body.label, x, y - halfWidth - 7);
+      ctx.fillText(body.label, target.x, target.y - halfWidth - 7);
     }
-  }
+  });
   return targets;
 };
 
@@ -164,7 +187,7 @@ const drawActors = (
   const count = frame.actors.length;
   const chips = count <= chipActorLimit;
   const radius = chips
-    ? Math.min(14, Math.max(8, camera.scale * 0.14)) * agentScale
+    ? Math.min(14, Math.max(5, camera.scale * 0.14)) * agentScale
     : Math.max(1.6, 2.6 * agentScale);
   const actorXY = new Float64Array(count * 2);
   const actorIds = frame.actors.map((actor) => actor.id);
@@ -210,9 +233,9 @@ const drawActors = (
         ctx.stroke();
         ctx.fillStyle = theme.ink;
       }
-      ctx.fillText(actor.initials, x, y + 0.5);
+      if (radius >= 7) ctx.fillText(actor.initials, x, y + 0.5);
     });
-    if (showLabels && count <= nameActorLimit) {
+    if (showLabels && count <= nameActorLimit && radius >= 9) {
       ctx.font = `500 11px ${theme.sans}`;
       ctx.fillStyle = theme.sub;
       ctx.textBaseline = "top";
