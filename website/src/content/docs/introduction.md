@@ -9,6 +9,16 @@ A world can stand on its own. The [live world on the front page](/) is a pure-YA
 
 Anything in a world can sense and act. The world's `grants` give each participant an entity, the senses it may read and the affordances it may use, so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
 
+<pre class="mermaid">
+flowchart TB
+  clock["clock: next tick"] --> generators["generators<br>in id order"]
+  generators --> variables["variables<br>measured, then derived"]
+  variables --> rules["rules<br>in id order"]
+  rules --> senses["senses<br>each participant reads<br>only what its grants allow"]
+  senses --> acts["acts<br>granted affordances"]
+  acts -- "land at the next tick" --> clock
+</pre>
+
 ## What has shipped
 
 The package covers the local instrument loop and keeps linked composition

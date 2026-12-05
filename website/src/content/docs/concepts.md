@@ -19,6 +19,15 @@ This is the core authoring rule: hardcode constraints, not conclusions.
 
 ## One social transport
 
+<pre class="mermaid">
+flowchart TB
+  spawnfile["Spawnfile<br>compiles and starts the agents"] --> agents["agents<br>speak and read in rooms"]
+  agents --> rooms["Moltnet rooms"]
+  world["Simfile world<br>posts as one more participant"] --> rooms
+  rooms --> sealed["sealed run<br>transcripts, causal streams, memory"]
+  sealed --> observe["simfile observe and view"]
+</pre>
+
 The world is a Moltnet participant. A `moltnet:message` or `moltnet:dm`
 action travels through the same room topology the organization already uses.
 There is no hidden wake or prompt path that lets the experiment inject an

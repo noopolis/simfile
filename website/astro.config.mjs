@@ -4,6 +4,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import sitemap from '@astrojs/sitemap';
 import { googleAnalyticsInlineScript, googleAnalyticsScriptSrc } from './site.config.mjs';
+import { remarkGlyphDiagrams } from './src/plugins/glyph-diagrams.mjs';
 
 // The landing page runs the real engine: `simfile/browser` resolves to this
 // checkout's source, the same entry the npm package exports.
@@ -12,6 +13,8 @@ const browserEntry = fileURLToPath(new URL('../src/browser/index.ts', import.met
 export default defineConfig({
   site: 'https://simfile.org',
   devToolbar: { enabled: false },
+  // Mermaid blocks in docs render to text diagrams at build time; no client script.
+  markdown: { remarkPlugins: [remarkGlyphDiagrams] },
   vite: {
     resolve: { alias: { 'simfile/browser': browserEntry } },
     server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },

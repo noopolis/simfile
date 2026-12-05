@@ -5,6 +5,13 @@ description: Reconcile sealed causal artifacts and re-derive memory and seed-spr
 
 `observe` turns a sealed run directory into an independently derived report. It reads the artifacts left by the world, Moltnet, Daimon, and Mneme; verifies the bytes declared by the manifest; reconciles their causal references; and writes one machine-readable result.
 
+<pre class="mermaid">
+flowchart LR
+  streams["causal streams<br>world, Moltnet, Daimon, Mneme"] --> verify["verify bytes<br>against manifest.json"]
+  verify --> reconcile["reconcile by event id,<br>sequence and causes"]
+  reconcile --> report["observe/report.json<br>chains, memory, seed spread"]
+</pre>
+
 ```bash
 simfile observe runs/<id>
 ```

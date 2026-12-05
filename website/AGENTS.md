@@ -13,6 +13,8 @@ Grotesque, `[ simfile ]` wordmark, one accent (Simfile purple `#7c5cff`).
 - `src/content/docs/` contains Starlight documentation pages.
 - `src/styles/` contains the tokens, fonts, landing and docs CSS.
 - `src/components/` contains the landing head and small Starlight overrides.
+- `src/plugins/` holds build-time Markdown plugins: Mermaid blocks in docs render
+  to text diagrams. Docs explain with diagrams, not console screenshots.
 - `scripts/generate-llms-txt.mjs` emits `llms.txt` and `llms-full.txt` after build.
 
 ## Rules
