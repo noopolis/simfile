@@ -110,19 +110,6 @@ reports, and optional patches to the authored world.
     ledger. Propagation mode is new code — small, but owned as invention, not
     absorption. The package must start by replacing something real.
 
-## Current State And Migration
-
-The scaffold in `simfile/src/` predates this design. Its shipped schema
-(`schema/model.ts`) still carries `actors`, `needs`, `traits`, `pressures`,
-string-valued effects, array-shaped sections, and a seedless clock — the exact
-vocabulary and shapes this design bans.
-
-That schema was never released, tagged, or published. `simfile_version: "0.1"`
-is therefore reclaimed by this design, not shared with the scaffold. The first
-implementation pass deletes the pre-design schema outright (no deprecation
-period), replaces it with the kernel schema, and lands the domain-noun lint in
-the same change so the old vocabulary cannot return.
-
 ## Core Principle
 
 Hardcode constraints, not conclusions.
@@ -917,6 +904,9 @@ reads) go unrecorded. World mechanics never use the operator channel.
 
 ## Command Set
 
+> **Planned, mostly not built.** The CLI today has only `validate`, `run`,
+> `recover`, `observe` and `view`. The rest of this section is design intent.
+
 The CLI should evolve in layers. All commands default to `./Simfile`.
 
 ### v0: Authoring
@@ -1449,27 +1439,6 @@ the runtime — the runtime-written sibling of the compile-written team-context
 files. Agents see raw values plus an optional authored `description:` per
 variable; interpretation is theirs. Reads remain unrecorded, per the ambient
 channel rule.
-
-## Documentation Plan
-
-Docs should mirror Spawnfile's clarity:
-
-- `README.md`: quickstart, boundary with Spawnfile, minimal example.
-- `docs/concepts/kernel.md`: the seven primitives.
-- `docs/concepts/channels.md`: world-to-agent channels and the perception rule.
-- `docs/concepts/governance.md`: ephemeral/proposed/canonical changes.
-- `docs/reference/schema.md`: full YAML reference — one canonical form.
-- `docs/reference/cli.md`: commands and exit codes.
-- `docs/reference/storage.md`: ledger backends, telemetry, run manifests.
-- `docs/guides/office-sim.md`: autonomous office example.
-- `docs/guides/brand-market-sim.md`: non-social market/brand fixture.
-- `docs/guides/control-sim.md`: controller/pawn two-org world.
-- `docs/guides/spawnfile-integration.md`: how to run with a Spawnfile org.
-- `docs/guides/git-traceability.md`: proposal branches and PR workflow.
-
-The genre guides are not decoration. They enforce the two-fixtures rule and
-keep the schema honest; the control guide exercises information-road authoring
-with zero schema additions.
 
 ## Testing Strategy
 

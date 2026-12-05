@@ -59,8 +59,8 @@ Skins live in both places with explicit precedence, highest first:
 whose `major.minor` it supports (currently `0.1`); a mismatched version falls
 back to the procedural default with a visible warning chip, never a partial
 load. Unknown keys warn and are ignored. Shared skins are npm packages
-(`@scope/skin-*`) whose root contains `skin.yaml`; `simfile skin validate`
-is the compatibility contract, and a skin that fails validation renders as if
+(`@scope/skin-*`) whose root contains `skin.yaml`; a planned `simfile skin validate`
+will be the compatibility contract, and a skin that fails validation renders as if
 absent.
 
 ### 1.4 Deep links: stable across re-exports, anchored on run_id + event_id

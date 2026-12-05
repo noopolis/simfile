@@ -7,8 +7,7 @@
 
 simfile design v0.1 · configuration reference · companion to the systems view
 
-This is the curated markdown form of the raw systems-view capture in `here.txt`.
-It keeps the explanatory structure but normalizes stale renderer/export terms to
+This is the curated markdown form of the systems view. It normalizes stale renderer/export terms to
 the current design in `DESIGN.md`.
 
 ## The Simfile, Explained In Place

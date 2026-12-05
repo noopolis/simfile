@@ -640,7 +640,7 @@ skins/city/
 └── README.md                 # license/source notes and intended genre
 ```
 
-Future skin authoring commands should be thin but real:
+Future skin authoring commands (planned; none exist yet) should be thin but real:
 
 ```bash
 simfile skin init city --template city
