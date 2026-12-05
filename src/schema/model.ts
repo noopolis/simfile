@@ -251,16 +251,44 @@ const simfileGeneratorDeterministicSchema = z.object({
   message: "deterministic generators require exactly one of delta, delta_eq, or set_eq"
 }).strict();
 
+// A distribution parameter: a constant or an `eq` expression read when the draw happens.
+const simfileDrawParameterSchema = z.union([z.number(), z.string().trim().min(1)]);
+
 const simfileGeneratorStochasticSchema = z.object({
   kind: z.literal("stochastic"),
   when: simfileWhenSchema.optional(),
   variable: simfileIdentifierSchema,
-  uniform: z.tuple([z.number(), z.number()])
+  uniform: z.tuple([z.number(), z.number()]).optional(),
+  normal: z.tuple([simfileDrawParameterSchema, simfileDrawParameterSchema]).optional(),
+  exponential: simfileDrawParameterSchema.optional()
+}).refine((value) => Number(value.uniform !== undefined) + Number(value.normal !== undefined)
+  + Number(value.exponential !== undefined) === 1, {
+  message: "stochastic generators require exactly one of uniform, normal, or exponential"
+}).strict();
+
+// A chain over states 0..n-1: row i holds the per-tick probability of moving from state i to each state j.
+// The diagonal is 0; staying is whatever probability remains.
+const simfileGeneratorMarkovSchema = z.object({
+  kind: z.literal("markov"),
+  when: simfileWhenSchema.optional(),
+  variable: simfileIdentifierSchema,
+  transitions: z.array(z.array(simfileDrawParameterSchema).min(2).max(16)).min(2).max(16)
+}).superRefine((value, context) => {
+  value.transitions.forEach((row, from) => {
+    if (row.length !== value.transitions.length) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["transitions", from],
+        message: "markov transitions must be a square matrix" });
+    } else if (row[from] !== 0) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["transitions", from, from],
+        message: "markov transitions keep 0 on the diagonal; staying is the remaining probability" });
+    }
+  });
 }).strict();
 
 export const simfileGeneratorSchema = z.union([
   simfileGeneratorDeterministicSchema,
-  simfileGeneratorStochasticSchema
+  simfileGeneratorStochasticSchema,
+  simfileGeneratorMarkovSchema
 ]);
 
 export const simfileRuleActionSchema = z.union([

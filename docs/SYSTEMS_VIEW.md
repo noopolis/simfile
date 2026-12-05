@@ -447,12 +447,15 @@ Fires once per active tick; lexicographic order; set-mode before delta-mode.
 
 | Key | Status | Meaning |
 |---|---|---|
-| `kind` | required | `deterministic`, `stochastic` |
+| `kind` | required | `deterministic`, `stochastic`, `markov` |
 | `when` | optional | the shared block, hold discipline: active every tick it is true — phase-, variable-, and event-gatable alike; omitted = every tick. No `during:` key exists |
 | `variable + delta` | det | constant integrator: adds `delta` each active tick |
 | `variable + delta_eq` | det | feedback integrator: expression over previous-tick values — the only home of loops |
 | `variable + set_eq` | det | pure signal `f(t, prev state)` — moons, seasons, tides; one set-writer per variable |
 | `uniform: [min, max]` | stoch | one draw per active tick from `SHA-256(run_seed:id:tick:draw)` — replays roll identically |
+| `normal: [mean, sd]` | stoch | one normal draw added per active tick; each parameter a number or `eq` |
+| `exponential: mean` | stoch | one exponential draw added per active tick; the mean a number or `eq` |
+| `transitions: [[...], ...]` | markov | square matrix of per-tick move chances (numbers or `eq`), 0 on the diagonal; sets the next state `0..n-1` |
 
 ### `rules.<id>`
 
