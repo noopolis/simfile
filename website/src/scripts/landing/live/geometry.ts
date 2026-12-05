@@ -3,7 +3,7 @@
 // is, plus the city plan the console draws, built by the same code the console uses.
 import { parseSimfileSource, readSimfileStreetNames } from '../../../../../src/schema/parse.ts';
 import { buildViewerPlan } from '../../../../../src/runtime/viewer-plan.ts';
-import type { PlanMapInput } from '../../../../../src/plan-map/index.ts';
+import { trackPath, type PlanMapInput, type TrackPath } from '../../../../../src/plan-map/index.ts';
 
 export type Pose = [number, number, number, number];
 
@@ -11,13 +11,15 @@ export interface Geometry {
   nodes: Pose[];
   links: [number, number][];
   lines: { id: string; stops: { id: string; path: Pose[] }[] }[];
-  bodies: Record<string, { size: [number, number, number] }>;
+  bodies: Record<string, { line?: string; size: [number, number, number] }>;
   places: Record<string, { label: string; square: boolean; at?: [number, number] }>;
   agents: string[];
   starts: Record<string, Pose>;
   rules: Record<string, string>;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   plan: PlanMapInput;
+  /** Each service line's track as one path, so vehicles are drawn on the rails. */
+  tracks: Record<string, TrackPath>;
 }
 
 type Gates = [number, number][] | undefined;
@@ -45,7 +47,7 @@ export const readGeometry = (source: string, files: Record<string, string> = {})
     id,
     stops: service.stops.map((stop) => ({ id: stop.id, path: stop.path.map(([, x, y, z, h]) => [x, y, z, h] as Pose) })),
   }));
-  const bodies = Object.fromEntries(Object.entries(simfile.bodies ?? {}).map(([id, body]) => [id, { size: body.size }]));
+  const bodies = Object.fromEntries(Object.entries(simfile.bodies ?? {}).map(([id, body]) => [id, { size: body.size, ...(body.service ? { line: body.service.line } : {}) }]));
 
   // A place sits where the walks that start or end there do.
   const ends: Record<string, [number, number][]> = {};
@@ -79,8 +81,9 @@ export const readGeometry = (source: string, files: Record<string, string> = {})
   const zs = [...nodes.map((n) => n[2]), ...lines.flatMap((l) => l.stops.flatMap((s) => s.path.map((p) => p[2])))];
   const plan: PlanMapInput = buildViewerPlan(simfile, readSimfileStreetNames(source, { files }))
     ?? { links: [], lines: [], nodes: [], places: [] };
+  const tracks = Object.fromEntries(plan.lines.map((line) => [line.id, trackPath(line.track)]));
   return {
-    nodes, links, lines, bodies, places, starts, rules, plan,
+    nodes, links, lines, bodies, places, starts, rules, plan, tracks,
     agents: Object.keys(simfile.presence).sort(),
     bounds: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) },
   };

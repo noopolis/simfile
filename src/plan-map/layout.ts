@@ -1,6 +1,8 @@
 import { deriveBlocks, type Bounds } from "./faces.js";
+import { placeUse, type FloorPlan, type PlaceUse } from "./floorplan.js";
 import { boxCorners, distance, type Box, type Point, type Segment } from "./geometry.js";
 import { sharedName, titleCase } from "./labels.js";
+import { buildingFrame, footprintFor, groundFrame, insideBox, placePlan, squareBox, type PlanFrame } from "./places.js";
 import { BuildingSites, lineStreets, SIDEWALK } from "./sites.js";
 
 /** What a city plan needs, in plan metres (x right, y down): a `ViewerPlan` fits as is. */
@@ -23,9 +25,14 @@ export interface MapStreet extends Segment {
 
 export interface MapPlace {
   readonly box: Box;
+  /** Where its floor plan sits on the map. */
+  readonly frame: PlanFrame;
   readonly id: string;
   readonly label: string;
+  /** A plausible plan from the place's use and footprint: presentation only. */
+  readonly plan: FloorPlan;
   readonly square: boolean;
+  readonly use: PlaceUse;
 }
 
 export interface MapStop {
@@ -57,53 +64,8 @@ export interface PlanMapLayout {
 const doorPath = 6;
 /** Half the width of the bed one track runs on, in metres. */
 export const trackBed = 1.7;
-const plazaReach = 12;
-const placeFrontage = 14;
-const placeDepth = 9;
-
-const plazaFor = (at: Point, nodes: readonly Point[]): Box => {
-  const near = nodes.filter((node) => distance(node, at) <= plazaReach);
-  const xs = [at[0], ...near.map((n) => n[0])];
-  const ys = [at[1], ...near.map((n) => n[1])];
-  const halfW = Math.max(7, (Math.max(...xs) - Math.min(...xs)) / 2 + 3);
-  const halfH = Math.max(7, (Math.max(...ys) - Math.min(...ys)) / 2 + 3);
-  return { angle: 0, cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, halfH, halfW };
-};
-
-const insideBox = (p: Point, box: Box): boolean => {
-  const dx = p[0] - box.cx;
-  const dy = p[1] - box.cy;
-  const c = Math.cos(box.angle);
-  const s = Math.sin(box.angle);
-  return Math.abs(dx * c + dy * s) <= box.halfW + 1e-9 && Math.abs(-dx * s + dy * c) <= box.halfH + 1e-9;
-};
-
-/**
- * A building for a place: the spot nearest its door, searched on a one metre
- * grid in both street orientations, that stands clear of every street, path
- * and track. A place with no clear spot keeps a footprint on its door.
- */
-const footprintFor = (at: Point, nearestAngle: number, sites: BuildingSites): Box => {
-  let best: Box | undefined;
-  let bestScore = Infinity;
-  for (let ring = 0; ring <= 18; ring += 1) {
-    for (let dx = -ring; dx <= ring; dx += 1) {
-      for (let dy = -ring; dy <= ring; dy += 1) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-        for (const turn of [0, Math.PI / 2]) {
-          const box: Box = { angle: nearestAngle + turn, cx: at[0] + dx, cy: at[1] + dy, halfH: placeDepth / 2, halfW: placeFrontage / 2 };
-          const score = Math.hypot(dx, dy) + turn * 0.3;
-          if (score < bestScore && sites.fits(box, 1)) {
-            best = box;
-            bestScore = score;
-          }
-        }
-      }
-    }
-    if (best && bestScore <= ring) break;
-  }
-  return best ?? { angle: nearestAngle, cx: at[0], cy: at[1], halfH: placeDepth / 2, halfW: placeFrontage / 2 };
-};
+/** Network points this close to a square belong to it while blocks are first found. */
+const squareReach = 16;
 
 const nameRuns = (points: readonly Point[], junctions: ReadonlySet<string>): Segment[] => {
   const pieces: Segment[] = [];
@@ -136,19 +98,7 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
     degree[link.to]! += 1;
     return true;
   });
-  const plazas = input.places.filter((place) => place.kind === "square").map((place) => ({ box: plazaFor(place.at, nodes), place }));
-  const roads: MapStreet[] = [];
-  const paths: MapStreet[] = [];
-  for (const link of links) {
-    const a = nodes[link.from]!;
-    const b = nodes[link.to]!;
-    const inPlaza = (p: Point) => plazas.some(({ box }) => insideBox(p, box));
-    const deadEnd = degree[link.from] === 1 ? a : degree[link.to] === 1 ? b : undefined;
-    const path = (deadEnd !== undefined && (distance(a, b) <= doorPath || inPlaza(deadEnd))) || (inPlaza(a) && inPlaza(b));
-    (path ? paths : roads).push({ a, b, width: link.width });
-  }
   const tracks = input.lines.flatMap((line) => line.track.filter((leg) => leg.length > 1).map((leg) => [...leg]));
-
   const everything = [...nodes, ...tracks.flat()];
   const xs = everything.map((p) => p[0]);
   const ys = everything.map((p) => p[1]);
@@ -159,6 +109,33 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   const pad = Math.max(30, Math.max(maxX - minX, maxY - minY) * 0.35);
   const frame: Bounds = { maxX: maxX + pad, maxY: maxY + pad, minX: minX - pad, minY: minY - pad };
   const onFrame = (p: Point) => p[0] === frame.minX || p[0] === frame.maxX || p[1] === frame.minY || p[1] === frame.maxY;
+
+  // A short dead end is a path to a door; links inside a square are paths across it.
+  const doorSpur = (link: { from: number; to: number }) => {
+    const a = nodes[link.from]!;
+    const b = nodes[link.to]!;
+    return (degree[link.from] === 1 || degree[link.to] === 1) && distance(a, b) <= doorPath;
+  };
+  const squares = input.places.filter((place) => place.kind === "square");
+  const nearSquare = (p: Point) => squares.some((place) => distance(p, place.at) <= squareReach);
+  const firstRoads = links.filter((link) => !doorSpur(link) && !nearSquare(nodes[link.from]!) && !nearSquare(nodes[link.to]!))
+    .map((link) => ({ a: nodes[link.from]!, b: nodes[link.to]! }));
+  const firstBlocks = deriveBlocks(firstRoads, frame).filter((block) => !block.some(onFrame));
+  const inset = Math.max(1.5, ...links.map((link) => link.width / 2)) + SIDEWALK + 0.3;
+  const plazas = squares.map((place) => ({ box: squareBox(place.at, nodes, firstBlocks, inset), place }));
+  const roads: MapStreet[] = [];
+  const paths: MapStreet[] = [];
+  for (const link of links) {
+    const a = nodes[link.from]!;
+    const b = nodes[link.to]!;
+    // A path into a square starts on the street beside it, a sidewalk and half a street out.
+    const reach = inset + 0.5;
+    const crossesPlaza = plazas.some(({ box }) =>
+      (insideBox(a, box) && insideBox(b, box, reach)) || (insideBox(b, box) && insideBox(a, box, reach)));
+    const deadEnd = degree[link.from] === 1 ? a : degree[link.to] === 1 ? b : undefined;
+    const inPlaza = deadEnd !== undefined && plazas.some(({ box }) => insideBox(deadEnd, box));
+    (doorSpur(link) || inPlaza || crossesPlaza ? paths : roads).push({ a, b, width: link.width });
+  }
   const blocks = deriveBlocks(roads, frame).filter((block) => !block.some(onFrame));
 
   const sites = new BuildingSites(frame);
@@ -167,10 +144,11 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   for (const leg of tracks) for (let i = 1; i < leg.length; i += 1) sites.keepClear({ a: leg[i - 1]!, b: leg[i]! }, trackBed + 0.9);
   for (const { box } of plazas) sites.keepPlaza(boxCorners(box));
 
+  // A building faces the street its door path joins, so only streets set its angle.
   const streetsNear = (at: Point): number => {
     let best = 0;
     let bestDistance = Infinity;
-    for (const road of [...roads, ...paths]) {
+    for (const road of roads.length ? roads : paths) {
       const d = Math.min(distance(road.a, at), distance(road.b, at), distance([(road.a[0] + road.b[0]) / 2, (road.a[1] + road.b[1]) / 2], at));
       if (d < bestDistance) {
         bestDistance = d;
@@ -182,13 +160,17 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   const places: MapPlace[] = [];
   for (const place of input.places) {
     const plaza = plazas.find((candidate) => candidate.place === place);
+    const use = placeUse(place.id, place.label, plaza !== undefined);
     if (plaza) {
-      places.push({ box: plaza.box, id: place.id, label: place.label, square: true });
+      const frame = groundFrame(plaza.box);
+      const crossing = paths.filter((path) => insideBox(path.a, plaza.box, 1) || insideBox(path.b, plaza.box, 1));
+      places.push({ box: plaza.box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, crossing), square: true, use });
       continue;
     }
-    const box = footprintFor(place.at, streetsNear(place.at), sites);
+    const box = footprintFor(place.at, streetsNear(place.at), sites, use);
     sites.add(box);
-    places.push({ box, id: place.id, label: place.label, square: false });
+    const frame = buildingFrame(box, place.at);
+    places.push({ box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, []), square: false, use });
   }
   const buildings = lineStreets(roads, sites, nodes.flat());
 

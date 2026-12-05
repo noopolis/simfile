@@ -216,7 +216,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
       filled = world.frames.length;
       fillBars();
     }
-    placed = place(view, frame, f);
+    placed = place(view, frame, f, geometry, surface.layout);
     drawWorld(ctx, surface, geometry, view, frame, placed, picked?.kind === 'event' ? undefined : picked);
     const pickKey = JSON.stringify(picked);
     if (k !== shownTick || pickKey !== shownPick) {

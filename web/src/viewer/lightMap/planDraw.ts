@@ -1,5 +1,5 @@
 import {
-  aroundMark, boxCorners, drawLabelPass, drawNorthArrow, drawRing, drawScaleBar, drawVehicle, drawWalkers, labelPriority,
+  aroundMark, boxCorners, drawArticulated, drawLabelPass, drawNorthArrow, drawRing, drawScaleBar, drawVehicle, drawWalkers, labelPriority,
   measureLabel, planMapStyle, scaleBarFor,
   type LabelInk, type LabelRequest, type Point, type WalkerState,
 } from "../../../../src/plan-map/index.js";
@@ -106,8 +106,13 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
     const target = bodies[index]!;
     const selected = body.nodeId !== undefined && body.nodeId === selectedId;
     if (dense && !selected) return;
-    drawVehicle(ctx, target.x, target.y, -body.heading, target.halfLength * 2, target.halfWidth * 2,
-      { body: palette.body, ...(selected ? { selected: theme.accentHi } : {}) });
+    const colors = { body: palette.body, ...(selected ? { selected: theme.accentHi } : {}) };
+    if (body.sections && !dense) {
+      const onScreen = (p: readonly [number, number]) => toScreen(camera, p[0], p[1]);
+      drawArticulated(ctx, body.sections.map((s) => ({ front: onScreen(s.front), rear: onScreen(s.rear) })), target.halfWidth * 2, colors);
+    } else {
+      drawVehicle(ctx, target.x, target.y, -body.heading, target.halfLength * 2, target.halfWidth * 2, colors);
+    }
     if (showLabels && frame.bodies.length <= 40) {
       const riders = body.riders ? ` · ${body.riders} aboard` : "";
       const reachY = Math.max(target.halfWidth, target.halfLength * Math.abs(Math.sin(body.heading))) + 3;
