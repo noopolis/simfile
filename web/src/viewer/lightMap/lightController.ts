@@ -201,6 +201,7 @@ export class LightMapController {
     this.targets = drawLightMap(this.context, {
       agentScale: this.view.agentScale,
       camera: this.camera,
+      dpr: this.dpr,
       frame: this.frame,
       ...(this.hover ? { hover: this.hover } : {}),
       palette: lightDataPalette(this.view.paletteId),

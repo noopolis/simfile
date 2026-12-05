@@ -141,6 +141,8 @@ button.hud-pill:hover { background: rgba(255, 255, 255, 0.07); color: var(--ink)
 .hud-legend i { display: inline-block; }
 .legend-moving { width: 8px; height: 8px; border-radius: 50%; background: var(--map-walker, var(--ink)); }
 .legend-resting { width: 8px; height: 8px; border-radius: 50%; border: 1.25px solid var(--map-rest, var(--accent-hi)); }
+.legend-waiting { width: 8px; height: 8px; border-radius: 50%; background: #f6c177; box-shadow: 0 0 0 3px rgba(246, 193, 119, 0.2); }
+.legend-home { width: 8px; height: 8px; border-radius: 50%; background: #7f8896; }
 .legend-body { width: 14px; height: 5px; border-radius: 3px; background: var(--map-body, var(--accent)); }
 .hud-legend .hud-hint { color: var(--faint); }
 

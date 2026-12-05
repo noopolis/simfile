@@ -148,7 +148,8 @@ export function LightMap({
         <div className="stage-hud-slot stage-hud-br">
           <div className="hud-legend" aria-label="Legend">
             <span><i className="legend-moving" aria-hidden="true" />moving</span>
-            <span><i className="legend-resting" aria-hidden="true" />at a place</span>
+            {plan ? <span><i className="legend-waiting" aria-hidden="true" />waiting</span> : null}
+            <span><i className={plan ? "legend-home" : "legend-resting"} aria-hidden="true" />at a place</span>
             {summary.bodies > 0 ? <span><i className="legend-body" aria-hidden="true" />body</span> : null}
             <span className="hud-hint">drag to pan · scroll to zoom</span>
           </div>

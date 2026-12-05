@@ -302,6 +302,8 @@ export interface ViewerPlan {
   links: Array<{ from: number; to: number; width: number }>;
   nodes: Array<[number, number]>;
   places: Array<{ at: [number, number]; id: string; kind: "room" | "square"; label: string; room_id: string }>;
+  /** Street names the map gives, each a line through its points. */
+  streets?: Array<{ name: string; points: Array<[number, number]> }>;
 }
 
 export type ViewerPlanPose = [number, number, number];

@@ -22,11 +22,15 @@ trace's spatial samples).
   coalesced animation frame per change, pointer pan, wheel zoom, hover and
   click. It never advances time.
 - `planScene.ts` and `planDraw.ts`: the city plan for worlds whose trace
-  carries `plan` (navigation): street bands at their recorded widths, tram
-  track bed and rails, stop marks, building footprints set back from their
-  door on the side clear of every street, plazas for squares, walkers moving
-  along their recorded trails and bodies as capsules at their declared size.
-  No place declares rooms or levels yet, so indoor places draw as footprints.
+  carries `plan` (navigation), drawn by the shared `src/plan-map/` renderer
+  (the same one simfile.org uses): blocks, cased streets at their recorded
+  widths, dashed paths, buildings for places beside their doors, plazas for
+  squares, generic seeded buildings, tram track with sleepers, shared
+  platforms and collision-avoided names (street names when the map gives
+  them). On top: occupancy counts by place names, vehicles at their declared
+  size, walkers as haloed dots by state along their recorded trails, a scale
+  bar and a north arrow. No place declares rooms or levels yet, so indoor
+  places draw as footprints.
 - `LightMap.tsx`: React wrapper with the metrics, controls and legend readouts,
   a slot for extra readouts (the world index chips) and one for a bottom card
   (the event at the cursor), plus a focus request that centres the map.

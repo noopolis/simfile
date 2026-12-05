@@ -1,3 +1,4 @@
+import { buildPlanMap, PlanMapBase, type PlanMapLayout } from "../../../../src/plan-map/index.js";
 import { priorSampleIndex } from "../spatialObjectModel.js";
 import type { ViewerPlan, ViewerPlanPose, ViewerPlanSample, ViewerSpatialSample } from "../types.js";
 import { emptyBounds, padBounds } from "./lightCamera.js";
@@ -13,98 +14,36 @@ import {
   type LightWorldInput,
 } from "./lightScene.js";
 
-/** Building footprint size in metres: frontage along the street, depth behind it. */
-const footprintFrontage = 14;
-const footprintDepth = 9;
-const plazaRadius = 8;
-const setback = 2.5;
-
-type Point = readonly [number, number];
-
 /** Plan y runs down the map; the light map's world y runs up, so flip it once here. */
 const toWorld = (point: readonly number[]): [number, number] => [point[0]!, -point[1]!];
 
-interface Segment {
-  readonly a: Point;
-  readonly b: Point;
+export interface PlanLayer {
+  /** The still map, drawn once per view and reused while time moves. */
+  readonly base: PlanMapBase;
+  readonly bodySizes: ReadonlyMap<string, readonly [number, number]>;
+  /** The city plan in plan metres (y down): blocks, streets, buildings, track, stops and names. */
+  readonly layout: PlanMapLayout;
+  readonly roomToPlace: ReadonlyMap<string, string>;
 }
-
-const closestOnSegment = (point: Point, segment: Segment): { distance: number; t: number } => {
-  const dx = segment.b[0] - segment.a[0];
-  const dy = segment.b[1] - segment.a[1];
-  const length2 = dx * dx + dy * dy || 1;
-  const t = Math.max(0, Math.min(1, ((point[0] - segment.a[0]) * dx + (point[1] - segment.a[1]) * dy) / length2));
-  const x = segment.a[0] + dx * t;
-  const y = segment.a[1] + dy * t;
-  return { distance: Math.hypot(point[0] - x, point[1] - y), t };
-};
 
 /**
- * An axis-aligned footprint set back from its door, on whichever side keeps
- * it farthest from every street band, so buildings line the streets instead
- * of sitting on them. Frontage runs along the street the footprint faces.
+ * The scene of a world with a street plan. The city plan is laid out by the
+ * shared plan-map module (the same one simfile.org draws), keyed by each
+ * place's viewer room id so selection and occupancy join directly; places in
+ * the scene are its building footprints in the light map's y-up metres.
  */
-export const footprintFor = (
-  at: Point,
-  segments: readonly Segment[],
-): { angle: number; center: [number, number]; halfH: number; halfW: number } => {
-  const candidates = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
-  let best = { angle: 0, center: [at[0], at[1]] as [number, number], halfH: footprintDepth / 2, halfW: footprintFrontage / 2 };
-  let bestClearance = -Infinity;
-  for (const [dx, dy] of candidates) {
-    const across = dx === 0;
-    const halfW = across ? footprintFrontage / 2 : footprintDepth / 2;
-    const halfH = across ? footprintDepth / 2 : footprintFrontage / 2;
-    const reach = across ? halfH : halfW;
-    const center: [number, number] = [at[0] + dx * (setback + reach), at[1] + dy * (setback + reach)];
-    let clearance = Infinity;
-    for (const segment of segments) {
-      clearance = Math.min(clearance, closestOnSegment(center, segment).distance - Math.min(halfW, halfH));
-    }
-    if (clearance > bestClearance + 1e-9) {
-      bestClearance = clearance;
-      best = { angle: 0, center, halfH, halfW };
-    }
-  }
-  return best;
-};
-
-export interface PlanLayer {
-  readonly bodySizes: ReadonlyMap<string, readonly [number, number]>;
-  readonly roomToPlace: ReadonlyMap<string, string>;
-  readonly streets: ReadonlyArray<Segment & { readonly width: number }>;
-  readonly stops: ReadonlyArray<{ readonly id: string; readonly x: number; readonly y: number }>;
-  readonly tracks: ReadonlyArray<ReadonlyArray<Point>>;
-}
-
 export const buildPlanStaticScene = (plan: ViewerPlan): LightStaticScene & { plan: PlanLayer } => {
-  const nodes = plan.nodes.map(toWorld);
-  const streets = plan.links.flatMap((link) => {
-    const a = nodes[link.from];
-    const b = nodes[link.to];
-    return a && b ? [{ a, b, width: link.width }] : [];
-  });
-  const tracks = plan.lines.flatMap((line) => line.track.map((leg) => leg.map(toWorld)));
-  const stops = plan.lines.flatMap((line) => line.stops.map((stop) => {
-    const [x, y] = toWorld(stop.at);
-    return { id: stop.id, x, y };
+  const layout = buildPlanMap({ ...plan, places: plan.places.map((place) => ({ ...place, id: place.room_id })) });
+  const places: LightPlace[] = layout.places.map((place) => ({
+    angle: -place.box.angle,
+    halfH: place.box.halfH,
+    halfW: place.box.halfW,
+    id: place.id,
+    label: place.label,
+    square: place.square,
+    x: place.box.cx,
+    y: -place.box.cy,
   }));
-  const places: LightPlace[] = plan.places.map((place) => {
-    const at = toWorld(place.at);
-    if (place.kind === "square") {
-      return { halfH: plazaRadius, halfW: plazaRadius, id: place.room_id, label: place.label, square: true, x: at[0], y: at[1] };
-    }
-    const footprint = footprintFor(at, streets);
-    return {
-      halfH: footprint.halfH,
-      halfW: footprint.halfW,
-      id: place.room_id,
-      label: place.label,
-      square: false,
-      x: footprint.center[0],
-      y: footprint.center[1],
-    };
-  });
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -115,8 +54,8 @@ export const buildPlanStaticScene = (plan: ViewerPlan): LightStaticScene & { pla
     minY = Math.min(minY, y - pad);
     maxY = Math.max(maxY, y + pad);
   };
-  for (const node of nodes) include(node[0], node[1], 2);
-  for (const leg of tracks) for (const point of leg) include(point[0], point[1], 2);
+  for (const node of plan.nodes) include(...toWorld(node), 2);
+  for (const leg of layout.tracks) for (const point of leg) include(...toWorld(point), 2);
   for (const place of places) include(place.x, place.y, Math.max(place.halfW, place.halfH));
   const bounds = Number.isFinite(minX) ? padBounds({ maxX, maxY, minX, minY }, 0.03, 2) : emptyBounds();
   return {
@@ -124,11 +63,10 @@ export const buildPlanStaticScene = (plan: ViewerPlan): LightStaticScene & { pla
     layout: { paths: [], rooms: [] },
     places,
     plan: {
+      base: new PlanMapBase(),
       bodySizes: new Map(plan.bodies.map((body) => [body.id, body.size] as const)),
+      layout,
       roomToPlace: new Map(plan.places.map((place) => [place.room_id, place.id] as const)),
-      stops,
-      streets,
-      tracks,
     },
     streets: [],
   };

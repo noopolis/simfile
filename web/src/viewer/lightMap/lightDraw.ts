@@ -2,11 +2,13 @@ import { gridStep, toScreen, type LightBounds, type LightCamera, type LightViewp
 import type { LightHit, LightHitTargets } from "./lightHitTest.js";
 import type { LightDataPalette, LightTheme } from "./lightPalette.js";
 import type { LightFrame, LightStaticScene } from "./lightScene.js";
-import { drawPlanGround } from "./planDraw.js";
+import { drawPlanMoment } from "./planDraw.js";
 
 export interface LightDrawInput {
   readonly agentScale: number;
   readonly camera: LightCamera;
+  /** Device pixel ratio, so hairlines and cached layers stay crisp. */
+  readonly dpr?: number;
   readonly frame: LightFrame;
   readonly hover?: LightHit;
   readonly palette: LightDataPalette;
@@ -94,7 +96,6 @@ const placeRect = (camera: LightCamera, place: LightStaticScene["places"][number
 
 const drawPlaces = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets["places"] => {
   const { camera, frame, scene, selectedId, showLabels, theme } = input;
-  const plan = scene.plan !== undefined;
   const rects: Array<LightHitTargets["places"][number]> = [];
   for (const place of scene.places) {
     const rect = placeRect(camera, place);
@@ -102,32 +103,32 @@ const drawPlaces = (ctx: CanvasRenderingContext2D, input: LightDrawInput): Light
     const selected = place.id === selectedId;
     const width = rect.hw * 2;
     const height = rect.hh * 2;
-    const radius = place.square ? Math.min(width, height) / 2 : Math.min(plan ? 3 : 8, width / 4, height / 4);
+    const radius = place.square ? Math.min(width, height) / 2 : Math.min(8, width / 4, height / 4);
     ctx.save();
     ctx.translate(rect.cx, rect.cy);
     ctx.rotate(-rect.angle);
     ctx.beginPath();
     ctx.roundRect(-rect.hw + 0.5, -rect.hh + 0.5, width - 1, height - 1, radius);
-    ctx.fillStyle = plan ? (place.square ? "#141723" : "#1a1d29") : theme.scene;
+    ctx.fillStyle = theme.scene;
     ctx.fill();
-    ctx.fillStyle = selected ? "rgba(124, 92, 255, 0.22)" : plan ? "rgba(124, 92, 255, 0.04)" : "rgba(124, 92, 255, 0.055)";
+    ctx.fillStyle = selected ? "rgba(124, 92, 255, 0.22)" : "rgba(124, 92, 255, 0.055)";
     ctx.fill();
-    ctx.strokeStyle = selected ? theme.accentHi : plan ? "rgba(255, 255, 255, 0.16)" : "rgba(168, 145, 255, 0.34)";
+    ctx.strokeStyle = selected ? theme.accentHi : "rgba(168, 145, 255, 0.34)";
     ctx.lineWidth = selected ? 1.5 : 1;
     ctx.setLineDash(place.square && !selected ? [3, 3] : []);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
     if (!showLabels && !selected) continue;
-    const label = plan ? place.label.toUpperCase() : place.label;
+    const label = place.label;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    ctx.font = plan ? `500 10px ${theme.mono}` : `500 12px ${theme.sans}`;
+    ctx.font = `500 12px ${theme.sans}`;
     ctx.fillStyle = selected ? theme.ink : theme.sub;
     ctx.fillText(label, rect.x0 + 1, rect.y0 - 6);
     const labelEnd = rect.x0 + 1 + ctx.measureText(label).width;
     const count = String(frame.occupancy.get(place.id) ?? 0);
-    ctx.font = `500 ${plan ? 10 : 11}px ${theme.mono}`;
+    ctx.font = `500 11px ${theme.mono}`;
     const countX = Math.max(rect.x1 - 1 - ctx.measureText(count).width, labelEnd + 8);
     ctx.fillStyle = count !== "0" ? theme.accentHi : theme.faint;
     ctx.fillText(count, countX, rect.y0 - 6);
@@ -202,10 +203,10 @@ const drawActors = (
 ): Pick<LightHitTargets, "actorIds" | "actorRadius" | "actorXY"> => {
   const { agentScale, camera, frame, palette, selectedId, showLabels, theme } = input;
   const count = frame.actors.length;
-  const chips = count <= chipActorLimit && input.scene.plan === undefined;
+  const chips = count <= chipActorLimit;
   const radius = chips
     ? Math.min(14, Math.max(5, camera.scale * 0.14)) * agentScale
-    : input.scene.plan ? Math.max(2.4, 3.4 * agentScale) : Math.max(1.6, 2.6 * agentScale);
+    : Math.max(1.6, 2.6 * agentScale);
   const actorXY = new Float64Array(count * 2);
   const actorIds = frame.actors.map((actor) => actor.id);
   frame.actors.forEach((actor, index) => {
@@ -237,16 +238,6 @@ const drawActors = (
     ctx.strokeStyle = palette.walker;
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    if (input.scene.plan && showLabels && count <= nameActorLimit) {
-      ctx.font = `500 10px ${theme.mono}`;
-      ctx.fillStyle = theme.sub;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      frame.actors.forEach((actor, index) => {
-        if (actor.placeId !== undefined || actor.id === selectedId || actor.id === input.hover?.id) return;
-        ctx.fillText(actor.label, actorXY[index * 2]! + radius + 5, actorXY[index * 2 + 1]! - radius - 3);
-      });
-    }
   } else {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -333,13 +324,19 @@ const describeHit = (input: LightDrawInput, hit: LightHit): string | undefined =
 
 /** Draws one moment of the world and returns where every mark landed, for hit testing. */
 export const drawLightMap = (ctx: CanvasRenderingContext2D, input: LightDrawInput): LightHitTargets => {
-  drawBackdrop(ctx, input);
-  drawCorners(ctx, input.camera, input.scene.bounds);
-  if (input.scene.plan) drawPlanGround(ctx, input, input.scene.plan);
-  else drawStreets(ctx, input);
-  const places = drawPlaces(ctx, input);
-  const bodies = drawBodies(ctx, input);
-  const actors = drawActors(ctx, input);
+  let places: LightHitTargets["places"];
+  let bodies: LightHitTargets["bodies"];
+  let actors: Pick<LightHitTargets, "actorIds" | "actorRadius" | "actorXY">;
+  if (input.scene.plan) {
+    ({ places, bodies, ...actors } = drawPlanMoment(ctx, input, input.scene.plan));
+  } else {
+    drawBackdrop(ctx, input);
+    drawCorners(ctx, input.camera, input.scene.bounds);
+    drawStreets(ctx, input);
+    places = drawPlaces(ctx, input);
+    bodies = drawBodies(ctx, input);
+    actors = drawActors(ctx, input);
+  }
   const tagFor = (hit: LightHit, accent: boolean) => {
     const text = describeHit(input, hit);
     if (text === undefined) return;
