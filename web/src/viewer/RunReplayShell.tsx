@@ -45,7 +45,7 @@ const ignoreSelection = (): void => {};
 type RightDrawer = RunDrawer;
 
 export function RunReplayShell() {
-  const { timeline, cursor, selection, activePanel, openPortals, loadError } = useTimelineStore();
+  const { timeline, cursor, selection, activePanel, openPortals, loadError, playing } = useTimelineStore();
   const { closeOnNarrow, navOpen: sidebarOpen, setNavOpen: setSidebarOpen } = useConsoleNav();
   const [mapView, setMapView] = useState<RunMapView>({ paletteId: "violet", showLabels: true });
   const [rightDrawer, setRightDrawer] = useState<RightDrawer>("none");
@@ -334,6 +334,7 @@ export function RunReplayShell() {
           hasActiveRun={hasActiveRun}
           hasCharts={hasCharts}
           hasSidebar={hasWorkspaceNav}
+          playing={playing}
           onSelectGroupBreadcrumb={activeGroup ? () => selectSimfileGroup(activeGroup.id) : undefined}
           onToggleCharts={() => toggleRightDrawer("charts")}
           onToggleDetails={() => toggleRightDrawer("details")}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+<path fill="#f2f2f4" d="M4 5H10V8H7V24H10V27H4ZM28 5H22V8H25V24H22V27H28Z"/>
+<g fill="#7c5cff">
+<rect x="13" y="13" width="6" height="6"/>
+<rect x="15" y="8" width="2" height="3"/>
+<rect x="15" y="21" width="2" height="3"/>
+<rect x="9" y="15" width="2" height="2"/>
+<rect x="21" y="15" width="2" height="2"/>
+</g>
+</svg>

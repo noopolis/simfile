@@ -1,0 +1,32 @@
+/* The seed-in-brackets mark. Brackets never move; while `.is-running` the stems
+   light in turn (N, E, S, W), the seed pulses and a dot steps out along each stem.
+   Transform and opacity only, one 1s cycle. Reduced motion shows the static mark. */
+.seed-mark { display: block; flex: none; }
+.seed-mark .sm-flash, .seed-mark .sm-dot, .seed-mark .sm-pulse { opacity: 0; }
+.seed-mark .sm-seed, .seed-mark .sm-dot, .seed-mark .sm-pulse { transform-box: fill-box; transform-origin: center; }
+.seed-mark.is-running .sm-stem { animation: sm-stem 1s linear infinite; }
+.seed-mark.is-running .sm-flash { animation: sm-flash 1s linear infinite; }
+.seed-mark.is-running .sm-dot { animation: sm-dot 1s linear infinite; }
+.seed-mark.is-running .sm-seed { animation: sm-seed 1s ease-in-out infinite; }
+.seed-mark.is-running .sm-pulse { animation: sm-pulse 1s ease-in-out infinite; }
+.seed-mark .sm-e { animation-delay: .25s !important; }
+.seed-mark .sm-s { animation-delay: .5s !important; }
+.seed-mark .sm-w { animation-delay: .75s !important; }
+.seed-mark .sm-n.sm-dot { --dx: 0px; --dy: -3px; }
+.seed-mark .sm-e.sm-dot { --dx: 2px; --dy: 0px; }
+.seed-mark .sm-s.sm-dot { --dx: 0px; --dy: 3px; }
+.seed-mark .sm-w.sm-dot { --dx: -2px; --dy: 0px; }
+@keyframes sm-stem { 0% { opacity: .3; } 6% { opacity: 1; } 24% { opacity: 1; } 40%, 100% { opacity: .3; } }
+@keyframes sm-flash { 0% { opacity: 0; } 6% { opacity: .85; } 24% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes sm-dot {
+  0% { opacity: 0; transform: translate(0, 0); }
+  6% { opacity: .9; }
+  40%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}
+@keyframes sm-seed { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes sm-pulse { 0%, 100% { opacity: 0; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .seed-mark, .seed-mark * { animation: none !important; }
+  .seed-mark .sm-stem { opacity: 1 !important; }
+  .seed-mark .sm-flash, .seed-mark .sm-dot, .seed-mark .sm-pulse { opacity: 0 !important; }
+}

@@ -34,6 +34,8 @@ export interface ConsoleTopbarProps {
   readonly actions?: ReactNode;
   readonly detailsOpen?: boolean;
   readonly kicker?: ReactNode;
+  /** Animate the brand mark: the simulation is playing or live. */
+  readonly markRunning?: boolean;
   readonly navOpen?: boolean;
   readonly onToggleDetails?: () => void;
   readonly onToggleNav?: () => void;
@@ -46,6 +48,7 @@ export function ConsoleTopbar({
   actions,
   detailsOpen = false,
   kicker,
+  markRunning = false,
   navOpen = false,
   onToggleDetails,
   onToggleNav,
@@ -68,7 +71,7 @@ export function ConsoleTopbar({
             <Icon name="sidebar" />
           </button>
         ) : null}
-        <Wordmark />
+        <Wordmark running={markRunning} />
         <span aria-hidden="true" className="console-divider">/</span>
         <div className="console-title-group">
           <h1 className="console-title">{title}</h1>

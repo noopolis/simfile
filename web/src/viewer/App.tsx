@@ -194,6 +194,7 @@ export const SimfileViewerApp = () => {
     <ConsoleTopbar
       detailsOpen={detailsOpen}
       kicker={kicker}
+      markRunning={livePlayback}
       {...(world ? { onToggleDetails: () => setDetailsOpen((open) => !open) } : {})}
       status={{ label: livePlayback ? "Live" : "Recorded replay", live: livePlayback }}
       title={title}

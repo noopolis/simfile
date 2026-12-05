@@ -9,6 +9,7 @@ export function RunReplayTopbar({
   hasActiveRun,
   hasCharts = false,
   hasSidebar,
+  playing = false,
   onSelectGroupBreadcrumb,
   onToggleCharts,
   onToggleDetails,
@@ -27,6 +28,7 @@ export function RunReplayTopbar({
   hasActiveRun: boolean;
   hasCharts?: boolean;
   hasSidebar: boolean;
+  playing?: boolean;
   onSelectGroupBreadcrumb?: () => void;
   onToggleCharts?: () => void;
   onToggleDetails: () => void;
@@ -64,6 +66,7 @@ export function RunReplayTopbar({
       )}
       detailsOpen={detailsOpen}
       {...(kicker ? { kicker } : {})}
+      markRunning={playing || live}
       navOpen={sidebarOpen}
       {...(hasActiveRun && runMeta ? { onToggleDetails } : {})}
       {...(hasSidebar ? { onToggleNav: onToggleSidebar } : {})}

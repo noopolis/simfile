@@ -62,6 +62,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   const canvas = el<HTMLCanvasElement>(root, 'canvas');
   const ctx = canvas.getContext('2d')!;
   const play = el<HTMLButtonElement>(root, 'play');
+  const mark = el(root, 'mark');
   const scrub = el<HTMLInputElement>(root, 'scrub');
   const clock = el(root, 'clock');
   const seedLabel = el(root, 'seed');
@@ -69,7 +70,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   const yaml = el(root, 'yaml');
   const barsRoot = el(root, 'bars');
   const lines = example.source.split('\n');
-  el(root, 'status').innerHTML = '<span class="dot live"></span>live in this page';
+  el(root, 'status').textContent = 'live in this page';
   el(root, 'dot').classList.add('live');
   el(root, 'end').textContent = `tick ${TICKS - 1}`;
   root.classList.add('running');
@@ -133,6 +134,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     playing = on;
     play.textContent = on ? 'pause' : 'play';
     play.setAttribute('aria-pressed', String(on));
+    mark.querySelector('.seed-mark')?.classList.toggle('is-running', on);
   };
   setPlaying(playing);
 
