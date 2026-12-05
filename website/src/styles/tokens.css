@@ -1,0 +1,32 @@
+/* Noopolis identity tokens for Simfile, shared by the landing page and the docs.
+   Neutral base with one accent, Simfile purple: it marks labels, active rows,
+   selections and the live world. Buttons and headlines stay neutral. */
+@import './fonts.css';
+
+:root {
+  color-scheme: dark;
+  --bg: #08090a;
+  --panel: #0e1012;
+  --panel-2: #14171a;
+  --line: #1e2226;
+  --line-2: #2b3036;
+  --ink: #eef1f4;
+  --text: #b4bbc4;
+  --head: #7d858d;
+  --sub: #9aa1a9;
+  --mute: #8a929a;
+  /* --faint is decorative only. */
+  --faint: #5b636b;
+  --accent: #f4f5f6;
+  --on-accent: #08090a;
+  --sig: #7c5cff;
+  --sig-hi: #a891ff;
+  --sig-dim: #2e2366;
+  --amber: #f5c451;
+  --display: "Bricolage Grotesque", "Bricolage Fallback", system-ui, sans-serif;
+  --sans: "Geist", "Geist Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", "SF Mono", Menlo, Consolas, ui-monospace, monospace;
+}
+
+::selection { background: var(--sig); color: var(--ink); }
+::-moz-selection { background: var(--sig); color: var(--ink); }

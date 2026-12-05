@@ -1,40 +1,66 @@
 // @ts-check
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import sitemap from '@astrojs/sitemap';
 import { googleAnalyticsInlineScript, googleAnalyticsScriptSrc } from './site.config.mjs';
 
+// The landing page runs the real engine: `simfile/browser` resolves to this
+// checkout's source, the same entry the npm package exports.
+const browserEntry = fileURLToPath(new URL('../src/browser/index.ts', import.meta.url));
+
 export default defineConfig({
   site: 'https://simfile.org',
+  devToolbar: { enabled: false },
+  vite: {
+    resolve: { alias: { 'simfile/browser': browserEntry } },
+    server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
+  },
   integrations: [
-    sitemap({
-      filter: (page) => !page.endsWith('/city-lab/'),
-    }),
+    sitemap(),
     starlight({
       title: 'Simfile',
-      description: 'Deterministic simulation worlds for agentic organizations.',
-      head: [
-        {
-          tag: 'script',
-          attrs: {
-            async: true,
-            src: googleAnalyticsScriptSrc(),
-          },
-        },
-        {
-          tag: 'script',
-          content: googleAnalyticsInlineScript(),
-        },
-      ],
+      description: 'Declare a world in one file, run it the same way from a seed, and measure what happens.',
       components: {
-        Header: './src/components/DocsHeader.astro',
+        ThemeProvider: './src/components/ThemeProvider.astro',
         ThemeSelect: './src/components/EmptyThemeSelect.astro',
         SiteTitle: './src/components/SiteTitle.astro',
       },
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/noopolis/simfile' },
       ],
+      head: [
+        { tag: 'link', attrs: { rel: 'preload', href: '/fonts/geist-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: true } },
+        { tag: 'meta', attrs: { name: 'theme-color', content: '#08090a' } },
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://simfile.org/og.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://simfile.org/og.png' } },
+        { tag: 'link', attrs: { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' } },
+        { tag: 'script', attrs: { async: true, src: googleAnalyticsScriptSrc() } },
+        { tag: 'script', content: googleAnalyticsInlineScript() },
+      ],
       customCss: ['./src/styles/custom.css'],
+      expressiveCode: {
+        themes: ['github-dark'],
+        styleOverrides: {
+          borderRadius: '10px',
+          borderColor: '#2b3036',
+          codeBackground: '#050607',
+          codeFontFamily: '"Geist Mono", ui-monospace, monospace',
+          uiFontFamily: '"Geist Mono", ui-monospace, monospace',
+          frames: {
+            editorTabBarBackground: '#0e1012',
+            editorActiveTabBackground: '#050607',
+            editorActiveTabIndicatorTopColor: '#7c5cff',
+            terminalTitlebarBackground: '#0e1012',
+            terminalBackground: '#050607',
+            frameBoxShadowCssValue: 'none',
+            inlineButtonBorder: '#2b3036',
+          },
+        },
+      },
       sidebar: [
         {
           label: 'Getting Started',
@@ -48,7 +74,7 @@ export default defineConfig({
           label: 'Guides',
           items: [
             { label: 'Run-Replay Viewer', slug: 'guides/viewer' },
-            { label: 'Memetics Experiment', slug: 'guides/memetics' },
+            { label: 'Does a secret spread?', slug: 'guides/memetics' },
             { label: 'Observe', slug: 'guides/observe' },
             { label: 'Spawnfile Integration', slug: 'guides/spawnfile-integration' },
             { label: 'Presentation Packs', slug: 'guides/skins' },

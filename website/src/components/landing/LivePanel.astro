@@ -1,0 +1,44 @@
+---
+// The live world: the example Simfile on the left, the engine running it on the right.
+// `scripts/landing/live/` loads `simfile/browser` and steps this exact file.
+import source from '../../../../examples/tram-street/Simfile?raw';
+import { yamlLine } from './highlight';
+const lines = source.trimEnd().split('\n');
+const SOURCE_URL = 'https://github.com/noopolis/simfile/blob/main/examples/tram-street/Simfile';
+---
+<section id="world" class="world-demo br" data-live aria-label="A Simfile world running live in this page">
+  <div class="demo-panels">
+    <div class="demo-file">
+      <div class="demo-bar">
+        <a class="file-title" href={SOURCE_URL} rel="noopener">examples/tram-street/Simfile</a>
+        <small>pure YAML, no dynamics</small>
+      </div>
+      <pre data-yaml aria-label="The tram-street Simfile">{lines.map((text, i) => (
+        <span class="source-line" data-line={i}><span class="n" aria-hidden="true">{i + 1}</span><Fragment set:html={yamlLine(text)} /></span>
+      ))}</pre>
+    </div>
+    <div class="demo-run">
+      <div class="demo-bar">
+        <span class="run-status" data-status>loading the engine</span>
+        <span class="seed">seed <b data-seed>tram-street-1</b> <button type="button" data-reseed>new seed</button></span>
+      </div>
+      <canvas data-canvas aria-label="Map of the street: walkers, tram stops and the tram" role="img"></canvas>
+      <div class="controls">
+        <button type="button" class="play" data-play aria-pressed="false">play</button>
+        <input type="range" min="0" max="79" value="0" step="1" data-scrub aria-label="Tick" />
+        <span class="clock" data-clock>tick 0 / 80</span>
+      </div>
+      <div class="causes">
+        <div class="events">
+          <span class="label">events</span>
+          <ol data-events></ol>
+        </div>
+        <div class="why" data-why aria-live="polite"><p class="hint">Click a walker, the tram or an event to see what caused it.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="demo-foot">
+    <span>The engine runs in this tab through <a href="/reference/browser/">simfile/browser</a>. Nothing is prerecorded.</span>
+    <a href="https://github.com/noopolis/simfile/tree/main/examples/tram-street" rel="noopener">Run it locally</a>
+  </div>
+</section>

@@ -36,7 +36,7 @@ await writeFile(
   [
     '# Simfile',
     '',
-    'Simfile declares deterministic simulation worlds for agentic organizations.',
+    'Simfile declares a world in one file, repeats its mechanics exactly from a seed, records the causes of every change, and measures the run.',
     '',
     ...docs.map((doc) => `- ${doc.title}: ${docRoute(doc.path)}`),
     '',

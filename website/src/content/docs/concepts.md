@@ -24,7 +24,7 @@ action travels through the same room topology the organization already uses.
 There is no hidden wake or prompt path that lets the experiment inject an
 answer directly into an agent.
 
-That is especially important for memetics. A kickoff can ask Eleanor to discuss an office rollout, but it must not contain the seeded name. If the name appears, the evidence must come from the agent's recorded utterance or memory, not the instrument's own message.
+That matters when you measure spread. A kickoff can ask Eleanor to discuss an office rollout, but it must not contain the seeded name. If the name appears, the evidence must come from the agent's recorded utterance or memory, not the instrument's own message.
 
 ## Two run records
 

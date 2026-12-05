@@ -1,11 +1,15 @@
 ---
-title: Memetics Experiment
-description: Reproduce and read the seeded-secret experiment without confusing the instrument, the controls, or the evidence.
+title: Does a secret spread?
+description: One example experiment with real agents in a Simfile world, what it showed, and what it has not shown yet.
 ---
 
-The flagship experiment asks one narrow question: can a fact placed in one agent's private memory reach another agent without a scripted handoff?
+This is one example of what you can measure with real agents in a Simfile world. It asks a narrow question: can a fact placed in one agent's private memory reach another agent without a scripted handoff?
 
-The supported real-engine result is yes. In five independent Grok runs, the fact surfaced from Eleanor's memory into the room and Sam subsequently uttered it: 5/5 reach to the one eligible non-seed agent.
+In five independent runs with Grok agents, it did. The fact surfaced from Eleanor's memory into the room and Sam then said it: 5/5 runs reached the one other agent.
+
+**There is no working control yet.** The control arm, with no secret in memory, completed zero agent turns in every captured attempt, so it says nothing about how an unseeded team behaves. Until it is rerun to a healthy completion, the result shows that a seeded fact can spread, not that it spreads more than chance would allow.
+
+The agents' words are recorded, not repeated: replaying a run shows what they said, and a new run can go differently.
 
 ![The Simfile viewer showing the seeded idea reaching a second agent.](/shots/viewer-memetics.png)
 
@@ -62,7 +66,7 @@ The captured evidence is not equally strong across all three arms:
 
 - **Seeded:** five real-Grok runs completed. Sam reached the exact token in 5/5; all five recorded exact-match fidelity `1`, no incomplete causal chains, and no failures.
 - **Replacement:** three captured real-Grok runs carried Marcus to Sam, while Rosa was absent from their raw transcripts. For a clean rerun, pin `tokenSet` to `['Marcus Chen']` and inspect Rosa separately as a contamination check.
-- **Unseeded:** the currently captured real-engine attempts contain no Rosa, but they also completed zero agent turns after engine max-turn exhaustion. They are failed attempts, not a valid negative control. Rerun this arm to a healthy completion before claiming that the unseeded behavioral control held.
+- **Unseeded:** the captured real-engine attempts completed zero agent turns after engine max-turn exhaustion. They contain no Rosa because nobody spoke. They are failed attempts, not a negative control. Rerun this arm to a healthy completion before claiming that the unseeded behavioral control held.
 
 The replacement arm is positive evidence that the harness is responsive to the memory content rather than hard-coded to Rosa. The unseeded arm remains a necessary design control, with an honest outstanding rerun.
 

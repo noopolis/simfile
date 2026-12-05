@@ -1,0 +1,60 @@
+---
+// Landing <head>: metadata, link previews, icons, fonts and structured data.
+import { googleAnalyticsInlineScript, googleAnalyticsScriptSrc } from '../../site.config.mjs';
+const TITLE = 'Simfile | Declare a world. Measure what happens.';
+const DESCRIPTION =
+  'Write a world in one file: clock, rules, places, transport and crowds. The mechanics repeat exactly from a seed, every event records its causes, and probes measure the run.';
+const OG_ALT = 'Simfile: declare a world, measure what happens.';
+const NOOPOLIS = { '@type': 'Organization', name: 'Noopolis', url: 'https://github.com/noopolis' };
+const structured = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', name: 'Simfile', url: 'https://simfile.org/', description: DESCRIPTION },
+    {
+      '@type': 'SoftwareSourceCode',
+      name: 'Simfile',
+      description: 'An open-source world format and engine: declare a world in one file, run it from a seed, and measure it with probes and recorded causes.',
+      url: 'https://github.com/noopolis/simfile',
+      codeRepository: 'https://github.com/noopolis/simfile',
+      license: 'https://opensource.org/licenses/MIT',
+      programmingLanguage: 'TypeScript',
+      author: NOOPOLIS,
+    },
+  ],
+};
+---
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<script async src={googleAnalyticsScriptSrc()}></script>
+<script is:inline set:html={googleAnalyticsInlineScript()} />
+<title>{TITLE}</title>
+<meta name="description" content={DESCRIPTION} />
+<link rel="canonical" href="https://simfile.org/" />
+<link rel="sitemap" href="/sitemap-index.xml" />
+<meta name="theme-color" content="#08090a" />
+<meta name="author" content="Noopolis" />
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Simfile" />
+<meta property="og:title" content={TITLE} />
+<meta property="og:description" content={DESCRIPTION} />
+<meta property="og:url" content="https://simfile.org/" />
+<meta property="og:image" content="https://simfile.org/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={OG_ALT} />
+<meta property="og:locale" content="en_US" />
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={TITLE} />
+<meta name="twitter:description" content={DESCRIPTION} />
+<meta name="twitter:image" content="https://simfile.org/og.png" />
+<meta name="twitter:image:alt" content={OG_ALT} />
+
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+<link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+<script type="application/ld+json" set:html={JSON.stringify(structured)} />

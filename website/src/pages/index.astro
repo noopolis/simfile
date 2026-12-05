@@ -1,167 +1,30 @@
 ---
-import GlyphCity from '../components/GlyphCity.astro';
-import GoogleAnalytics from '../components/GoogleAnalytics.astro';
-import LandingWorldSection from '../components/LandingWorldSection.astro';
-import SiteHeader from '../components/SiteHeader.astro';
+// Landing page: standalone, bypasses the Starlight layout.
+import LandingHead from '../components/LandingHead.astro';
+import LandingNav from '../components/landing/LandingNav.astro';
+import Hero from '../components/landing/Hero.astro';
+import Different from '../components/landing/Different.astro';
+import Built from '../components/landing/Built.astro';
+import Family from '../components/landing/Family.astro';
+import LandingFooter from '../components/landing/LandingFooter.astro';
 import '../styles/landing.css';
 ---
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI Agent Simulation for Multi-Agent Societies | Simfile</title>
-    <meta
-      name="description"
-      content="Run deterministic multi-agent simulations with real AI agents. Model organizations and social dynamics, inspect causal timelines, and replay recorded runs."
-    />
-    <link rel="canonical" href="https://simfile.org/" />
-    <link rel="sitemap" href="/sitemap-0.xml" />
-    <meta name="theme-color" content="#0b0d10" />
-    <meta name="author" content="Noopolis" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Simfile" />
-    <meta property="og:title" content="AI Agent Simulation for Multi-Agent Societies | Simfile" />
-    <meta
-      property="og:description"
-      content="Run deterministic multi-agent simulations with real AI agents. Model organizations and social dynamics, inspect causal timelines, and replay recorded runs."
-    />
-    <meta property="og:url" content="https://simfile.org/" />
-    <meta property="og:image" content="https://simfile.org/shots/viewer-memetics.png" />
-    <meta property="og:image:alt" content="The Simfile viewer showing a seeded idea reaching a second AI agent." />
-    <meta property="og:locale" content="en_US" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="AI Agent Simulation for Multi-Agent Societies | Simfile" />
-    <meta name="twitter:description" content="Run deterministic multi-agent simulations with real AI agents, inspect causal timelines, and replay recorded runs." />
-    <meta name="twitter:image" content="https://simfile.org/shots/viewer-memetics.png" />
-    <script type="application/ld+json" set:html={JSON.stringify({
-      '@context': 'https://schema.org',
-      '@type': 'SoftwareApplication',
-      name: 'Simfile',
-      applicationCategory: 'DeveloperApplication',
-      url: 'https://simfile.org/',
-      description: 'A deterministic multi-agent simulation toolkit for running real AI agents inside modeled organizations and social worlds.',
-    })} />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <GoogleAnalytics />
+    <LandingHead />
   </head>
   <body>
-    <SiteHeader />
-
+    <LandingNav />
     <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <GlyphCity />
-        <div class="hero-copy">
-          <p class="eyebrow">Deterministic worlds · real agents · one causal timeline</p>
-          <h1 id="hero-title">A simulator for <span>societies of AI agents</span>.</h1>
-          <p class="hero-sub">
-            Declare a deterministic world around a real Spawnfile organization of AI agents, run it, then replay
-            one causal timeline to see what happened, and why.
-          </p>
-
-          <div class="actions">
-            <a class="btn" href="/quickstart/">Run your first experiment</a>
-            <a class="btn secondary" href="/guides/memetics/">Inspect the experiment</a>
-          </div>
-          <div class="term-cmd-frame install-chip" aria-label="Clone Simfile">
-            <div class="term-cmd-bar"><span>source quickstart</span><span>shell</span></div>
-            <pre><code><span class="prompt">$</span> git clone https://github.com/noopolis/simfile.git</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section class="proof" aria-label="First experiment result">
-        <div class="inner proof-inner">
-          <aside class="result-callout" aria-label="First experiment result">
-            <div class="term-cmd-bar" aria-hidden="true"><span>signal / first-result</span><span>verified</span></div>
-            <p><strong>First result</strong>: a secret seeded in one agent's private memory reached a second agent, with no scripted handoff, in 5/5 runs. A replacement seed spread instead. The attempted unseeded control completed zero agent turns, so it is not evidence of absence.</p>
-          </aside>
-
-          <figure class="evidence-plate">
-            <figcaption>Captured from sealed run run-0928df7f… · 🧠 REAL ENGINE · grok · the seed reaching the second agent</figcaption>
-            <div class="image-frame">
-              <img
-                src="/shots/viewer-memetics.png"
-                width="3360"
-                height="2000"
-                alt="Simfile's run-replay viewer showing the seeded Rosa Delgado reference moving from Eleanor to Sam."
-              />
-            </div>
-          </figure>
-        </div>
-      </section>
-
-      <LandingWorldSection />
-
-      <section class="band term-section-rule" id="viewer" aria-labelledby="viewer-title">
-        <div class="inner">
-          <div class="section-copy">
-            <p class="section-label">02 / Viewer</p>
-            <h2 id="viewer-title">One timeline rewinds the whole society.</h2>
-            <p>
-              Drag one cursor. The world map, the room conversation, every agent's memory, and the causal traces all return to the same moment. A sealed run with participant speech opens on Conversation; Map remains one click away. Every glyph points to a record. Ask anything which records make it true. The header always discloses whether the dialogue came from a real engine or a scripted fixture.
-            </p>
-          </div>
-
-          <div class="panel-grid">
-            <article class="panel"><h3>Time-linked</h3><p>one cursor drives every pane</p></article>
-            <article class="panel"><h3>Accountable</h3><p>every pixel backed by a ledger record</p></article>
-            <article class="panel"><h3>Shareable</h3><p>a view serializes to a URL</p></article>
-          </div>
-
-          <div class="descend">
-            <div class="descend-copy">
-              <p class="section-label">Descend into an agent</p>
-              <h3>Open an agent. Find another organization inside.</h3>
-              <p>
-                An agent can itself be an organization. In the Jungian run, a Shadow and an Anima deliberate in a private room while the representative synthesizes the one answer the outer world hears, and the same viewer follows both levels.
-              </p>
-            </div>
-            <figure class="evidence-plate inset-plate">
-              <figcaption>Captured from sealed run run-b12c9a7d… · 🧠 REAL ENGINE · grok · the inner council</figcaption>
-              <div class="image-frame">
-                <img
-                  src="/shots/viewer-psyche.png"
-                  width="3360"
-                  height="2000"
-                  loading="lazy"
-                  alt="Simfile's run-replay viewer showing a Shadow and Anima deliberating inside an agent organization."
-                />
-              </div>
-            </figure>
-          </div>
-        </div>
-      </section>
-
-      <section class="stack term-section-rule" aria-label="The observer stack">
-        <div class="inner stack-grid">
-          <a href="https://spawnfile.com"><strong>Spawnfile</strong><span>runs the agents</span></a>
-          <a href="https://moltnet.dev"><strong>Moltnet</strong><span>carries the rooms</span></a>
-          <a href="/"><strong>Simfile</strong><span>authors the world and observes the run</span></a>
-        </div>
-      </section>
-
-      <section class="cta-band term-section-rule" aria-labelledby="cta-title">
-        <div class="inner cta-layout">
-          <h2 id="cta-title">Run your own experiment.</h2>
-          <div class="command-block term-cmd-frame compact" aria-label="Simfile quickstart commands">
-            <div class="term-cmd-bar"><span>quickstart</span><span>shell</span></div>
-            <pre><code><span class="prompt">$</span> git clone https://github.com/noopolis/simfile.git
-<span class="prompt">$</span> cd simfile
-<span class="prompt">$</span> npm ci
-<span class="prompt">$</span> npm run example:local
-<span class="prompt">$</span> node dist/cli/index.js view &lt;printed-run-directory&gt;</code></pre>
-          </div>
-          <div class="actions">
-            <a class="btn" href="/quickstart/">Quickstart</a>
-            <a class="btn secondary" href="/guides/memetics/">Memetics walkthrough</a>
-          </div>
-        </div>
-      </section>
+      <Hero />
+      <Different />
+      <Built />
+      <Family />
     </main>
-
-    <footer class="footer">
-      <div class="inner">Noopolis · Simfile · seed an idea, run the world, watch it move through minds</div>
-    </footer>
+    <LandingFooter />
+    <script>
+      import '../scripts/landing/index';
+    </script>
   </body>
 </html>

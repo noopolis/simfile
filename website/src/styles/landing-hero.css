@@ -1,0 +1,27 @@
+/* The first screen: headline, intro, copy actions, and the live world below them. */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-height: calc(100vh - var(--nav-total));
+  min-height: calc(100dvh - var(--nav-total));
+  padding-block: clamp(1rem, 3.2vh, 2.75rem);
+}
+.hero > .wrap { min-width: 0; }
+.hero h1 { overflow-wrap: anywhere; font-size: clamp(2.4rem, 4.6vw, 4.1rem); line-height: .99; max-width: 13em; }
+.hero .intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem 2rem; margin-top: 1rem; }
+.hero .sub { margin: 0; line-height: 1.5; max-width: 40rem; font-size: 1rem; }
+
+@media (min-width: 90rem) and (min-height: 56rem) {
+  .hero h1 { font-size: clamp(4.1rem, 4.6vw, 4.8rem); }
+}
+@media (width < 47rem) {
+  :root { --nav-content: 3rem; }
+  .hero h1 { font-size: clamp(2.12rem, 8.4vw, 3.3rem); }
+  .hero .intro { margin-top: .68rem; gap: .72rem; }
+  .hero .sub { font-size: 1rem; line-height: 1.45; }
+}
+@media (max-width: 25rem) {
+  .hero .prompt-full { display: none; }
+  .hero .prompt-compact { display: inline; }
+}
