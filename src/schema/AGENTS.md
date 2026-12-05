@@ -11,11 +11,15 @@ This folder owns the public Simfile v0.1 validation surface.
 - `actors.ts` holds top-level `movement` (`walk_speed`, 0.3 to 3 m/s) and `actors`
   (each actor's own `walk_speed`, `policy`, `grants` and `goals`).
 - `goals.ts` holds the goal record, the closed actor senses (`sense:agenda`,
-  `sense:here`) and affordances (`affordance:go`), and `policies` with the one
-  built-in kind, `goal_seeker`, and its closed parameters.
-- `goals-semantic.ts` checks actors against policies, places and grants: a
-  policy that reads a sense or uses an affordance its actor is not granted is
-  refused.
+  `sense:here`, `sense:instrument/<id>`) and affordances (`affordance:go`), and
+  `policies` with the one built-in kind, `goal_seeker`, and its closed
+  parameters (`estimate: planner` names its `planner`).
+- `instruments.ts` holds top-level `instruments`: the one kind,
+  `route_planner`, with `latency`, `refresh` and `error`.
+- `goals-semantic.ts` checks actors against policies, places, instruments and
+  grants: a policy that reads a sense (its planner's included) or uses an
+  affordance its actor is not granted is refused, as is a grant or policy
+  naming an undeclared instrument.
 - `walking.ts` answers, from the source alone, an actor's walking speed and the
   node it stands at in a place (its `foot_places` spot, its `foot_starts` spot at
   its starting place, else the place's `at`). The runtime derives walks from it.

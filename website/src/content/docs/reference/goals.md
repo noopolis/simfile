@@ -47,7 +47,7 @@ and other declared routes stay available as routes.
 | --- | --- |
 | `walk_speed` | Its own walking speed in metres per second, 0.3 to 3. |
 | `policy` | A policy id from `policies`, or `agent` for an external agent. |
-| `grants` | `senses` (`sense:agenda`, `sense:here`) and `affordances` (`affordance:go`) it holds. |
+| `grants` | `senses` (`sense:agenda`, `sense:here`, and `sense:instrument/<id>` for a [route planner](#route-planners)) and `affordances` (`affordance:go`) it holds. |
 | `goals` | A list of goals, in the order it pursues them each day. |
 
 ## Goals
@@ -92,7 +92,8 @@ them: `when: {event: goal.missed, actor: hal}`.
 
 | Key | Value |
 | --- | --- |
-| `estimate` | `habit` (the only estimate until route planners arrive). |
+| `estimate` | `habit` (default), or `planner` to ask a [route planner](#route-planners). |
+| `planner` | With `estimate: planner`, the instrument it asks. Its actor must be granted `sense:instrument/<planner>`. |
 | `margin` | Extra time it leaves ahead: a duration, or drawn per trip with `uniform: [a, b]`, `normal: [mean, deviation]` or `exponential: mean`. Default `0s`. |
 | `learn` | How far one trip moves a habit, 0 to 1. Default `0.5`. |
 | `modes` | A preference per mode, such as `{tram: 2, walk: 1}`; unlisted modes count 1 and `0` never. Each must be a mode of this world (`walk`, or a service's or route's `mode`), and not every mode may be `0`. |
@@ -107,6 +108,17 @@ goal opens, and never more than `early` ahead. On arrival its habit moves
 toward the trip's real time: `habit + learn * (actual - habit)`. It goes by
 the way id it chose, so it travels that way and learns under it. If the
 world refuses its act, it is asked again at once and tries another way.
+
+With `estimate: planner` it asks its planner instead, once per mode it
+prefers: for the journey that leaves last and still arrives by `by - margin`
+(or, when that has passed or the goal has no `by`, the one that arrives
+first from now). The journey whose lead time divided by the preference of its
+first ridden mode is least wins, a journey in time before a late one, and it
+leaves when that journey leaves. Its act names the journey's first leg and
+cites the answer's `lookup`, so the departure records it. When a journey
+changes at a place, it arrives there and asks again. With no answer it falls
+back on habit. Each new snapshot is a notice, so it asks again at most once
+per `refresh`.
 
 A fixed margin makes it deterministic: the same situation gives the same
 act. A drawn margin makes it stochastic: each trip draws from its own
@@ -124,12 +136,14 @@ granted.
 | --- | --- |
 | `sense:agenda` | The actor's goal instances of yesterday, today and tomorrow: `goal`, `day`, `at`, `opens`, `by`, `early`, `late`, `give_up` and `state` (`upcoming`, `open`, `met`, `late`, `missed`). |
 | `sense:here` | `{place}`, or `{travelling: {from, to, progress, hold}}` where `hold` is `crowded`, `blocked`, `awaiting_place`, `awaiting_entry` or `waiting` for a vehicle. |
+| `sense:instrument/<id>` | A route planner's latest snapshot: `instrument`, `snapshot`, `published_tick`, `sampled_tick` and the `closed` sections it knows. Given a query `input`, also its `answer`. |
 
 ## Notices
 
 A notice is a change in a granted sense, found by comparing two readings:
 `goal.added`, `goal.opened`, `goal.met`, `goal.late`, `goal.missed`,
-`here.left`, `here.arrived`, `here.held` and `here.moving`. Progress along
+`here.left`, `here.arrived`, `here.held`, `here.moving` and
+`instrument.published` (a planner's new `snapshot`). Progress along
 the way is read, never noticed. Nothing tells an actor about a closure ahead
 that it cannot sense.
 
@@ -144,11 +158,12 @@ it `lost`.
 ## The go act
 
 `affordance:go` moves the actor along the one movement path rule moves use.
-Its input is `{to, route?, mode?}` and nothing else. `route` is a way id: a
+Its input is `{to, route?, mode?, lookup?}` and nothing else. `route` is a way id: a
 declared route's id, or `walk` for the walk derived from the map (so, in a world with
 policies, no route may be called `walk`). Without it, `mode` takes the first way of that
-mode, else the first way the map offers. A policy returns it; an agent sends
-it. `through` and `lookup` are reserved for later and refused until then.
+mode, else the first way the map offers. `lookup` cites a [planner
+answer](#recorded-lookups) the go follows. A policy returns it; an agent
+sends it. `through` is reserved for later and refused until then.
 
 An agent (`policy: agent`) acts through queued world acts, from
 `simfile run --acts` or the browser's `step(acts)`:
@@ -169,7 +184,8 @@ An agent (`policy: agent`) acts through queued world acts, from
 The act is ledgered as an agentic `world.act`, and the departure names it as
 its cause. Refused when queued: `not_authorized` (not an agent granted
 `affordance:go`), `invalid_input` (another key), `unknown_place`, and
-`unknown_route` (a route that does not reach the place). Refused at its
+`unknown_route` (a route that does not reach the place); a `lookup` that is
+not a lookup id of a planner the agent is granted is `invalid_input`. Refused at its
 tick, with no event: `already_travelling`, `already_there`, `unknown_mode`
 and `no_way`. Simfile never wakes an agent and has no fallback for one: a
 silent agent stays where it is and its goal ends `goal.missed`.
@@ -180,3 +196,73 @@ granted is refused `not_granted`.
 
 Validation also warns of an agent with goals but no `affordance:go`, and of
 a goal with no declared route or derived walk to its place.
+
+## Route planners
+
+A route planner is a world service, like a journey planner: it answers "how
+do I get there" from what it knows, never from the true future.
+
+```yaml
+instruments:
+  planner:
+    kind: route_planner
+    latency: 10m
+    refresh: 5m
+    error: 2m
+policies:
+  planning: { kind: goal_seeker, estimate: planner, planner: planner }
+```
+
+| Key | Value |
+| --- | --- |
+| `kind` | `route_planner`. |
+| `latency` | How old the closures it knows are. Default `0s`. |
+| `refresh` | How often it publishes a snapshot; more than `0s`. |
+| `error` | Optional. Each answer's duration moves by a seeded draw of up to this much, either way. |
+
+**What it knows.** The map and the asker's own walking speed and standing
+spots, every declared route's `travel_ticks`, the stops, `dwell_ticks`,
+`travel_ticks` and hours of every line, and the closures in force `latency`
+ago. It never knows crowds, holds, where a vehicle really is, skipped stops or
+the future, and that is its error.
+
+**Snapshots.** Every `refresh` ticks from tick 0 it publishes a snapshot, the
+mechanical event `instrument.published` with `snapshot` (numbered from 1),
+`published_tick`, `sampled_tick` (`latency` earlier; before tick 0 it knows
+the map as declared) and the `closed` sections it knows then. A new snapshot
+is a notice to every actor granted the planner.
+
+**Queries.** A query is `{from?, to, arrive_by?, depart_at?, mode?}`: places,
+and times in simulated seconds. `from` defaults to where the asker stands;
+without `arrive_by` the journey leaves at `depart_at`, else now. `mode` keeps
+the journey to ways of that mode and walks. Other keys, unknown places, both
+times, or a negative time are `invalid_input`.
+
+**Answers.** An answer is the journey that leaves last and still arrives by
+`arrive_by`, or the one that arrives first from `depart_at`; ties go to fewer
+legs. It carries `lookup`, `snapshot`, `depart`, `arrive`, `duration`, the
+drawn `error` if any, and `legs`, each `{from, to, way, mode, depart,
+arrive}`. A journey may change at places on the way; each change takes a
+tick. A ride leg adds `ride: {line, board, alight, boards, wait}`: its time
+is the access, the wait for the timetabled vehicle, the ride with its stops'
+dwells, and the exit. An answer is a pure function of the snapshot and the
+query (the asker's speed and spots included), cached per snapshot: the same
+query against the same snapshot always gets the same answer, and the noise
+draws from `SHA-256(run_seed:<instrument>:<snapshot>:<query hash>:0)`, so
+who else asked, and how often, changes nothing.
+
+An agent queries through `observe(actor, "sense:instrument/planner", since,
+input)`; the reading carries the snapshot and its `answer`, or `null` when no
+journey gets there.
+
+### Recorded lookups
+
+A lookup that leads nowhere is never recorded. When a departure follows one
+(a `goal_seeker`'s act, or an agent's go naming it in `lookup`), the world
+first ledgers `instrument.answered` with the `query`, the `answer` and the
+`lookup`, caused by the snapshot's `instrument.published`, and the departure
+cites it as a cause and carries the `lookup`. A lookup id
+(`<instrument>:<snapshot>:<hash>`) holds until two snapshots later; a go
+citing an older one, or one the planner never answered, still moves, without
+the cause, and its result says `lookup_expired` or `unknown_lookup`. A planner
+keeps the answers of its last two snapshots only.

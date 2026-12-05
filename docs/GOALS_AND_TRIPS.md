@@ -1,8 +1,8 @@
 # Goals, Trips and One Behavior Contract
 
-Status: design. Slices 1 (derived walking) and 2 (contract and goals) of the
-build order are built; see "Derived routing and travel time" and "Built
-(slice 2)". "What exists today" describes the code before them; everything
+Status: design. Slices 1 (derived walking), 2 (contract and goals) and 3
+(route planner) of the build order are built; see "Derived routing and travel
+time", "Built (slice 2)" and "Built (slice 3)". "What exists today" describes the code before them; everything
 else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
@@ -210,6 +210,65 @@ Connection Scan Algorithm for timetabled legs.
 - **Wired** as `sense:instrument/<id>`, granted like any sense, reached by
   agents over the world server MCP. Queries need a bounded, schema-checked
   `input` on `world_observe` for senses that declare one (planned).
+
+## Built (slice 3)
+
+`instruments` with the one kind `route_planner` (`latency`, `refresh`,
+`error`), `estimate: planner` on `goal_seeker`, the `sense:instrument/<id>`
+grant, the query input on `observe` and `lookup` on `go` run in
+`src/runtime/route-planner.ts`, `planner-search.ts` and
+`planner-timetable.ts`; the reference is
+`website/src/content/docs/reference/goals.md#route-planners`. The fixture
+`fixtures/maps/closure-day` is the "done when": on a closure day the planner
+user leaves 14 minutes earlier and arrives on time, the habit user late.
+Decisions the design left open:
+
+- **Names.** The kind is `route_planner`, snake_case like `goal_seeker`.
+  `latency` defaults to `0s`; `refresh` is required and more than `0s`; both
+  round up to whole ticks.
+- **Snapshots** are published every `refresh` ticks from tick 0, after the
+  tick's closures change, numbered from 1, and carry `published_tick`,
+  `sampled_tick` (`latency` earlier) and the `closed` sections then. A sample
+  before tick 0 knows the map as declared. A snapshot holds only closures:
+  the map, speeds, stops, timetables and hours are static and public.
+- **Query.** `{from?, to, arrive_by?, depart_at?, mode?}`, times in simulated
+  seconds like the agenda. `from` defaults to where the asker stands;
+  `depart_at` (added) defaults to now, so an `arrive_by` answer does not
+  depend on when it was asked. `mode` keeps a journey to ways of that mode and
+  walks. The asker's own `walk_speed` and standing spots (where they differ
+  from the place points) are part of the hashed query, so members with the
+  same speed and spots share answers. `through` waits for slice 4.
+- **Answers.** Latest departure for `arrive_by`, else earliest arrival; ties
+  go to fewer legs, then way ids. Legs are ways between places (a journey
+  may change at a place; a change costs one tick, the tick in which the
+  traveller arrives and decides); a ride leg is access, timetable wait,
+  ride (dwells included) and exit, from each body's declared start and the
+  line's `dwell_ticks` and `travel_ticks`. Declared routes take their
+  `travel_ticks`; derived walks take the shortest way open in the snapshot.
+- **Error** is one draw per answer, key
+  `run_seed:<instrument>:<snapshot>:<sha256 of the canonical query>:0`,
+  moving the journey's duration by up to `error` either way (at least one
+  tick). Legs keep the model's times; `error` reports the shift.
+- **goal_seeker with a planner** asks once per mode it prefers and picks the
+  least lead time divided by the preference of the journey's first ridden
+  mode, in-time journeys before late ones; it names the first leg's way and
+  cites the lookup. No answer falls back on habit. `skip_planner` is not
+  built.
+- **Recording.** `instrument.answered` has the asker as actor, the planner
+  as target and the trip's origin as scope, carries `lookup`, `snapshot`,
+  `tick`, `query` and `answer`, and is caused by the snapshot's
+  `instrument.published`. The departure cites it (after the agent's
+  `world.act`, or the tick's `clock.sync`) and carries `lookup`.
+- **Lookup ids** are `<instrument>:<snapshot>:<first 16 hex of the query
+  hash>`. A planner keeps the answers of its current and previous snapshots,
+  at most 4,096 each. A go citing one it no longer holds still moves, without
+  the cause, and its act result carries `warning: lookup_expired`, or
+  `unknown_lookup` for one it never answered. A lookup id naming a planner
+  the agent is not granted is refused `invalid_input`. Mechanical acts carry
+  their answer, so retention never touches them.
+- **Agents** query through `observe(actor, sense, since?, input?)`, whose
+  "now" is the next tick, where an act would land. Replaying an agent's cited
+  lookup pins it from its `instrument.answered` (slice 6).
 
 ## On the way: delays and replanning
 
@@ -525,7 +584,7 @@ cohorts:
 ```yaml
 instruments:
   planner:
-    kind: route-planner
+    kind: route_planner
     latency: 5m
     refresh: 5m
 policies:
