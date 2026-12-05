@@ -1,6 +1,7 @@
 import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
+import { validateGoals } from "./goals-semantic.js";
 import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -178,6 +179,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
   validateWalking(simfile, warnings);
+  validateGoals(simfile);
   const lines = simfile.services ?? {};
   for (const [line, spec] of Object.entries(lines)) {
     const stops = new Set(spec.stops.map(stop => stop.id));

@@ -7,6 +7,7 @@ import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
 import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
 import { simfileActorsSchema, simfileMovementSchema } from "./actors.js";
+import { simfilePoliciesSchema } from "./goals.js";
 // Named here so declaration output refers to these types directly, not through the package barrel.
 import type { LocalResourceReference, WorldId } from "../world/addresses.js";
 import { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
@@ -55,7 +56,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 
 export const simfileEventKinds = [
   "clock.sync", "presence.arrived", "presence.left", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
-  "world.message", "world.dm", "world.act", "marker.seen",
+  "world.message", "world.dm", "world.act", "marker.seen", "goal.met", "goal.late", "goal.missed",
 ] as const;
 
 const simfileEventKindSchema = z.enum(simfileEventKinds);
@@ -332,6 +333,7 @@ export const simfileSchema = z.object({
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
   movement: simfileMovementSchema.optional(),
   actors: simfileActorsSchema.optional(),
+  policies: simfilePoliciesSchema.optional(),
   navigation: navigationSchema.optional(),
   services: z.record(z.string().min(1), simfileServiceSchema).optional(),
   bodies: z.record(z.string().min(1), simfileBodySchema).optional(),
