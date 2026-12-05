@@ -1,0 +1,150 @@
+simfile_version: "0.1"
+name: tram-street
+# A small street: eight residents walk, wait for a tram, ride it and walk on.
+# Pure YAML, no dynamics module, so it also runs in a web page.
+
+clock:
+  seed: tram-street-1
+  tick: 1s
+  sim_per_tick: 6s
+
+places:
+  oak: { label: Oak Lane }
+  elm: { label: Elm Lane }
+  canal: { label: Canal Row }
+  mill: { label: Mill Row }
+  market: { label: Market, kind: square }
+  library: { label: Library }
+  works: { label: Works }
+
+presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: canal, gus: canal, eli: mill, hal: library }
+
+# Walkable network in metres: [x, y, z, heading]. Links are one-way, so streets list both directions.
+navigation:
+  foot_spacing: 0.65
+  nodes: [
+      [6, 0, 27, 0], [30, 0, 27, 0], [60, 0, 27, 0], [90, 0, 27, 0],
+      [114, 0, 27, 0], [30, 0, 33, 0], [60, 0, 33, 0], [90, 0, 33, 0],
+      [30, 0, 12, 0], [90, 0, 12, 0], [30, 0, 48, 0], [90, 0, 48, 0],
+      [25, 0, 12, 0], [35, 0, 12, 0], [85, 0, 12, 0], [95, 0, 12, 0],
+      [25, 0, 48, 0], [35, 0, 48, 0], [95, 0, 48, 0], [60, 0, 44, 0],
+      [54, 0, 50, 0], [66, 0, 50, 0], [57, 0, 56, 0], [63, 0, 56, 0],
+      [6, 0, 10, 0], [108, 0, 10, 0], [120, 0, 10, 0], [114, 0, 16, 0]
+    ]
+  links: [
+      [0, 1], [1, 0], [1, 2], [2, 1], [2, 3], [3, 2], [3, 4], [4, 3], [5, 6], [6, 5],
+      [6, 7], [7, 6], [1, 5], [5, 1], [2, 6], [6, 2], [3, 7], [7, 3], [1, 8], [8, 1],
+      [3, 9], [9, 3], [5, 10], [10, 5], [7, 11], [11, 7], [8, 12], [12, 8], [8, 13], [13, 8],
+      [9, 14], [14, 9], [9, 15], [15, 9], [10, 16], [16, 10], [10, 17], [17, 10], [11, 18], [18, 11],
+      [6, 19], [19, 6], [19, 20], [20, 19], [19, 21], [21, 19], [19, 22], [22, 19], [19, 23], [23, 19],
+      [0, 24], [24, 0], [4, 25], [25, 4], [4, 26], [26, 4], [4, 27], [27, 4]
+    ]
+  foot_starts: { ana: 12, dee: 13, bo: 14, fox: 15, cy: 16, gus: 17, eli: 18, hal: 24 }
+
+services:
+  line-1:
+    mode: tram
+    terminal: west
+    stops:
+      - { id: west, dwell_ticks: 2, travel_ticks: 3, path: [[0, 6, 0, 29, 0], [1, 60, 0, 29, 0]] }
+      - { id: market-east, dwell_ticks: 1, travel_ticks: 3, path: [[0, 60, 0, 29, 0], [1, 114, 0, 29, 0]] }
+      - id: east
+        dwell_ticks: 2
+        travel_ticks: 3
+        path: [[0, 114, 0, 29, 0], [0.1, 118, 0, 30, 1.5708], [0.2, 114, 0, 31, 3.1416], [1, 60, 0, 31, 3.1416]]
+      - id: market-west
+        dwell_ticks: 1
+        travel_ticks: 3
+        path: [[0, 60, 0, 31, 3.1416], [0.8, 6, 0, 31, 3.1416], [0.9, 2, 0, 30, 4.7124], [1, 6, 0, 29, 6.2832]]
+
+bodies:
+  tram-1: { at: [6, 0, 29, 0], size: [18, 3, 2.4], service: { line: line-1, start: west } }
+
+routes:
+  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { via: [[0, 12], [0.07, 8], [0.26, 1], [0.34, 5], [0.74, 6], [0.89, 19], [1, 20]] } }
+  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { via: [[0, 14], [0.07, 9], [0.26, 3], [0.34, 7], [0.74, 6], [0.89, 19], [1, 21]] } }
+  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { via: [[0, 17], [0.07, 10], [0.27, 5], [0.68, 6], [0.83, 19], [1, 22]] } }
+  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { via: [[0, 18], [0.07, 11], [0.27, 7], [0.68, 6], [0.83, 19], [1, 23]] } }
+  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { via: [[0, 15], [0.08, 9], [0.32, 3], [0.71, 4], [1, 26]] } }
+  oak-works:
+    from: oak
+    to: works
+    direction: one_way
+    travel_ticks: 16
+    ride:
+      line: line-1
+      board: market-east
+      alight: east
+      access_ticks: 6
+      exit_ticks: 3
+      access: { via: [[0, 13], [0.1, 8], [0.4, 1], [1, 2]] }
+      exit: { via: [[0, 4], [1, 25]] }
+  canal-library:
+    from: canal
+    to: library
+    direction: one_way
+    travel_ticks: 16
+    ride:
+      line: line-1
+      board: market-west
+      alight: west
+      access_ticks: 6
+      exit_ticks: 3
+      access: { via: [[0, 16], [0.1, 10], [0.4, 5], [1, 6]] }
+      exit: { via: [[0, 0], [1, 24]] }
+  library-works:
+    from: library
+    to: works
+    direction: one_way
+    travel_ticks: 20
+    ride:
+      line: line-1
+      board: west
+      alight: east
+      access_ticks: 3
+      exit_ticks: 2
+      access: { via: [[0, 24], [1, 0]] }
+      exit: { via: [[0, 4], [1, 27]] }
+
+variables:
+  minutes: { scope: global, initial: 0, range: 0..100 }
+  bustle: { scope: global, initial: 0.4, range: 0..1 }
+
+generators:
+  time: { kind: deterministic, variable: minutes, delta: 0.1 }
+  mood: { kind: stochastic, variable: bustle, uniform: [-0.08, 0.1] }
+
+rules:
+  hal-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.1 }
+    do: [{ action: move, agent: hal, route: library-works, to: works }]
+  dee-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.3 }
+    do: [{ action: move, agent: dee, route: oak-works, to: works }]
+  fox-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.5 }
+    do: [{ action: move, agent: fox, route: elm-works, to: works }]
+  cy-reads:
+    fire: once
+    when: { variable: minutes, above: 0.8 }
+    do: [{ action: move, agent: cy, route: canal-library, to: library }]
+  market-opens:
+    fire: once
+    when: { variable: minutes, above: 1.5 }
+    do:
+      - { action: move, agent: ana, route: oak-market, to: market }
+      - { action: move, agent: bo, route: elm-market, to: market }
+  market-fills:
+    fire: once
+    when: { variable: bustle, above: 0.7 }
+    do:
+      - { action: move, agent: gus, route: canal-market, to: market }
+      - { action: move, agent: eli, route: mill-market, to: market }
+
+probes:
+  market-fills:
+    when: { event: rule.fired, actor: market-fills }
+    expect: { at_least: 1 }
