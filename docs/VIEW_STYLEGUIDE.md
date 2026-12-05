@@ -9,9 +9,9 @@ and `viewer-trace.json`.
 
 Shared foundation (canvas, neutral ramp, fonts, accent trio) follows the
 Noopolis design system and is not restated here except where the viewer binds
-it to data semantics. GlyphCSS (`@glyphcss/*@^0.1.0`, the frozen published
-dependency) is the map substrate; the local GlyphCSS checkout is reference-only
-and never a build input.
+it to data semantics. The map substrate is the console's built-in Canvas 2D
+light map (`web/src/viewer/lightMap/`); viewer extensions may replace it per
+project. The console has no GlyphCSS dependency.
 
 ---
 
@@ -290,16 +290,14 @@ carries its `nodeId`.
   convex hull of member room rects, plus the org label. Overlapping orgs draw
   both outlines; outlines never fill.
 
-### 3.3 Mesh and asset mapping (GlyphCSS scene mode)
+### 3.3 Light map mapping
 
-When the GlyphCSS mesh scene renders instead of the flat tile grid, the same
-contract holds with meshes for glyphs: rooms as extruded rects (wall height
-from the trace), agents as the pawn model (`avatarModel.ts` pattern: one cached
-mesh, recentered, instanced per body), skins may substitute `.vox`, `.glb`,
-`.gltf`, `.obj` per stable id. Fallback is mandatory: a missing or
-license-blocked asset renders the procedural primitive, never an empty cell and
-never a placeholder texture. One render cycle writes each `<pre>` once; no
-cell-by-cell DOM patching.
+The built-in light map draws the same contract top down on one canvas: places
+as rounded rects (squares as pills with a dashed edge), streets as a thin line
+over a faint band, resting walkers as outlined chips on stable slots in the
+lower part of their place, moving walkers as filled chips on their street,
+bodies as rounded bars along their heading. Above 120 walkers chips become
+batched dots. Positions come only from samples, presence and transit.
 
 ### 3.4 Labels: placement and collision
 
@@ -620,8 +618,8 @@ all items pass. "Office-run density" means the full
   reachable via its room roster.
 - [ ] D3: A tick with no events changes no map pixels except time chrome
   (screenshot diff).
-- [ ] D4: The GlyphCSS scene writes each `<pre>` once per render cycle (no
-  cell-level DOM mutation observed during a 50-tick playback).
+- [ ] D4: The light map draws at most once per animation frame and only when
+  the frame, view or viewport changed.
 
 ### 7.8 Gate artifact
 

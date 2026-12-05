@@ -129,11 +129,16 @@ export const buildLightStaticScene = (input: LightWorldInput): LightStaticScene 
   return { bounds, layout, places, streets };
 };
 
-/** Tidy slots for `count` occupants inside a place, stable by occupant order. */
+/**
+ * Tidy slots for `count` occupants inside a place, stable by occupant order.
+ * They fill the lower part of the place, so walkers passing through its
+ * centre line never land on a resting one.
+ */
 export const placeSlots = (place: LightPlace, count: number): Array<[number, number]> => {
   if (count <= 0) return [];
-  const innerW = place.halfW * 2 * 0.78;
-  const innerH = place.halfH * 2 * 0.7;
+  const innerW = place.halfW * 2 * 0.8;
+  const innerH = place.halfH * 2 * 0.42;
+  const centerY = place.y - place.halfH * 0.42;
   const columns = Math.max(1, Math.ceil(Math.sqrt(count * innerW / Math.max(1e-6, innerH))));
   const rows = Math.ceil(count / columns);
   const cell = Math.min(innerW / columns, innerH / rows);
@@ -144,7 +149,7 @@ export const placeSlots = (place: LightPlace, count: number): Array<[number, num
     const column = index % columns;
     slots.push([
       place.x + (column - (inRow - 1) / 2) * cell,
-      place.y + ((rows - 1) / 2 - row) * cell,
+      centerY + ((rows - 1) / 2 - row) * cell,
     ]);
   }
   return slots;
@@ -237,7 +242,9 @@ export const placeLightFrame = (
       });
     });
     const sampled = sample?.occupancy[place.id];
-    occupancy.set(place.id, sampled !== undefined ? sampled.length : roster.length);
+    const inside = loose.filter((actor) => !actor.moving
+      && Math.abs(actor.x - place.x) <= place.halfW && Math.abs(actor.y - place.y) <= place.halfH).length;
+    occupancy.set(place.id, sampled !== undefined ? sampled.length : roster.length + inside);
   }
   actors.push(...loose);
 

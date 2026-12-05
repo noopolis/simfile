@@ -1,5 +1,10 @@
 # Simfile Viewer Design
 
+> Renderer note (2026-12): the console now draws the map with its built-in
+> Canvas 2D light map (`web/src/viewer/lightMap/`) and no longer depends on
+> GlyphCSS. GlyphCSS references below record the earlier design and apply to
+> the light map wherever they describe layout, layers and honesty rules.
+
 > **Status:** This document includes proposed skin, live-tail, and Moltnet
 > attachment commands. The implemented surface is limited to the flags shown by
 > `simfile view --help`; see the website viewer guide for current behavior.

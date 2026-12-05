@@ -18,6 +18,8 @@ export interface LightDrawInput {
 
 /** Above this many walkers, marks become plain dots drawn in two batched paths. */
 export const chipActorLimit = 120;
+/** Up to this many walkers, each chip also carries its name when labels are on. */
+export const nameActorLimit = 24;
 const tau = Math.PI * 2;
 
 const drawBackdrop = (ctx: CanvasRenderingContext2D, input: LightDrawInput): void => {
@@ -158,10 +160,12 @@ const drawActors = (
   ctx: CanvasRenderingContext2D,
   input: LightDrawInput,
 ): Pick<LightHitTargets, "actorIds" | "actorRadius" | "actorXY"> => {
-  const { agentScale, camera, frame, palette, selectedId, theme } = input;
+  const { agentScale, camera, frame, palette, selectedId, showLabels, theme } = input;
   const count = frame.actors.length;
   const chips = count <= chipActorLimit;
-  const radius = chips ? 9 * agentScale : Math.max(1.6, 2.6 * agentScale);
+  const radius = chips
+    ? Math.min(14, Math.max(8, camera.scale * 0.14)) * agentScale
+    : Math.max(1.6, 2.6 * agentScale);
   const actorXY = new Float64Array(count * 2);
   const actorIds = frame.actors.map((actor) => actor.id);
   frame.actors.forEach((actor, index) => {
@@ -187,7 +191,8 @@ const drawActors = (
   } else {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = `600 ${Math.max(8, 8.5 * agentScale).toFixed(1)}px ${theme.mono}`;
+    const initialsFont = `600 ${Math.max(8, radius * 0.82).toFixed(1)}px ${theme.mono}`;
+    ctx.font = initialsFont;
     frame.actors.forEach((actor, index) => {
       const x = actorXY[index * 2]!;
       const y = actorXY[index * 2 + 1]!;
@@ -207,6 +212,17 @@ const drawActors = (
       }
       ctx.fillText(actor.initials, x, y + 0.5);
     });
+    if (showLabels && count <= nameActorLimit) {
+      ctx.font = `500 11px ${theme.sans}`;
+      ctx.fillStyle = theme.sub;
+      ctx.textBaseline = "top";
+      frame.actors.forEach((actor, index) => {
+        if (actor.id === selectedId || actor.id === input.hover?.id) return;
+        ctx.fillText(actor.label, actorXY[index * 2]!, actorXY[index * 2 + 1]! + radius + 4);
+      });
+      ctx.textBaseline = "middle";
+      ctx.font = initialsFont;
+    }
   }
   const selectedIndex = actorIds.indexOf(selectedId);
   if (selectedIndex >= 0) {

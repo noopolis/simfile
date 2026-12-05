@@ -12,6 +12,7 @@ import {
   useTimelineStore,
   type TimelineEvent,
 } from "../store/timeline.js";
+import { ReplayBar, SpeedMenu } from "../shell/index.js";
 import { currentClockReadout, derivePhaseBands, spreadDotEvents } from "./clockModel.js";
 import {
   cursorAtElapsed,
@@ -183,105 +184,82 @@ export function ScrubBar({
 
   if (!timeline) {
     return (
-      <footer className="scrub-bar scrub-bar-empty">
-        <span>loading run timeline…</span>
+      <footer className="replay-bar replay-bar-empty">
+        <span className="replay-status-text">loading run timeline…</span>
       </footer>
     );
   }
 
   const densityTicks = timeline.events.filter((_, index) => index % Math.max(1, Math.floor(max / 120) || 1) === 0);
   const cadenceReadout = playbackCadenceReadout(cadence);
+  const percent = (t: number) => `${max === 0 ? 0 : (t / max) * 100}%`;
 
   return (
-    <footer className="scrub-bar">
-      <div className="scrub-controls">
-        <button aria-label="Jump to start" onClick={jumpStart} type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M18 5l-8 7 8 7z" /></svg>
-        </button>
-        <button aria-label="Step back" onClick={() => stepBy(-1)} type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M18 6l-8 6 8 6z" /></svg>
-        </button>
-        <button
-          aria-label={playing ? "Pause" : "Play"}
-          className={playing ? "scrub-play-button active" : "scrub-play-button"}
-          disabled={reducedMotion}
-          onClick={togglePlay}
-          title={reducedMotion ? "Playback disabled: prefers-reduced-motion is set" : undefined}
-          type="button"
-        >
-          {playing
-            ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
-            : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7z" /></svg>}
-        </button>
-        <button aria-label="Step forward" onClick={() => stepBy(1)} type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M6 6l8 6-8 6z" /></svg>
-        </button>
-        <button aria-label="Jump to end" onClick={jumpEnd} type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M6 5l8 7-8 7z" /></svg>
-        </button>
-        <label className="scrub-speed">
-          <select
-            aria-label="Playback speed"
-            onChange={(event) => setSpeed(Number(event.target.value))}
-            value={speed}
-          >
-            {[0.5, 1, 2, 4, 8, 16, 32, 64, 128].map((option) => (
-              <option key={option} value={option}>{option}x</option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="scrub-track-wrap">
-        {phaseBands.length > 0 ? (
-          <div className="scrub-phase-bands" aria-hidden="true">
-            {phaseBands.map((band, index) => {
-              const left = max === 0 ? 0 : (band.t0 / max) * 100;
-              const right = max === 0 ? 100 : (Math.min(band.t1, max) / max) * 100;
-              return (
+    <ReplayBar
+      current={clockReadout ? `tick ${clockReadout.tick}` : `step ${cursor}`}
+      end={max}
+      scrubber={(
+        <>
+          {phaseBands.length > 0 ? (
+            <div className="scrub-phase-bands" aria-hidden="true">
+              {phaseBands.map((band, index) => {
+                const left = max === 0 ? 0 : (band.t0 / max) * 100;
+                const right = max === 0 ? 100 : (Math.min(band.t1, max) / max) * 100;
+                return (
+                  <span
+                    className={`scrub-phase-band tone-${phaseBandTone(band.phase, index)}`}
+                    key={`${band.t0}-${band.phase}`}
+                    style={{ left: `${left}%`, width: `${Math.max(0, right - left)}%` }}
+                    title={`tick ${band.tick} · ${band.phase}`}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+          <div className="scrub-density" aria-hidden="true">
+            {densityTicks.map((event) => <span key={event.eventId} style={{ left: percent(event.t) }} />)}
+          </div>
+          {spreadDots.length > 0 ? (
+            <div className="scrub-spread-dots" aria-hidden="true">
+              {spreadDots.map((event) => (
                 <span
-                  className={`scrub-phase-band tone-${phaseBandTone(band.phase, index)}`}
-                  key={`${band.t0}-${band.phase}`}
-                  style={{ left: `${left}%`, width: `${Math.max(0, right - left)}%` }}
-                  title={`tick ${band.tick} · ${band.phase}`}
+                  className="scrub-spread-dot"
+                  key={event.eventId}
+                  style={{ left: percent(event.t) }}
+                  title={`seed spread · ${event.actor ?? event.authority} · ${event.type}`}
                 />
-              );
-            })}
-          </div>
-        ) : null}
-        <div className="scrub-density" aria-hidden="true">
-          {densityTicks.map((event) => (
-            <span key={event.eventId} style={{ left: `${max === 0 ? 0 : (event.t / max) * 100}%` }} />
-          ))}
-        </div>
-        {spreadDots.length > 0 ? (
-          <div className="scrub-spread-dots" aria-hidden="true">
-            {spreadDots.map((event) => (
-              <span
-                className="scrub-spread-dot"
-                key={event.eventId}
-                style={{ left: `${max === 0 ? 0 : (event.t / max) * 100}%` }}
-                title={`seed spread · ${event.actor ?? event.authority} · ${event.type}`}
-              />
-            ))}
-          </div>
-        ) : null}
-        <input
-          aria-label="Scrub position"
-          max={max}
-          min={0}
-          onChange={(event) => setCursor(Number(event.target.value))}
-          step={1}
-          type="range"
-          value={cursor}
-        />
-      </div>
-
-      <div className="scrub-readout">
-        {clockReadout ? <span className="scrub-tick">tick {clockReadout.tick} · {clockReadout.phase} · </span> : null}
-        {readoutFor(currentEvent, cursor, max)}
-        {" · "}<span className="scrub-cadence">{cadenceReadout}</span>
-      </div>
-    </footer>
+              ))}
+            </div>
+          ) : null}
+          <input
+            aria-label="Scrub position"
+            max={max}
+            min={0}
+            onChange={(event) => setCursor(Number(event.target.value))}
+            step={1}
+            type="range"
+            value={cursor}
+          />
+        </>
+      )}
+      speed={<SpeedMenu onChange={setSpeed} value={speed} />}
+      status={(
+        <span title={`${readoutFor(currentEvent, cursor, max)} · ${cadenceReadout}`}>
+          {clockReadout ? `${clockReadout.phase} · ` : ""}{readoutFor(currentEvent, cursor, max)} · {cadenceReadout}
+        </span>
+      )}
+      transport={{
+        atEnd: cursor >= max,
+        atStart: cursor <= 0,
+        onJumpEnd: jumpEnd,
+        onJumpStart: jumpStart,
+        onStepBack: () => stepBy(-1),
+        onStepForward: () => stepBy(1),
+        onTogglePlay: togglePlay,
+        playDisabled: reducedMotion,
+        ...(reducedMotion ? { playTitle: "Playback disabled: prefers-reduced-motion is set" } : {}),
+        playing,
+      }}
+    />
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Icon, ReplayBar, SpeedMenu } from "../shell/index.js";
 import type { ViewerSpatialSample } from "./types.js";
 import {
   publishPlaybackDiagnostics,
@@ -194,12 +195,6 @@ export function SpatialPlaybackControls({
 
   if (samples.length === 0) return null;
 
-  const replay = () => {
-    setManualReplay(live);
-    setManualPlayRequested(!reducedMotion);
-    setLiveDrain(false);
-    setPlayback(createSpatialPlaybackState(samples, !reducedMotion));
-  };
   const goLive = () => {
     setManualReplay(false);
     setManualPlayRequested(false);
@@ -220,76 +215,75 @@ export function SpatialPlaybackControls({
     (playback.tick - (samples[0]?.tick ?? 0)) * tickDurationMs / 1_000,
   );
 
+  const lastFrame = Math.max(0, samples.length - 1);
+  const playing = playback.playing || live && manualPlayRequested;
+  const scrubTo = (frame: number) => {
+    setManualReplay(live);
+    setManualPlayRequested(false);
+    setPlayback(scrubSpatialPlayback(samples, Math.max(0, Math.min(lastFrame, frame))));
+  };
+  const status = [
+    `${elapsedSeconds.toFixed(1)}s`,
+    followingLive ? liveDrain ? "live drain" : "buffered live" : "",
+    diagnostics ? `${diagnostics.observedSpeed.toFixed(2)}x · ${diagnostics.callbackFps.toFixed(0)} fps · draw ${diagnostics.mapDrawP95Ms.toFixed(1)}ms p95` : "",
+  ].filter(Boolean).join(" · ");
+
   return (
-    <section className="spatial-playback" aria-label="Spatial replay controls">
-      <div className="spatial-playback-buttons">
-        <button onClick={replay} type="button">↺ Replay</button>
-        {live ? (
-          <button
-            aria-label="Follow buffered live frontier"
-            className={followingLive ? "active" : ""}
+    <ReplayBar
+      current={`tick ${formatTick(playback.tick)}`}
+      end={`tick ${formatTick(samples[lastFrame]?.tick ?? 0)}`}
+      label="Spatial replay controls"
+      scrubber={(
+        <input
+          aria-label="Spatial replay frame"
+          max={lastFrame}
+          min={0}
+          onChange={(event) => scrubTo(Number(event.target.value))}
+          step={1}
+          type="range"
+          value={playback.frame}
+        />
+      )}
+      speed={(
+        <>
+          {live ? (
+            <button
+              aria-label="Follow buffered live frontier"
+              aria-pressed={followingLive}
+              className="quiet-button"
+              disabled={followingLive}
+              onClick={goLive}
+              type="button"
+            >
+              <Icon name="live" />
+              Live
+            </button>
+          ) : null}
+          <SpeedMenu
             disabled={followingLive}
-            onClick={goLive}
-            type="button"
-          >
-            ● Live
-          </button>
-        ) : null}
-        {!followingLive ? (
-          <button
-            aria-label={playback.playing || live && manualPlayRequested
-              ? "Pause spatial replay"
-              : "Play spatial replay"}
-            className={playback.playing || live && manualPlayRequested ? "active" : ""}
-            disabled={reducedMotion || samples.length < 2}
-            onClick={toggle}
-            type="button"
-          >
-            {playback.playing || live && manualPlayRequested
-              ? "❚❚ Pause"
-              : "▶ Play"}
-          </button>
-        ) : null}
-      </div>
-      <input
-        aria-label="Spatial replay frame"
-        max={Math.max(0, samples.length - 1)}
-        min={0}
-        onChange={(event) => {
-          setManualReplay(live);
-          setManualPlayRequested(false);
-          setPlayback(scrubSpatialPlayback(samples, Number(event.target.value)));
-        }}
-        step={1}
-        type="range"
-        value={playback.frame}
-      />
-      <label>
-        <span>speed</span>
-        <select
-          aria-label="Spatial replay speed"
-          disabled={followingLive}
-          onChange={(event) => setSpeed(Number(event.target.value) as SpatialPlaybackSpeed)}
-          value={speed}
-        >
-          {spatialPlaybackSpeeds.map((option) => (
-            <option key={option} value={option}>{option}x</option>
-          ))}
-        </select>
-      </label>
-      <output>
-        frame {playback.frame + 1}/{samples.length} · tick {playback.tick.toFixed(1)}
-        {" · "}{elapsedSeconds.toFixed(1)}s
-        {followingLive ? liveDrain ? " · live drain" : " · buffered live" : ""}
-        {diagnostics ? (
-          <>
-            {" · clock "}{diagnostics.observedSpeed.toFixed(2)}x
-            {" · "}{diagnostics.callbackFps.toFixed(0)} fps
-            {" · draw "}{diagnostics.mapDrawP95Ms.toFixed(1)}ms p95
-            {" · gaps>100 "}{diagnostics.gapsOver100Ms}
-          </>
-        ) : null}
-      </output>
-    </section>
+            onChange={(next) => setSpeed(toSpatialSpeed(next))}
+            value={speed}
+          />
+        </>
+      )}
+      status={status}
+      transport={{
+        atEnd: playback.frame >= lastFrame && !followingLive,
+        atStart: playback.frame <= 0,
+        onJumpEnd: () => (live ? goLive() : scrubTo(lastFrame)),
+        onJumpStart: () => scrubTo(0),
+        onStepBack: () => scrubTo(playback.frame - 1),
+        onStepForward: () => scrubTo(playback.frame + 1),
+        onTogglePlay: toggle,
+        playDisabled: reducedMotion || samples.length < 2 || followingLive,
+        ...(reducedMotion ? { playTitle: "Playback disabled: prefers-reduced-motion is set" } : {}),
+        playing,
+      }}
+    />
   );
 }
+
+const formatTick = (tick: number): string => Number.isInteger(tick) ? String(tick) : tick.toFixed(1);
+
+const toSpatialSpeed = (speed: number): SpatialPlaybackSpeed =>
+  spatialPlaybackSpeeds.find((option) => option === speed) ?? 1;

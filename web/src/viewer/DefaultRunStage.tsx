@@ -104,6 +104,8 @@ export interface DefaultRunStageProps {
   readonly onPrimarySurfaceOwnershipChange?: (surfaces: readonly ViewerPrimarySurface[]) => void;
   readonly onSelect: (id: string) => void;
   readonly onToggleLabels?: () => void;
+  /** The node the light map highlights; defaults to `selectedNode`. Empty highlights nothing. */
+  readonly mapSelectionId?: string;
   readonly paletteId?: string;
   readonly presenceByAgent?: Record<string, ViewerPresenceEvent[]>;
   readonly roomPaths?: RoomPath[];
@@ -339,6 +341,7 @@ export function DefaultRunStage({
   onPrimarySurfaceOwnershipChange,
   onSelect,
   onToggleLabels,
+  mapSelectionId,
   paletteId,
   presenceByAgent = noPresence,
   roomPaths = noPaths,
@@ -401,7 +404,7 @@ export function DefaultRunStage({
           presenceByAgent={presenceByAgent}
           roomPaths={roomPaths}
           rooms={rooms}
-          selectedNodeId={selectedNode.id}
+          selectedNodeId={mapSelectionId ?? selectedNode.id}
           showLabels={showLabels}
           spatialSamples={spatialSamples}
           tick={geometryTick}
