@@ -9,12 +9,15 @@
     "dev": "astro dev",
     "build": "astro build && node scripts/generate-llms-txt.mjs",
     "preview": "astro preview",
-    "test": "node --experimental-strip-types --test src/scripts/landing/live/*.test.ts"
+    "test": "node --experimental-strip-types --test src/scripts/landing/live/*.test.ts src/plugins/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.3",
     "@astrojs/starlight": "^0.41.7",
     "astro": "^7.3.2",
     "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@glyphcss/diagrams": "^0.3.4"
   }
 }
