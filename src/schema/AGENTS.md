@@ -39,7 +39,26 @@ declare individual `by_agent` gates for actors starting or ending apart.
 `foot_detail` (`adaptive` by default, or `full`) and `foot_interest` (extra metres of interest
 radius) tune pedestrian interest management; see `docs/FOOT_INTEREST.md`.
 
-- `parse.ts` parses YAML or JSON text into the structural schema.
+An optional top-level `map` is the authored form of that network: named
+points and ways, inline or in a GeoJSON file beside the Simfile. `parse.ts`
+lowers it before the structural schema runs, so `navigation` nodes, links,
+gate markers and service courses stay the only form the engine sees.
+
+- `map-grammar.ts` reads way chains (`a - b > c`).
+- `map-model.ts` holds the map schema, the shared map form both packagings read
+  into, the map file cap and the `mapError` field-path error.
+- `map-geojson.ts` reads a GeoJSON FeatureCollection into the shared form.
+- `map-graph.ts` sorts points into nodes and pairs into links, independent of
+  source order, and owns the browser-stable heading and distance helpers.
+- `map-courses.ts` derives service legs (shortest way, headings from the longer
+  segment), walking progress by distance, and markers found on authored paths.
+- `map-lower.ts` replaces every point name in navigation, routes, bodies and
+  stops with node numbers and courses. It must stay free of Node builtins.
+- `map-file.ts` is the CLI-side reader for the referenced map file.
+- `map.test-helper.ts` holds the small map worlds and the sidecar rewrite the
+  tests share; `map-lower.test.ts` is the tram-street golden equivalence and
+  `map-determinism.test.ts` the source-order property test.
+- `parse.ts` parses YAML or JSON text, lowers any `map`, and validates the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.
 - `index.ts` is the schema barrel.

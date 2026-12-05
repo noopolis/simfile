@@ -182,23 +182,28 @@ with a map cannot mix in node numbers.
 ### Map errors
 
 Errors name the field they come from, for example
-`map.ways.1: unknown point mrket`.
+`map.ways.1: unknown point mrket`. Inside a map file the path continues into
+the file, for example `map.features.3: a Point feature needs a name property`.
 
 | Rule | Message |
 | --- | --- |
 | A chain with one point | `a way joins at least two points` |
 | A missing operator | `expected - or > between oak and market` |
 | A missing point | `expected a point name after -` |
+| Two operators in a row | `expected a point name after -, not >` |
+| A chain that starts with an operator | `a way cannot start with -` |
 | Something that is not a name or operator | `"oak>market" is not a point name; put spaces around - and >` |
 | A name not in `points` | `unknown point mrket` |
 | A way from a point to itself | `a way cannot join oak to itself` |
 | The same directed pair twice | `oak > market is already declared by map.ways.0` |
-| Two points at one position | `points oak and elm share the position [25, 0, 12]` |
+| Two points at one position | `points elm and oak share the position [25, 0, 12]` |
 | A point name repeated inline | YAML refuses the duplicate key: `Map keys must be unique` |
 | A point declared twice in a map file | `point oak is declared twice, by features.0 and features.3` |
 | An unnamed `Point` feature | `a Point feature needs a name property` |
 | Another geometry type | `a map holds Point and LineString features, not Polygon` |
 | A map file that is not JSON | `map file ./street.geojson is not valid JSON` |
+| JSON that is not a feature collection | `map file ./street.geojson is not a GeoJSON FeatureCollection` |
+| A `Point` with a third coordinate and an `elevation` that differ | `point oak gives two elevations, 1 and 2` |
 | A map file missing in the browser | `map file ./street.geojson was not provided; pass its text in files["./street.geojson"]` |
 | A map file missing on disk | `cannot read map file ./street.geojson` |
 | A map file over its limit | `map file ./street.geojson exceeds 16777216 code units` |
