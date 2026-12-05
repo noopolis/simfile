@@ -5,7 +5,7 @@ import { stableStringify } from "../ledger/stable.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { createSimfileTraceSession } from "./trace-session.js";
-import type { QueuedWorldAct } from "./types.js";
+import type { QueuedVariableSetAct, QueuedWorldAct } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 
 const simfile = parseSimfileSource(`
@@ -28,7 +28,7 @@ markers:
   token: { text: ["threshold token"], mode: propagation, scopes: ["room:a:b"] }
 `, { path: "Simfile.yaml" }).simfile;
 
-const act = (overrides: Partial<QueuedWorldAct> = {}): QueuedWorldAct => ({
+const act = (overrides: Partial<QueuedVariableSetAct> = {}): QueuedVariableSetAct => ({
   at_tick: 0, act_id: "act-1", action: "variable:set", variable: "fed_var", value: 5, actor: "lead", principal_id: "agent:lead", ...overrides
 });
 

@@ -19,6 +19,9 @@ const sampleUnitInterval = (input: string): number => {
   return Number(leading >> 11n) / TWO_POW_53;
 };
 
+/** One unit draw in [0, 1) for a full stream key, such as a goal draw `run_seed:goal:<actor>:<goal>:<day>:<key>`. */
+export const drawUnitForKey = (key: string): number => sampleUnitInterval(key);
+
 export const drawUniform = ({
   runSeed,
   generatorId,

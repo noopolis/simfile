@@ -11,7 +11,7 @@ import type { ProbeEvaluationResult } from "../report/probes.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { runCli } from "../cli/index.js";
 import { writeRunRecord, type RunRecordResult } from "./run-record.js";
-import type { QueuedWorldAct } from "./types.js";
+import type { QueuedVariableSetAct, QueuedWorldAct } from "./types.js";
 
 const FIXTURE_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -62,7 +62,7 @@ const runScenario = async (
 const probe = (probes: ProbeEvaluationResult[], probeId: string): ProbeEvaluationResult | undefined =>
   probes.find((entry) => entry.probeId === probeId);
 
-const submitAct = (overrides: Partial<QueuedWorldAct> = {}): QueuedWorldAct => ({
+const submitAct = (overrides: Partial<QueuedVariableSetAct> = {}): QueuedVariableSetAct => ({
   at_tick: 3,
   act_id: "a1",
   action: "variable:set",

@@ -1,4 +1,4 @@
-import type { QueuedWorldAct } from "../runtime/types.js";
+import type { QueuedVariableSetAct, QueuedWorldAct } from "../runtime/types.js";
 
 /**
  * A small authored world exercising every native trace mechanic at once:
@@ -63,7 +63,7 @@ markers:
 
 export const WALK_TICKS = 12;
 
-export const walkAct = (overrides: Partial<QueuedWorldAct> = {}): QueuedWorldAct => ({
+export const walkAct = (overrides: Partial<QueuedVariableSetAct> = {}): QueuedVariableSetAct => ({
   at_tick: 0,
   act_id: "act-1",
   action: "variable:set",

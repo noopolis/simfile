@@ -8,7 +8,7 @@ import type { BodyPose } from "../schema/movement.js";
  * model-supplied); `act_id`, `action`, `variable`, `value` are the only
  * model-authored fields per the `world_act` tool surface.
  */
-export interface QueuedWorldAct {
+export interface QueuedVariableSetAct {
   at_tick: number;
   act_id: string;
   action: "variable:set";
@@ -19,9 +19,24 @@ export interface QueuedWorldAct {
   cause_event_ids?: string[];
 }
 
+/** An agent actor's `go`: the same act a mechanical policy returns, landing at `at_tick`. */
+export interface QueuedGoAct {
+  at_tick: number;
+  act_id: string;
+  action: "affordance:go";
+  input: { to: string; route?: string; mode?: string };
+  actor: string;
+  principal_id: string;
+  cause_event_ids?: string[];
+}
+
+export type QueuedWorldAct = QueuedVariableSetAct | QueuedGoAct;
+
 /** Rejection codes for a queued world.act, in ingestion check order. */
 export type WorldActRejectionCode =
   | "unknown_variable"
+  | "unknown_place"
+  | "unknown_route"
   | "not_authorized"
   | "out_of_range"
   | "not_finite"
