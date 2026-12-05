@@ -265,6 +265,20 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "goals" },
+    claim: "A go travels exactly the way it names (a route id, or `walk` for the derived walk) and its habit learns under it; strict input, and a go that cannot start is refused at its tick and asked about again.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-2",
+    status: "implemented",
+    evidence: "src/runtime/goal-acts.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "Unknown or all-zero mode preferences, upside-down margins and a route called `walk` are refused; agents without `affordance:go` and goals with no way there warn.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-2",
+    status: "implemented",
+    evidence: "src/schema/goals-semantic.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
     claim: "`examples/small-town` runs its commuters from goals, not commute rules, identically in the browser and the native run.",
     specRef: "docs/GOALS_AND_TRIPS.md#build-order",
     status: "implemented",

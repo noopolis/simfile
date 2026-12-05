@@ -1,6 +1,6 @@
 ---
 title: Actors and Goals
-description: Actors that hold goals, the goal-seeker policy, senses, notices and the go act.
+description: Actors that hold goals, the goal_seeker policy, senses, notices and the go act.
 ---
 
 An actor can hold **goals**: a place and a time, such as "at the works by 09:00".
@@ -12,7 +12,7 @@ agent that reads and acts for itself.
 ```yaml
 policies:
   commuter:
-    kind: goal-seeker
+    kind: goal_seeker
     margin: 5m
     modes:
       tram: 2
@@ -54,7 +54,7 @@ and other declared routes stay available as routes.
 
 | Key | Value |
 | --- | --- |
-| `at` | The place. |
+| `at` | The place id. (A place's own `at` is a map point; a goal's is a place.) |
 | `by` | The deadline, a time of day (`"09:00"`). Without it the actor leaves as soon as the goal opens. |
 | `early` | How far ahead of `by` it may arrive; it never leaves earlier than that allows. |
 | `late` | How far past `by` still counts as on time. Default `0s`. |
@@ -68,41 +68,45 @@ and other declared routes stay available as routes.
 There is one world clock. Day `d` is `floor(sim_time / 24h)`, and clock
 times are times of day. Each goal opens one instance per kept day: at
 `not_before`, else when the day's previous goal ends (its arrival plus
-`stay`, or the moment it was missed), else at midnight. Its deadline is the
-first `by` at or after the opening, so `{at: home, by: "01:00", not_before: "23:00"}`
-crosses midnight.
+`stay`, or the moment it was missed), else at midnight. Its deadline is that
+day's `by`, or the next day's when `by` comes before `not_before`, so
+`{at: home, by: "01:00", not_before: "23:00"}` crosses midnight. A late
+previous goal never moves a deadline to the next day: the actor leaves as
+soon as the goal opens, and it ends late or missed.
 
 | Arrival | Outcome |
 | --- | --- |
 | By `by + late` | `goal.met` |
 | After `by + late`, before `by + give_up` | `goal.late`, with `minutes_late` past `by` |
-| None by `by + give_up` | `goal.missed`; a trip under way continues |
+| None before `by + give_up` | `goal.missed`; a trip under way continues |
 
 A goal that opens where the actor already is, is met at once. The outcome
 events carry `goal` (its index), `day`, `place`, `tick`, `by` and `arrived`
 in simulated seconds. They are mechanical and rules and probes can match
 them: `when: {event: goal.missed, actor: hal}`.
 
-## The goal-seeker policy
+## The goal_seeker policy
 
 `policies` maps a policy id to a built-in policy. The one kind is
-`goal-seeker`, with a closed parameter set:
+`goal_seeker`, with a closed parameter set:
 
 | Key | Value |
 | --- | --- |
 | `estimate` | `habit` (the only estimate until route planners arrive). |
 | `margin` | Extra time it leaves ahead: a duration, or drawn per trip with `uniform: [a, b]`, `normal: [mean, deviation]` or `exponential: mean`. Default `0s`. |
 | `learn` | How far one trip moves a habit, 0 to 1. Default `0.5`. |
-| `modes` | A preference per mode, such as `{tram: 2, walk: 1}`; unlisted modes count 1 and `0` never. |
+| `modes` | A preference per mode, such as `{tram: 2, walk: 1}`; unlisted modes count 1 and `0` never. Each must be a mode of this world (`walk`, or a service's or route's `mode`), and not every mode may be `0`. |
 
 It works toward the open or coming goal with the earliest deadline that is
 somewhere else. For each way the map offers (declared routes in id order,
-then a derived walk, mode `walk`) its estimate is its habit for that way, or
-the way's free-flow time at first. It picks the way whose estimate divided by
+then the derived walk, way id `walk`) its estimate is its habit for that way,
+or the way's free-flow time at first. It picks the way whose estimate divided by
 its mode preference is least, so a preferred tram can beat a quicker walk.
 It leaves when now is at least `by - estimate - margin`, never before the
 goal opens, and never more than `early` ahead. On arrival its habit moves
-toward the trip's real time: `habit + learn * (actual - habit)`.
+toward the trip's real time: `habit + learn * (actual - habit)`. It goes by
+the way id it chose, so it travels that way and learns under it. If the
+world refuses its act, it is asked again at once and tries another way.
 
 A fixed margin makes it deterministic: the same situation gives the same
 act. A drawn margin makes it stochastic: each trip draws from its own
@@ -132,14 +136,19 @@ that it cannot sense.
 A mechanical policy is asked at the end of a tick when it has notices or its
 requested decision time has come, and its acts land at the start of the
 next tick, after agents' acts, in actor id order. The first decisions follow
-tick 0. An agent gets the same notices, queued in its agenda until it reads
-it.
+tick 0. An agent gets the same notices in its agenda. They are numbered and the last
+256 are kept; reading never removes them. Pass the `cursor` from a reading
+as `since` to get only newer ones; a reader that fell behind is told how many
+it `lost`.
 
 ## The go act
 
 `affordance:go` moves the actor along the one movement path rule moves use.
-Its input is `{to, route?, mode?}`: a named route, else the first way of that
-mode, else the first way the map offers. A policy returns it; an agent sends it.
+Its input is `{to, route?, mode?}` and nothing else. `route` is a way id: a
+declared route's id, or `walk` for the walk derived from the map (so no
+route may be called `walk`). Without it, `mode` takes the first way of that
+mode, else the first way the map offers. A policy returns it; an agent sends
+it. `through` and `lookup` are reserved for later and refused until then.
 
 An agent (`policy: agent`) acts through queued world acts, from
 `simfile run --acts` or the browser's `step(acts)`:
@@ -158,13 +167,16 @@ An agent (`policy: agent`) acts through queued world acts, from
 ```
 
 The act is ledgered as an agentic `world.act`, and the departure names it as
-its cause. An act from an actor that is not an agent granted
-`affordance:go` is refused `not_authorized`; one to an unknown place
-`unknown_place`; one on a route that does not reach the place
-`unknown_route`. Simfile never wakes an agent and has no fallback for one: a
+its cause. Refused when queued: `not_authorized` (not an agent granted
+`affordance:go`), `invalid_input` (another key), `unknown_place`, and
+`unknown_route` (a route that does not reach the place). Refused at its
+tick, with no event: `already_travelling`, `already_there`, `unknown_mode`
+and `no_way`. Simfile never wakes an agent and has no fallback for one: a
 silent agent stays where it is and its goal ends `goal.missed`.
 
-An agent reads its senses through the session's `observe(actor, sense)`, in
-the browser as `world.observe(actor, sense)`. A sense it is not granted is
-refused `not_granted`. Reading its agenda returns its queued notices and
-clears them.
+An agent reads its senses through the session's `observe(actor, sense, since?)`,
+in the browser as `world.observe(actor, sense, since?)`. A sense it is not
+granted is refused `not_granted`.
+
+Validation also warns of an agent with goals but no `affordance:go`, and of
+a goal with no declared route or derived walk to its place.

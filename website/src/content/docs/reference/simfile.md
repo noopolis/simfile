@@ -35,7 +35,7 @@ clock:
 | `presence` | no | Map of agent ID to its initial place; defaults to `{}`. |
 | `movement` | no | `walk_speed`, the default speed of walks derived from the map. See [walks without routes](/reference/navigation#walks-without-routes). |
 | `actors` | no | Map of actor ID to its walking speed, policy, grants and goals. See [actors and goals](/reference/goals). |
-| `policies` | no | Map of policy ID to a built-in policy (`goal-seeker`). See [actors and goals](/reference/goals#the-goal-seeker-policy). |
+| `policies` | no | Map of policy ID to a built-in policy (`goal_seeker`). See [actors and goals](/reference/goals#the-goal_seeker-policy). |
 | `variables` | no | Map of variable ID to variable record; defaults to `{}`. |
 | `generators` | no | Map of generator ID to generator record; defaults to `{}`. |
 | `rules` | no | Map of rule ID to rule record; defaults to `{}`. |
