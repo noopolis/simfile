@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+
+import { ZodError } from "zod";
+
+import type { SimfileFiles } from "./map-lower.js";
+import { parseSimfileSource } from "./parse.js";
+
+/** A small world around a map block; `extra` adds top-level YAML after it. */
+export const mapWorld = (map: string, extra = ""): string => `simfile_version: "0.1"
+name: map-world
+clock: { seed: map-seed, tick: 1s }
+places: { home: {}, shop: {} }
+presence: { ana: home }
+${map}
+${extra}`;
+
+export const lineMap = `map:
+  points: { oak: [0, 0], market: [10, 0], works: [20, 0], depot: [20, 10] }
+  ways: [oak - market - works, works > depot]`;
+
+/** Asserts that parsing fails with exactly this field path and message. */
+export const refusesWith = (source: string, path: (string | number)[], message: string, files?: SimfileFiles): void => {
+  assert.throws(() => parseSimfileSource(source, { files }), (error: unknown) => {
+    assert.ok(error instanceof ZodError, `expected a validation error, got ${String(error)}`);
+    assert.deepEqual({ path: error.issues[0]!.path, message: error.issues[0]!.message }, { path, message });
+    return true;
+  });
+};
