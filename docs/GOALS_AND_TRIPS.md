@@ -22,10 +22,9 @@ C. **Trips are goals, not scripts.** "Be at work by 09:00." The actor decides
    Trips may carry required waypoints. Walking routes come from the map and a
    walking speed; hand-written routes stay as overrides.
 
-Known practice: a *policy* in reinforcement learning maps observations to
-actions, deterministic or stochastic; acting on partial, granted senses is a
-*POMDP*. Goals with arrival windows are *departure time choice* in
-*activity-based travel models* (MATSim, ActivitySim).
+Known practice: a *policy* in reinforcement learning (deterministic or
+stochastic) acting on partial senses (a *POMDP*); goals with arrival windows
+are *departure time choice* in *activity-based models* (MATSim, ActivitySim).
 
 ## What exists today
 
@@ -39,8 +38,8 @@ actions, deterministic or stochastic; acting on partial, granted senses is a
   the next vehicle and a full standing place all push `arrivalTick` back
   (`clearance-world.ts`, `step-tick.ts`, `scheduled-services.ts`). Services
   have no rider capacity.
-- Walks name map points and take the shortest way, with ordered `through`
-  points (`src/schema/map-shortest.ts`). Places have only `label` and `kind`.
+- Walks take the shortest way between map points, with ordered `through`
+  points. Places have only `label` and `kind`.
 - `world.grants` gives each participant an entity, senses and affordances. The
   world server exposes `world_observe`, `world_affordances`, `world_act` and
   more over JSON and MCP and refuses ungranted senses. `world_observe` takes
@@ -82,11 +81,9 @@ How each actor kind plugs in:
 | Module | `policies.<id>.module`: an Observerfile or a TypeScript module, like a `dynamics` provider | In process, synchronous, guarded like world-surface callbacks | Mechanical; re-derived on replay |
 | External agent | `policy: agent` | Its own runtime, through `world_observe` and `world_act` over MCP | Agentic; pinned as input on replay |
 
-Observerfile maps cleanly: `sense` is the situation, `store` the private
-store, `compute` the decision, `act` the act shapes, and `random()` reads the
-actor's seeded stream. A TypeScript module gets the same input and output
-under the guard rules of `src/world-surface/AGENTS.md` (frozen input,
-synchronous return, validated output; trusted code, not a sandbox).
+Observerfile maps cleanly (`sense`, `store`, `compute`, `act`, and `random()`
+on the actor's stream). A TypeScript module gets the same input and output
+under the guard rules of `src/world-surface/AGENTS.md` (trusted, not a sandbox).
 
 Mechanical policies read senses through the same grant check as agents; a
 policy naming an ungranted sense is a validation error.
@@ -104,10 +101,9 @@ A goal is a place and a time, held by the actor, never a departure order.
 - `through`: required waypoints, in order.
 - `stay`: how long to remain, which sets the earliest time for the next goal.
 
-A goal's outcome is a mechanical ledger event: `goal.met`, `goal.late` (with
-minutes late) or `goal.missed` (not arrived by `by + late`, or never left).
-These are what probes count. Known practice: *schedule delay* cost (Vickrey,
-Small), the early and late penalties MATSim scores plans with.
+Outcomes are mechanical ledger events probes count: `goal.met`, `goal.late`
+(minutes late) or `goal.missed`. Known practice: *schedule delay* cost
+(Vickrey, Small), the early and late penalties MATSim scores plans with.
 
 ## Deciding when to leave
 
@@ -122,14 +118,13 @@ What differs is where the estimate and margin come from.
   (`uniform`, `normal`, `exponential`). Same seed, same day.
 - **Agent.** It reads `sense:agenda`, may query the planner, and calls
   `world_act` with `affordance:go` when it chooses. The clock never waits.
-  A silent agent stays where it is and its goal may end `goal.missed`.
+  A silent agent has no fallback: it stays where it is and the goal ends
+  `goal.missed` (WORLD_ONTOLOGY section 6).
 
-**Habit** is the actor's own experience: its store keeps a smoothed travel
-time per origin and goal, updated on each arrival. The first estimate is a
-declared prior, or the free-flow walking time on the map (the map is static
-public knowledge, not future state). Known practice: *day-to-day learning*
-in travel models. MATSim reaches it by re-running whole days; here an actor
-learns within one run.
+**Habit** is the actor's own experience: a smoothed travel time per origin
+and goal in its store, updated on arrival, starting from a declared prior or
+the free-flow time on the (static, public) map. Known practice: *day-to-day
+learning*; MATSim re-runs whole days, here an actor learns within one run.
 
 ## The route planner as an instrument
 
@@ -146,9 +141,12 @@ Connection Scan Algorithm for timetabled legs.
 - **Recorded.** Every `refresh` it publishes what it knows as one mechanical
   ledger event, `instrument.published`, naming the tick it sampled. An answer
   (legs, departure time, duration for `from`, `to`, `through`, `arrive_by`)
-  is a pure function of that snapshot and the query, so it is recomputable
-  and not recorded; reads stay unrecorded per the ambient rule. A `go` act
-  cites the snapshot in its causes (`cause_event_ids` exists on acts).
+  is a pure function of that snapshot and the query and carries a lookup id.
+  A lookup that leads to a decision is recorded: when a `go` act or a
+  mechanical departure names the lookup, the world first ledgers
+  `instrument.answered` (query, answer, snapshot event) and the departure
+  cites it as its cause (`cause_event_ids` exists on acts). Lookups that lead
+  nowhere stay unrecorded, per the ambient rule.
 - **Wired** as `sense:instrument/<id>`, granted like any sense, reached by
   agents over the world server MCP. Queries need a bounded, schema-checked
   `input` on `world_observe` for senses that declare one (planned).
@@ -163,10 +161,9 @@ keeps going or acts `go` again from where it stands; the engine already
 detours at the next junction. An agent sees the same senses and may act any
 time. Known practice: *within-day replanning* (MATSim).
 
-**Waypoints.** `through` on a goal lists places to pass, in order; each leg is
-routed separately and joined, as walks already do with `through` points. The
-preference lives in Noopolis, which writes `through` only for actors who hold
-it.
+**Waypoints.** `through` lists places to pass, in order; each leg is routed
+and joined as walks already do. Noopolis writes it only for actors who hold
+the preference.
 
 ## Derived routing and travel time
 
@@ -175,12 +172,11 @@ it.
 - **Walking speed.** `walk_speed` in metres per second, on `movement`, a
   cohort or an actor. A derived walk takes
   `ceil(length / walk_speed / seconds_per_tick)` ticks.
-- **Ride legs.** Access walk to a stop, wait until the next vehicle
-  by timetable, in-vehicle time from stop `travel_ticks` and `dwell_ticks`,
-  transfer walks between stops, exit walk. The planner finds these; the actor
-  acts `go` with `mode` and the engine registers the ride as today.
-- **Overrides (exists).** A declared route between two places still wins.
-  Its `travel_ticks` stays its true duration, and `route:` on `go` selects it.
+- **Ride legs.** Access walk, timetable wait, in-vehicle time (`travel_ticks`,
+  `dwell_ticks`), transfer walks, exit walk. The planner finds them; `go` with
+  `mode` registers the ride as today.
+- **Overrides (exists).** A declared route still wins, with its own
+  `travel_ticks`; `route:` on `go` selects it.
 
 ## Cohorts
 
@@ -212,9 +208,8 @@ Traits are kept once, in Noopolis, and compiled per target.
   `rain_tolerance: 0.8`; "bartender" becomes a `work` anchor on bar places, a
   night-shift goal and bar places for outings.
 - For players, the same traits also become Spawnfile identity text.
-- Simfile never sees trait names, only generic cohorts with numeric
-  parameters. Expanding thousands of people from a seed at run time is what
-  keeps worlds under the size cap.
+- Simfile never sees trait names, only cohorts with numeric parameters;
+  expanding people from a seed at run time keeps worlds under the size cap.
 
 Known practice: *crowd archetypes* versus *hero characters* in game crowd
 systems, with *cognitive level of detail* deciding who gets a mind.
@@ -233,7 +228,8 @@ systems, with *cognitive level of detail* deciding who gets a mind.
   truth, the future, another actor's store, wall time, wake cadence or a viewer.
 - **Recording.** Mechanical departures, arrivals and goal outcomes are
   `provenance: mechanical`, never agent evidence. Agent acts are `agentic`
-  and pinned as replay input, as `world.act` is today.
+  and pinned as replay input, as `world.act` is today. How much crowd detail
+  the ledger holds is set by `trip_detail` (see "Ledger detail").
 - **Guarantee.** Same source, seed and pinned agentic inputs give a
   byte-identical canonical ledger. A world without goals, cohorts or policies
   runs exactly as today.
@@ -243,8 +239,27 @@ systems, with *cognitive level of detail* deciding who gets a mind.
 The browser cap is 1,048,576 UTF-16 code units; a map file does not count.
 A cohort of 5,000 is a dozen lines, and derived walking removes the per-pair
 route list, which grows with the square of the number of places. Run state
-grows with moving members. The ledger grows with trips: 5,000 members, four
-trips, two events each is about 40,000 events a day.
+grows with moving members.
+
+## Ledger detail
+
+Recording every crowd trip would be about 40,000 events a day for 5,000
+members. Recording detail is a level-of-detail setting beside `foot_detail`:
+`navigation.trip_detail`, overridable per run (`simfile run --trip-detail
+everyone`, planned).
+
+- **`crowd` (default).** Departures, arrivals and goal outcomes are ledgered
+  for players and named actors, and for crowd members only when the event
+  falls inside a player's interest region (the region computation of
+  `docs/FOOT_INTEREST.md`). The rest of the crowd appears as per-place counts
+  in telemetry snapshots.
+- **`everyone`.** Every member's departures, arrivals and goal outcomes are
+  ledgered.
+
+Like `foot_detail`, the setting never changes the run, only what is written.
+Any member's exact trips can be recomputed by replaying from the seed and the
+pinned agentic inputs. Each setting has its own byte-identical canonical
+ledger, and the run manifest names the setting.
 
 ## YAML surface
 
@@ -259,7 +274,6 @@ policies:
   punctual:
     kind: goal-seeker
     estimate: habit
-    margin: 5m
     replan_after: 4m
 cohorts:
   commuters:
@@ -351,13 +365,11 @@ world:
 
 ## Minimal migration
 
-1. Give each place its map point (`places.<id>.at`) and set a walking speed.
-   Walk-only routes such as `oak-market` can then be deleted, or kept as
-   overrides.
-2. Replace each `fire: once` rule with a `move` action by a goal on the
-   actor. The three `*-commutes` rules in `examples/tram-street` become goals.
-3. Keep ride and private routes (`oak-works`) as declared overrides.
-4. `move` stays valid as the scripted form for story beats; `go` lowers to it.
+1. Give places map points (`places.<id>.at`) and set a walking speed; walk-only
+   routes such as `oak-market` can go, or stay as overrides.
+2. Turn each `fire: once` rule with `move` into a goal on the actor (the three
+   `*-commutes` rules in `examples/tram-street`). Ride and private routes
+   (`oak-works`) stay as overrides; `move` stays for story beats.
 
 ## Build order
 
@@ -379,8 +391,9 @@ Each slice is its own PR with tests beside the code.
    a closure triggers a detour; waypoints pass in order. *Done when* a replay
    shows a commuter rerouting around a closure.
 5. **Stochastic policies and cohorts.** Counts, params, anchors, spreads,
-   derived ids, lazy members. Tests: same seed, same day; prefix stability;
-   cohorts draw independently. *Done when* 5,000 members run in the browser
+   derived ids, lazy members, `trip_detail`. Tests: same seed, same day; prefix
+   stability; cohorts draw independently; `crowd` and `everyone` give the same
+   motion, and `crowd` is `everyone` filtered plus counts. *Done when* 5,000 members run in the browser
    from a file well under the cap.
 6. **Live agents and modules.** Movement senses and `go` over MCP; Observerfile
    and TypeScript policies; promotion. Tests: a scripted MCP client meets a
@@ -390,20 +403,20 @@ Each slice is its own PR with tests beside the code.
 
 ## Open questions
 
-1. **Silent agents.** Should an agent's goal fall back to a mechanical policy
-   after a deadline (recorded as mechanical, never agent evidence), or simply
-   end `goal.missed`?
-2. **Query recording.** Planner answers are re-derivable but not recorded.
-   Should agent queries be logged for evaluation (Paideia), against the
-   "reads are unrecorded" rule?
-3. **Crowd events.** At thousands of members, do mechanical departures and
-   arrivals stay in the ledger, or become telemetry like variable motion
-   (see "Size cap")?
-4. **Mode choice.** Does `goal-seeker` pick among planner options by time
+Resolved by the owner (2026-12-05):
+
+- **Silent agents.** No fallback; the goal ends `goal.missed`.
+- **Planner lookups.** Lookups that lead to a decision are ledgered and cited
+  as the departure's cause.
+- **Crowd events.** `trip_detail: crowd` by default, `everyone` per run.
+
+Still open:
+
+1. **Mode choice.** Does `goal-seeker` pick among planner options by time
    only, or by declared mode weights (weather add-on open question 4)?
-5. **Soft waypoints.** Required only, or "the park, unless it costs ten
+2. **Soft waypoints.** Required only, or "the park, unless it costs ten
    minutes more"?
-6. **Calendar.** The clock has phases but no weekdays; goals on some days need
+3. **Calendar.** The clock has phases but no weekdays; goals on some days need
    a calendar or day-of-run conditions.
-7. **Kernel rules.** Cohorts wake the dormant entity-lifecycle primitive.
+4. **Kernel rules.** Cohorts wake the dormant entity-lifecycle primitive.
    Which two fixtures from different genres admit these keys?
