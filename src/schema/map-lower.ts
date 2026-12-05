@@ -61,7 +61,7 @@ export const lowerSimfileMap = (document: unknown, files?: SimfileFiles): unknow
       if (stop.via !== undefined) throw mapError([...base, i, "via"], "a stop with at derives its via");
       return { id: String(stop.id), node: point(stop.at, [...base, i, "at"]), path: [...base, i, "at"] };
     });
-    lines.push({ stops, derived: deriveLine(graph, located) });
+    lines.push({ stops, derived: deriveLine(graph, lineId, base, located) });
   }
   const headings = settleHeadings(graph, lines.map((line) => line.derived));
   const pose = (node: number) => [...graph.positions[node]!, headings[node]!];

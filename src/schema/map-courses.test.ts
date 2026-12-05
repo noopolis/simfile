@@ -75,4 +75,47 @@ describe("map lowering: courses", () => {
       - { id: s2, at: c, dwell_ticks: 1, travel_ticks: 2 }`));
     assert.equal(simfile.services!.line!.stops[0]!.path[1]![4], 0.7853981634);
   });
+
+  const shuttle = (points: string, ways: string, stops: string[]) => parseSimfileSource(mapWorld(`map:
+  points: ${points}
+  ways: [${ways}]`, `services:
+  line:
+    mode: shuttle
+    stops:
+${stops.map((at, i) => `      - { id: s${i}, at: ${at}, dwell_ticks: 1, travel_ticks: 2 }`).join("\n")}`)).simfile;
+
+  it("runs a two-stop line out and back facing along the track", () => {
+    const simfile = shuttle("{ p: [0, 0], q: [100, 0] }", "p - q", ["p", "q"]);
+    const [out, back] = simfile.services!.line!.stops;
+    assert.deepEqual(out!.path, [[0, 0, 0, 0, 0], [1, 100, 0, 0, 0]]);
+    assert.deepEqual(back!.path, [[0, 100, 0, 0, 0], [1, 0, 0, 0, 0]]);
+    assert.deepEqual(simfile.navigation!.nodes.map((node) => node[3]), [0, 0]);
+  });
+
+  it("keeps a shuttle facing one way through its midpoints and around a bend", () => {
+    const straight = shuttle("{ p: [0, 0], m: [50, 0], q: [100, 0] }", "p - m - q", ["p", "q"]);
+    assert.deepEqual(straight.services!.line!.stops.map((stop) => stop.path.map((row) => row[4])), [[0, 0, 0], [0, 0, 0]]);
+    const bent = shuttle("{ p: [0, 0], m: [100, 0], q: [100, 100] }", "p - m - q", ["p", "q"]);
+    const quarter = 1.5707963268, eighth = 0.7853981634;
+    assert.deepEqual(bent.services!.line!.stops.map((stop) => stop.path.map((row) => row[4])),
+      [[0, eighth, quarter], [quarter, eighth, 0]]);
+  });
+
+  it("turns a shuttle back at a middle stop and keeps its heading there", () => {
+    const simfile = shuttle("{ p: [0, 0], m: [50, 0], q: [100, 0] }", "p - m - q", ["p", "q", "m"]);
+    assert.deepEqual(simfile.services!.line!.stops.map((stop) => stop.path.map((row) => row[4])),
+      [[0, 0, 0], [0, 0], [0, 0]]);
+  });
+
+  it("lets two lines pass one two-way track in opposite directions", () => {
+    const stop = (id: string, at: string) => `{ id: ${id}, at: ${at}, dwell_ticks: 1, travel_ticks: 2 }`;
+    const simfile = parseSimfileSource(mapWorld(`map:
+  points: { a: [0, 0], b: [10, 0], c: [20, 0] }
+  ways: [a - b - c]`, `services:
+  west: { mode: tram, stops: [${stop("w1", "c")}, ${stop("w2", "a")}] }
+  east: { mode: tram, stops: [${stop("e1", "a")}, ${stop("e2", "c")}] }`)).simfile;
+    // east settles first by id; west drives the same track backwards.
+    for (const line of ["east", "west"])
+      assert.deepEqual(simfile.services![line]!.stops.map((s) => s.path.map((row) => row[4])), [[0, 0, 0], [0, 0, 0]], line);
+  });
 });

@@ -181,11 +181,28 @@ describe("map validation: service stops", () => {
     ["services", "line", "stops", 0, "at"], "no way leads from c to a");
   });
 
-  it("refuses an unheaded point two courses pass in different directions", () => {
-    const points = "{ a: [0, 0], b: [10, 0], c: [20, 0] }";
-    const stops = `      - { id: s1, at: a, dwell_ticks: 1, travel_ticks: 2 }
-      - { id: s2, at: c, dwell_ticks: 1, travel_ticks: 2 }`;
-    refusesWith(tram(stops, points, "[a - b - c]"), ["map", "points", "b"], "point b is passed heading 0 and heading 180; give it a heading");
+  it("refuses an unheaded point two courses pass at an angle", () => {
+    const stops = (a: string, b: string) => `      - { id: s1, at: ${a}, dwell_ticks: 1, travel_ticks: 2 }
+      - { id: s2, at: ${b}, dwell_ticks: 1, travel_ticks: 2 }`;
+    refusesWith(mapWorld(`map:
+  points: { a: [0, 0], b: [10, 0], c: [20, 0], d: [10, 10] }
+  ways: [a > b > c > a, d > b > d]`, `services:
+  east:
+    mode: tram
+    stops:
+${stops("a", "c")}
+  north:
+    mode: tram
+    stops:
+${stops("b", "d")}`), ["map", "points", "b"], "point b is passed heading 0 and heading 90; give it a heading");
+  });
+
+  it("refuses a line that comes back to its first stop facing the other way", () => {
+    refusesWith(tram(`      - { id: s1, at: p, dwell_ticks: 1, travel_ticks: 2 }
+      - { id: s2, at: r, dwell_ticks: 1, travel_ticks: 2 }`, "{ p: [0, 0], q: [100, 0], r: [110, 5], s: [110, -5] }",
+    "[p - q, q > r > s > q]"), ["services", "line", "stops"],
+    "line line comes back to p facing the other way, because its course turns back an odd number of times; "
+      + "give it a loop to turn on or another turn back");
   });
 
   it("accepts that point once it has its own heading", () => {
