@@ -144,7 +144,15 @@ describe("waypoints", () => {
     const world = createSimfileTraceSession(parseSimfileSource(WAYS()).simfile, { runId: "ways", seed: "way-1", ticks: 30 });
     world.ingestWorldActs([goAct(1, { to: "work", through: ["market", "park"] })]);
     const events: RuntimeTraceEvent[] = [];
-    while (world.nextTick < world.ticks) events.push(...world.step().events);
+    const path: number[][] = [];
+    while (world.nextTick < world.ticks) {
+      const step = world.step();
+      events.push(...step.events);
+      const walker = step.sample.transit.find((entry) => entry.agent === "ana");
+      path.push(...(walker?.trail ?? (walker?.at ? [walker.at] : [])) as number[][]);
+    }
+    const reaches = (x: number, z: number) => path.findIndex((at) => Math.abs(at[0]! - x) < 1e-6 && Math.abs(at[2]! - z) < 1e-6);
+    assert.ok(reaches(200, 100) >= 0 && reaches(200, 100) < reaches(200, -300), "it stands at the market's stall before the park's bench");
     assert.deepEqual(left(events, "ana").through, ["market", "park"]);
     assert.equal(arrived(events, "ana"), 21, "the market, then the park, then work: 20 ticks");
     const agenda = world.observe("ana", "sense:agenda");
