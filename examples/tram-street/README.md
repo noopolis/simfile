@@ -7,8 +7,9 @@ market fills, so a different seed changes when that happens.
 
 The street is a `map`: named points in metres and the ways between them,
 `oak-1 - oak-lane - oak-corner` for a two-way sidewalk and
-`west-platform > market-platform-east > ...` for the one-way tram loop. Walks
-list the points they pass, and each tram stop names its platform; Simfile
+`west-platform > market-platform-east > ...` for the one-way tram loop. A walk
+names where it starts and ends and takes the shortest way between them, and
+each tram stop names its platform; Simfile
 derives the tram's course along the track, turns included. The
 [movement reference](https://simfile.org/reference/navigation/#maps) has the
 grammar.

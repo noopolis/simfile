@@ -1,5 +1,7 @@
 import { reverseCourse } from "../kernel/course.js";
-import { deriveLine, legCourse, locateGates, progressAlong, settleHeadings, type DerivedLine, type Station } from "./map-courses.js";
+import {
+  deriveLine, legCourse, locateGates, progressAlong, settleHeadings, shortestWay, type DerivedLine, type Station
+} from "./map-courses.js";
 import { readGeoJsonMap } from "./map-geojson.js";
 import { buildMapGraph, type MapGraph } from "./map-graph.js";
 import { mapError, readInlineMap, simfileMapSchema, type IssuePath, type MapSource } from "./map-model.js";
@@ -84,6 +86,10 @@ export const lowerSimfileMap = (document: unknown, files?: SimfileFiles): unknow
     if (!isRecord(course)) return;
     for (const [actor, variant] of Object.entries(isRecord(course.by_agent) ? course.by_agent : {}))
       walking(variant, [...path, "by_agent", actor], bothWays);
+    if (course.from !== undefined || course.to !== undefined || course.through !== undefined) {
+      walkBetween(graph, course, path, bothWays, point);
+      return;
+    }
     const forward = points(course.via, [...path, "via"]);
     const backward = points(course.reverse_via, [...path, "reverse_via"]);
     if (forward) {
@@ -126,6 +132,37 @@ export const lowerSimfileMap = (document: unknown, files?: SimfileFiles): unknow
 const gates = (graph: MapGraph, nodes: number[]): [number, number][] => {
   const progress = progressAlong(graph, nodes);
   return nodes.map((node, i) => [progress[i]!, node]);
+};
+
+/**
+ * A walk written by its ends takes the shortest way from `from` to `to`, through any
+ * `through` points in order, and on a two-way route the shortest way back the same way.
+ */
+const walkBetween = (graph: MapGraph, course: Json, path: IssuePath, bothWays: boolean,
+  point: (value: unknown, path: IssuePath) => number): void => {
+  if (course.via !== undefined || course.reverse_via !== undefined) throw mapError(path, "a walk takes from and to, or via, not both");
+  if (course.from === undefined || course.to === undefined) throw mapError(path, "a walk takes both from and to");
+  const through = course.through === undefined ? [] : Array.isArray(course.through) ? course.through : [course.through];
+  const stops = [
+    point(course.from, [...path, "from"]),
+    ...through.map((name, i) => point(name, Array.isArray(course.through) ? [...path, "through", i] : [...path, "through"])),
+    point(course.to, [...path, "to"])
+  ];
+  const along = (ends: number[]): number[] => ends.slice(1).reduce((nodes, end, i) => {
+    const start = ends[i]!;
+    if (start === end) throw mapError(path, `a walk from ${graph.labels[start]} to itself goes nowhere`);
+    const way = shortestWay(graph, start, end);
+    if (!way) throw mapError(path, `no way leads from ${graph.labels[start]} to ${graph.labels[end]}`);
+    return [...nodes, ...way.slice(1)];
+  }, [ends[0]!]);
+  const forward = along(stops);
+  for (const key of ["from", "through", "to"]) delete course[key];
+  course.via = gates(graph, forward);
+  if (!bothWays) return;
+  const back = along([...stops].reverse());
+  if (back.length !== forward.length || back.some((node, i) => node !== forward[forward.length - 1 - i])) {
+    course.reverse_via = gates(graph, back);
+  }
 };
 
 const requireWays = (graph: MapGraph, nodes: number[], path: IssuePath, bothWays: boolean): void => {

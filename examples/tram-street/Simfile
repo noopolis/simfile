@@ -94,12 +94,14 @@ services:
 bodies:
   tram-1: { at: west-platform, size: [18, 3, 2.4], service: { line: line-1, start: west } }
 
+# A walk names its first and last point and takes the shortest way between them;
+# `through` steers it past a point on the way.
 routes:
-  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { via: [oak-1, oak-lane, oak-corner, canal-corner, market-gate, square, stall-1] } }
-  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { via: [elm-1, elm-lane, elm-corner, mill-corner, market-gate, square, stall-2] } }
-  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { via: [canal-2, canal-row, canal-corner, market-gate, square, stall-3] } }
-  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { via: [mill-1, mill-row, mill-corner, market-gate, square, stall-4] } }
-  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { via: [elm-2, elm-lane, elm-corner, works-corner, works-2] } }
+  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { from: oak-1, to: stall-1 } }
+  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { from: elm-1, through: mill-corner, to: stall-2 } }
+  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { from: canal-2, to: stall-3 } }
+  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { from: mill-1, to: stall-4 } }
+  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { from: elm-2, to: works-2 } }
   oak-works:
     from: oak
     to: works
@@ -111,8 +113,8 @@ routes:
       alight: east
       access_ticks: 6
       exit_ticks: 3
-      access: { via: [oak-2, oak-lane, oak-corner, south-middle] }
-      exit: { via: [works-corner, works-1] }
+      access: { from: oak-2, to: south-middle }
+      exit: { from: works-corner, to: works-1 }
   canal-library:
     from: canal
     to: library
@@ -124,8 +126,8 @@ routes:
       alight: west
       access_ticks: 6
       exit_ticks: 3
-      access: { via: [canal-1, canal-row, canal-corner, market-gate] }
-      exit: { via: [library-corner, library-door] }
+      access: { from: canal-1, to: market-gate }
+      exit: { from: library-corner, to: library-door }
   library-works:
     from: library
     to: works
@@ -137,8 +139,8 @@ routes:
       alight: east
       access_ticks: 3
       exit_ticks: 2
-      access: { via: [library-door, library-corner] }
-      exit: { via: [works-corner, works-3] }
+      access: { from: library-door, to: library-corner }
+      exit: { from: works-corner, to: works-3 }
 
 variables:
   minutes: { scope: global, initial: 0, range: 0..100 }
