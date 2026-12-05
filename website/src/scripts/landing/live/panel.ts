@@ -1,4 +1,4 @@
-// The live panel: loads the real engine, steps the tram-street world as the page
+// The live panel: loads the real engine, steps the small-town world as the page
 // plays it, draws it, and answers "what caused this?" from recorded cause ids.
 import { PlanMapBase } from '../../../../../src/plan-map/index.ts';
 import { causeChain, clockText, describeEvent, ruleInputs, type Names } from './causes';

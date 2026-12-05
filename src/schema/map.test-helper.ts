@@ -32,14 +32,14 @@ export const refusesWith = (source: string, path: (string | number)[], message: 
 
 export const MAP_REFERENCE = "./street.geojson";
 
-/** Where the tram-street world lives: the example with its map file, and the same world written inline. */
+/** Where the tram-street world lives: the fixture with its map file, and the same world written inline. */
 export const TRAM_STREET = {
   inline: "fixtures/maps/tram-street-inline/Simfile",
-  map: "examples/tram-street/street.geojson",
-  simfile: "examples/tram-street/Simfile"
+  map: "fixtures/maps/tram-street/street.geojson",
+  simfile: "fixtures/maps/tram-street/Simfile"
 } as const;
 
-/** The tram-street example, its map file text keyed as the Simfile writes it, and the inline twin. */
+/** The tram-street fixture, its map file text keyed as the Simfile writes it, and the inline twin. */
 export const loadTramStreet = async () => {
   const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
   const read = (file: string) => readFile(path.join(root, file), "utf8");

@@ -5,7 +5,7 @@ description: Simfile declares a world in one file, repeats its mechanics exactly
 
 Simfile is a file format and an engine for worlds. You write a world in one file: its clock, rules, places, transport and crowds. Simfile runs it. The mechanics repeat exactly from a seed, every event lists the events that caused it, and probes measure the run from outside.
 
-A world can stand on its own. The [live world on the front page](/) is a pure-YAML Simfile, [`examples/tram-street`](https://github.com/noopolis/simfile/tree/main/examples/tram-street), stepped in your browser by the same engine the CLI uses.
+A world can stand on its own. The [live world on the front page](/) is a pure-YAML Simfile, [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town), stepped in your browser by the same engine the CLI uses.
 
 Anything in a world can sense and act. The world's `grants` give each participant an entity, the senses it may read and the affordances it may use, so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
 
@@ -32,7 +32,7 @@ and the explicit composed compatibility gate.
 
 ## Examples
 
-- [`examples/tram-street`](https://github.com/noopolis/simfile/tree/main/examples/tram-street): eight residents, a tram line and a market, in pure YAML. It runs locally and in a web page.
+- [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town): ten residents, a market, a park and two trams on a ring line, in pure YAML. It runs locally and in a web page.
 - [`examples/jungian-dialogue`](https://github.com/noopolis/simfile/tree/main/examples/jungian-dialogue): two agents in one room, composed through Spawnfile, with sealed evidence and the run-replay viewer.
 - [Does a secret spread?](/guides/memetics/): one experiment with real agents, what it showed, and the control it still lacks.
 

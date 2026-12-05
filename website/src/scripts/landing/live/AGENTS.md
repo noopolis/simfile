@@ -1,11 +1,11 @@
 # Live World Panel Guide
 
-Runs `examples/tram-street/Simfile` in the page with the real engine and
+Runs `examples/small-town/Simfile` in the page with the real engine and
 draws it. No second engine and no recorded data: every frame comes from
 `createBrowserWorld(...).step()`.
 
 - `example.ts` imports the example's Simfile and its map file
-  (`street.geojson`); the map reaches the engine through the `files` option.
+  (`town.geojson`); the map reaches the engine through the `files` option.
 - `geometry.ts` reads the network, lines, bodies and place positions with the
   engine's own parser, and builds the same street plan the console draws.
 - `world.ts` keeps one session, stores each stepped tick as a frame, and

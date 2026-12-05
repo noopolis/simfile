@@ -1,6 +1,6 @@
 ---
 // Why Simfile is different, each claim beside a small piece of a real run.
-// The numbers come from `scripts/landing/facts.ts`, which runs the tram-street
+// The numbers come from `scripts/landing/facts.ts`, which runs the small-town
 // example through the engine when the site builds.
 import { createBrowserWorld } from 'simfile/browser';
 import dialogue from '../../../../examples/jungian-dialogue/Simfile?raw';
@@ -26,7 +26,7 @@ const grants = Object.entries(room?.grants ?? {});
     <div class="cards four">
       <article class="card">
         <h3>Same seed, same mechanics.</h3>
-        <figure class="viz viz-seeds" aria-label="Three runs of the tram-street example">
+        <figure class="viz viz-seeds" aria-label="Three runs of the small-town example">
           {[[first, 'seed'], [again, 'again'], [other, 'new seed']].map(([run, label]) => (
             <div class="seed-row">
               <span class="seed-name"><small>{label}</small>{run.seed}</span>

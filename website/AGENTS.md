@@ -18,7 +18,7 @@ Grotesque, `[ simfile ]` wordmark, one accent (Simfile purple `#7c5cff`).
 ## Rules
 
 - Keep this site separate from the package viewer in `../web/`.
-- The live panel runs `examples/tram-street/Simfile` with the real engine:
+- The live panel runs `examples/small-town/Simfile` with the real engine:
   `simfile/browser` resolves to `../src/browser/index.ts` (see
   `astro.config.mjs`), so building the site needs the root `npm ci` too.
   Never show a world as live unless it really runs in the page; a world with

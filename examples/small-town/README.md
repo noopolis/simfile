@@ -1,0 +1,52 @@
+# Small town
+
+A small town in one file: four rows of homes, a library, a works, a cafe, a
+market square and a park, on a few streets with one running on a diagonal.
+Two trams run one way round a ring line with six stops that circles the whole
+town. Ten residents start the day: some walk to the market, the works, the
+cafe or the park; three walk to a stop, wait, ride a tram and walk on. A
+seeded `bustle` variable decides when the market fills, so a different seed
+changes when that happens.
+
+The town is a map file beside the Simfile, `map: ./town.geojson`: GeoJSON in
+local metres, with named Points for doors, stalls, benches, waiting spots and
+platforms, and LineStrings for the ways between them. The streets are two-way;
+the tram ring is one way (`"oneway": true`), with enough points on each corner
+to curve. Ways may carry a `name`; the maps on simfile.org print it along the
+street. A walk names where it starts and ends and takes the shortest way
+between them, and each tram stop names its platform; Simfile derives the
+tram's course along the track, curves included. The
+[movement reference](https://simfile.org/reference/navigation/#maps) has the
+grammar.
+
+The world is pure YAML with no `dynamics` module, so the same file runs in a
+web page through `simfile/browser`. It is the live world on
+[simfile.org](https://simfile.org).
+
+## Run it
+
+From a clean clone, with Node.js 22.19 or later:
+
+```bash
+git clone https://github.com/noopolis/simfile.git
+cd simfile
+npm ci
+npm run build
+node dist/cli/index.js validate examples/small-town/Simfile
+node dist/cli/index.js run examples/small-town/Simfile --local --ticks 80 --out runs/small-town
+node dist/cli/index.js view runs/small-town
+```
+
+`run` writes the ledger, telemetry and `report.json` to `runs/small-town`.
+The report holds the `market-fills` probe and the event that satisfied it.
+Run it twice and the ledger is the same. Add `--seed another-seed` and the
+market fills at a different tick.
+
+## What to look at
+
+- Every `presence.left` event names the `rule.fired` event that caused it.
+- `service.boarded` and `service.alighted` show who rode a tram, and where.
+- Walkers keep 0.65 m apart (`foot_spacing`), so a crowd at a corner waits.
+- The maps draw each building's floor plan from its name and footprint: rooms
+  for a home, reading room and shelves for the library, stalls for the market.
+  That is presentation only; the Simfile declares no rooms.

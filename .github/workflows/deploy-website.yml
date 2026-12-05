@@ -6,7 +6,7 @@ on:
     paths:
       - 'website/**'
       - 'src/**'
-      - 'examples/tram-street/**'
+      - 'examples/small-town/**'
       - 'package-lock.json'
       - '.github/workflows/deploy-website.yml'
   workflow_dispatch:
