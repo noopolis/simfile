@@ -46,15 +46,21 @@ gate markers and service courses stay the only form the engine sees.
 
 - `map-grammar.ts` reads way chains (`a - b > c`).
 - `map-model.ts` holds the map schema, the shared map form both packagings read
-  into, the map file cap and the `mapError` field-path error.
-- `map-geojson.ts` reads a GeoJSON FeatureCollection into the shared form.
+  into, the one position order (`[x, z]` or `[x, z, elevation]`), the map file
+  cap, the 3 cm nearness and the `mapError` field-path error.
+- `map-geojson.ts` reads a GeoJSON FeatureCollection into the shared form:
+  Points by `id`, OpenStreetMap-style tag text, `bridge`/`tunnel` crossings.
+- `map-json.ts` finds keys repeated within one JSON object.
+- `map-joins.ts` refuses map file near-misses and stacked points.
 - `map-graph.ts` sorts points into nodes and pairs into links, independent of
   source order, and owns the browser-stable heading and distance helpers.
 - `map-courses.ts` derives service legs (shortest way, headings from the longer
-  segment), walking progress by distance, and markers found on authored paths.
+  segment, shuttles facing along the track where a line turns back), walking
+  progress by distance, and markers found on authored paths.
 - `map-lower.ts` replaces every point name in navigation, routes, bodies and
-  stops with node numbers and courses. It must stay free of Node builtins.
-- `map-file.ts` is the CLI-side reader for the referenced map file.
+  stops with node numbers and courses, and derives walks written by their ends. It must stay free of Node builtins.
+- `map-file.ts` is the CLI-side reader for the referenced map file: it stays
+  inside the Simfile's folder and checks the size before reading.
 - `map.test-helper.ts` holds the small map worlds and the sidecar rewrite the
   tests share; `map-lower.test.ts` is the tram-street golden equivalence and
   `map-determinism.test.ts` the source-order property test.

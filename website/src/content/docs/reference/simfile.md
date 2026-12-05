@@ -57,7 +57,7 @@ map:
   points:
     oak: [25, 12]
     market: [60, 50]
-    depot: [130, 0, 16, 90]
+    depot: { at: [130, 16], heading: 90 }
   ways:
     - oak - market
     - market > depot
@@ -65,9 +65,9 @@ map:
 
 | Key | Value |
 | --- | --- |
-| `map` (string) | `./`-relative path ending in `.geojson` or `.json`, inside the Simfile's folder. A GeoJSON `FeatureCollection` of named `Point` and `LineString` features. |
-| `points` | Map of point name to `[x, z]`, `[x, y, z]` or `[x, y, z, heading]`, in metres and degrees. At least two points. |
-| `ways` | List of at least one way: a chain such as `a - b > c`, or a record `{chain, name?, section?, lanes?, width?}`. |
+| `map` (string) | `./`-relative path ending in `.geojson` or `.json`, inside the Simfile's folder. A GeoJSON `FeatureCollection` of `Point` features with an `id` and `LineString` features, in local metres. |
+| `points` | Map of point id to `[x, z]`, `[x, z, elevation]` or `{at, heading?}`, in metres and degrees. At least two points. |
+| `ways` | List of at least one way: a chain such as `a - b > c`, or a record `{chain, name?, section?, lanes?, width?}`. `name` is a human label; `section` is what closures name. |
 
 Chains use ` - ` for two-way and ` > ` for one-way pairs, with whitespace around each operator. The [movement and navigation reference](/reference/navigation#maps) gives the grammar, how names replace node numbers, how service courses are derived, the lowering rules and every error message.
 
