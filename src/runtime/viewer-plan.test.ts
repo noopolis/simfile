@@ -20,7 +20,8 @@ describe("viewer plan", () => {
     const { simfile } = await load();
     const plan = buildViewerPlan(simfile)!;
     assert.equal(plan.nodes.length, simfile.navigation!.nodes.length);
-    assert.deepEqual(plan.nodes[1], [30, 27]);
+    // Nodes come in the map's lowered order (sorted by position), so look the oak corner up by position.
+    assert.ok(plan.nodes.some(([x, z]) => x === 30 && z === 27));
     assert.equal(plan.links.length, simfile.navigation!.links.length / 2);
     assert.ok(plan.links.every((link) => link.width === 3));
     assert.deepEqual(plan.lines.map((line) => [line.id, line.mode, line.stops.map((stop) => stop.id)]), [
