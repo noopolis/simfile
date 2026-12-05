@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'src/**'
+      - 'examples/tram-street/**'
+      - 'package-lock.json'
       - '.github/workflows/deploy-website.yml'
   workflow_dispatch:
 
@@ -29,7 +32,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: website/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            website/package-lock.json
+
+      # The landing runs the engine from ../src, which resolves yaml and zod here.
+      - name: Install engine dependencies
+        run: npm ci --ignore-scripts
 
       - name: Install dependencies
         run: npm ci
@@ -37,6 +46,10 @@ jobs:
 
       - name: Audit runtime dependencies
         run: npm audit --omit=dev --audit-level=high
+        working-directory: website
+
+      - name: Test
+        run: npm test
         working-directory: website
 
       - name: Build

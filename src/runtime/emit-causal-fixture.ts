@@ -3,7 +3,7 @@ import { buildCausalFixtureRecords } from "./causal-fixture.js";
 import { runSimfileTrace } from "./trace-run.js";
 
 /**
- * B92's entry point into simfile: root's conformance harness shells out to
+ * The entry point into simfile: root's conformance harness shells out to
  * `npm run emit-causal-fixture` and validates each printed line against
  * `specs/causal-event.v1.schema.json` plus payload minimums. Keep stdout
  * pure JSONL — one noopolis.causal-event.v1 record per line, no banner, no

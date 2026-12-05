@@ -1,0 +1,78 @@
+---
+// Why Simfile is different, each claim beside a small piece of a real run.
+// The numbers come from `scripts/landing/facts.ts`, which runs the tram-street
+// example through the engine when the site builds.
+import { createBrowserWorld } from 'simfile/browser';
+import dialogue from '../../../../examples/jungian-dialogue/Simfile?raw';
+import { parseSimfileSource } from '../../../../src/schema/parse.ts';
+import { landingFacts } from '../../scripts/landing/facts';
+import { example } from '../../scripts/landing/live/example';
+import { readGeometry } from '../../scripts/landing/live/geometry';
+
+const geometry = readGeometry(example.source, example.files);
+const facts = landingFacts(createBrowserWorld, example, { places: geometry.places, rules: geometry.rules });
+const [first, again, other] = facts.runs;
+const strip = (perTick: number[], mark?: number) => {
+  const max = Math.max(1, ...perTick);
+  return perTick.map((n, t) => ({ h: n === 0 ? 1 : 3 + 13 * n / max, x: t * 2.5, mark: t === mark }));
+};
+const room = parseSimfileSource(dialogue).simfile.world;
+const grants = Object.entries(room?.grants ?? {});
+---
+<section class="sec" id="different">
+  <div class="wrap">
+    <div class="sec-head"><span class="tag">[ <b>different</b> ]</span><span class="sec-index">01</span></div>
+    <h2>Same seed, same world. Every change has a cause.</h2>
+    <div class="cards four">
+      <article class="card">
+        <h3>Same seed, same mechanics.</h3>
+        <figure class="viz viz-seeds" aria-label="Three runs of the tram-street example">
+          {[[first, 'seed'], [again, 'again'], [other, 'new seed']].map(([run, label]) => (
+            <div class="seed-row">
+              <span class="seed-name"><small>{label}</small>{run.seed}</span>
+              <svg viewBox={`0 0 ${facts.ticks * 2.5} 16`} preserveAspectRatio="none" aria-hidden="true">
+                {strip(run.perTick, run.fillsAt).map((bar) => <rect x={bar.x} y={16 - bar.h} width="1.4" height={bar.h} class={bar.mark ? 'mark' : ''} />)}
+              </svg>
+              <span class="seed-at">tick {run.fillsAt ?? 'none'}</span>
+            </div>
+          ))}
+          <figcaption>Market fills at tick {first.fillsAt} both times with the same seed, at tick {other.fillsAt} with another.</figcaption>
+        </figure>
+        <p>Clock, rules, transport and crowds repeat exactly from a seed. A new seed gives a different run that repeats just as exactly.</p>
+      </article>
+      <article class="card">
+        <h3>Every event has causes.</h3>
+        <ol class="viz viz-chain" aria-label="A recorded cause chain">
+          {facts.chain.map((step, index) => (
+            <li style={`--depth:${index}`}><b>{step.kind}</b>{step.tick !== undefined ? <small> t{step.tick}</small> : null}<span>{step.text}</span></li>
+          ))}
+        </ol>
+        <p>Each event in the ledger lists the events that caused it, so any change leads back to the rule and the tick behind it.</p>
+      </article>
+      <article class="card">
+        <h3>Measure from outside.</h3>
+        <dl class="viz viz-probe" aria-label="A probe readout">
+          <div><dt>probe</dt><dd>{facts.probe.id}</dd></div>
+          <div><dt>expects</dt><dd>at least {facts.probe.expect} rule.fired</dd></div>
+          <div><dt>matched</dt><dd>{facts.probe.matched} at tick {facts.probe.tick}</dd></div>
+          <div><dt>boardings</dt><dd>{facts.boardings} in {facts.ticks} ticks</dd></div>
+          <div class="pass"><dt>result</dt><dd>{facts.probe.matched >= facts.probe.expect ? 'pass' : 'fail'}</dd></div>
+        </dl>
+        <p>Probes score a run, and <a href="/guides/observe/">observe</a> rebuilds causal chains from its records. Neither changes what happened.</p>
+      </article>
+      <article class="card">
+        <h3>Anything can live in it.</h3>
+        <figure class="viz viz-room" aria-label="The jungian-dialogue example world">
+          <div class="room-box">
+            <span class="room-name">{room?.id}</span>
+            {grants.map(([agent, grant]) => (
+              <span class="room-agent"><i aria-hidden="true"></i>{agent}<small>senses {grant.senses.map((sense) => sense.replace('sense:', '')).join(', ')}</small></span>
+            ))}
+          </div>
+          <figcaption>From <code>examples/jungian-dialogue</code>: two Spawnfile agents in one Moltnet room.</figcaption>
+        </figure>
+        <p>A grant gives each participant its senses and affordances, whatever it is: an observer program written in Observerfile (ants, cells, flocks), a mechanical body, or a Spawnfile team of AI agents. The world never schedules or scripts an agent; agent decisions are recorded, not repeated.</p>
+      </article>
+    </div>
+  </div>
+</section>

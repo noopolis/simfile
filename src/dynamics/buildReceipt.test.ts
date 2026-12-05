@@ -96,7 +96,7 @@ test("rejects same-path conflicts across prepared descriptors", async () => {
   }
 });
 
-test("preserves B62 deduped lock ordering and uniqueness", async () => {
+test("preserves deduped lock ordering and uniqueness", async () => {
   const fixture = await createPackageAndTypeFixture();
   try {
     const result = await createDynamicsBuildReceipt(fixture.absoluteSimfilePath, fixture.prepared);

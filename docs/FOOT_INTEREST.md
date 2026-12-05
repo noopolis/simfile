@@ -95,6 +95,9 @@ require `foot_spacing`.
   (default `0`). A safety margin for authors who want it. It does not change
   the run, only how often walkers are simulated in full.
 
+Walkway width and passing lanes (`lanes` and `width` on a navigation link)
+are described in the [movement and navigation reference](https://simfile.org/reference/navigation/#walkway-lanes).
+
 ## Evidence
 
 - `foot-interest.test.ts`:

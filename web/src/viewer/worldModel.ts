@@ -116,6 +116,8 @@ export const buildViewerWorld = (trace: ViewerContractTrace): ViewerDerivedWorld
     roomGeometries,
     roomPaths,
     ledgerRows: toLedgerRows(trace.ledger_facts),
+    facts: trace.ledger_facts,
+    ...(trace.plan === undefined ? {} : { plan: trace.plan }),
     presenceByAgent,
     spatialSamples: trimUnpresentableSpatialPrefix(
       trace.spatial_samples ?? [],

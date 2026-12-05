@@ -60,7 +60,7 @@ const localAffordances = (manifest: CapabilityManifest, registry: WorldSurfaceRe
   return Object.freeze(output);
 };
 
-/** @internal B67 evaluator; public callers use WorldRuntime.affordances. */
+/** @internal affordance evaluator; public callers use WorldRuntime.affordances. */
 export const affordancesWorldRuntime = (dependencies: Dependencies, manifest: CapabilityManifest, identity: WorldRuntimeIdentity): WorldRuntimeAffordances => {
   const afforded = localAffordances(manifest, dependencies.surfaceRegistry);
   if (afforded.length === 0) return Object.freeze({ identity: Object.freeze({ ...identity }), affordances: Object.freeze([]) });

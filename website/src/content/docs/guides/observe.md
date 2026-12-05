@@ -107,7 +107,7 @@ The manifest pins the matcher policy. `exact` uses case-insensitive Unicode word
 
 The serialized `seed_spread` array is grouped by channel derivation: seed, utterances, registrations, then recalls. Treat event ids and ticks as its evidence; do not assume array position is a global causal order.
 
-See [Memetics Experiment](/guides/memetics/) for the seeded, replacement, and unseeded experimental design.
+See [Does a secret spread?](/guides/memetics/) for the seeded, replacement, and unseeded experimental design.
 
 ## Report shape
 
@@ -141,4 +141,4 @@ The committed `fixtures/observe/office-secret-v0-golden/` run is small enough to
 - fidelity `1` for every spread entry;
 - reach `1`, with Sam's first appearance as an `uttered` event at tick `1`.
 
-That fixture was captured through the real composed Spawnfile and Moltnet path, but its manifest says `engine: scripted`. It proves artifact sealing, reconciliation, and measurement; it is not evidence of emergent dialogue from a model. The real-engine experiments are identified separately by the viewer's engine-provenance badge and in the memetics guide.
+That fixture was captured through the real composed Spawnfile and Moltnet path, but its manifest says `engine: scripted`. It proves artifact sealing, reconciliation, and measurement; it is not evidence of emergent dialogue from a model. The real-engine experiments are identified separately by the viewer's engine-provenance badge and in [Does a secret spread?](/guides/memetics/).

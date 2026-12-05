@@ -43,7 +43,7 @@ describe("dynamics public surface", () => {
     assert.equal("DynamicsSession" in dynamics, false);
   });
 
-  it("keeps B107 dynamics additions off the built root while preserving its existing contract", async () => {
+  it("keeps dynamics additions off the built root while preserving its existing contract", async () => {
     const consumerRoot = await mkdtemp(path.join(tmpdir(), "simfile-root-dynamics-consumer-"));
     try {
       await ensurePublicPackageBuild(packageRoot);

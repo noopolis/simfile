@@ -1,0 +1,65 @@
+---
+// The live world: the example Simfile (and its map file, one tab over) beside the
+// engine running it, an activity strip with one bar per tick, and the event at the
+// cursor with its causes. `scripts/landing/live/` loads `simfile/browser` and steps
+// these exact files.
+import { example } from '../../scripts/landing/live/example';
+import { jsonLine, yamlLine } from './highlight';
+const files = example.shown.map((file, index) => ({
+  ...file,
+  index,
+  lines: file.text.trimEnd().split('\n'),
+  highlight: file.name.endsWith('.geojson') ? jsonLine : yamlLine,
+  url: `https://github.com/noopolis/simfile/blob/main/${file.path}`,
+}));
+---
+<section id="world" class="live" data-live aria-label="A Simfile world running live in this page">
+  <div class="live-stage">
+    <div class="live-file" data-files>
+      <div class="live-head">
+        <div class="file-tabs" role="tablist" aria-label="Files of the example">
+          {files.map((file) => (
+            <button type="button" role="tab" id={`file-tab-${file.index}`} aria-controls={`file-pane-${file.index}`}
+              aria-selected={file.index === 0 ? 'true' : 'false'} tabindex={file.index === 0 ? 0 : -1} data-tab={file.index}>{file.name}</button>
+          ))}
+        </div>
+        <span class="file-meta">
+          {files.map((file) => (
+            <a href={file.url} rel="noopener" data-file-link={file.index} hidden={file.index !== 0} aria-label={`${file.path} on GitHub`} title={file.path}>↗</a>
+          ))}
+          <span class="dot" data-dot aria-hidden="true"></span>
+        </span>
+      </div>
+      {files.map((file) => (
+        <pre id={`file-pane-${file.index}`} role="tabpanel" aria-labelledby={`file-tab-${file.index}`} data-pane={file.index}
+          data-yaml={file.index === 0 ? '' : undefined} data-wrap={file.name.endsWith('.geojson') ? '' : undefined} hidden={file.index !== 0} tabindex="0">{file.lines.map((text, i) => (
+          <span class="source-line" data-line={i}><span class="n" aria-hidden="true">{i + 1}</span><Fragment set:html={file.highlight(text)} /></span>
+        ))}</pre>
+      ))}
+    </div>
+    <div class="live-map">
+      <canvas data-canvas aria-label="Map of the street: walkers, tram stops and the tram" role="img"></canvas>
+      <span class="inset inset-clock" data-clock>tick 0 · 00:00</span>
+      <span class="inset inset-seed">seed <b data-seed>tram-street-1</b> <button type="button" data-reseed>new seed</button></span>
+      <span class="inset inset-status" data-status>loading the engine</span>
+    </div>
+  </div>
+  <div class="live-timeline">
+    <div class="bars" data-bars role="group" aria-label="Events per tick; click a bar to jump there"></div>
+    <div class="captions">
+      <span data-start>tick 0</span>
+      <span class="transport">
+        <button type="button" data-play aria-pressed="false">play</button>
+        <input type="range" min="0" max="79" value="0" step="1" data-scrub aria-label="Tick" />
+      </span>
+      <span data-end>tick 79</span>
+    </div>
+  </div>
+  <div class="live-event" data-why aria-live="polite">
+    <p class="hint">Click a walker, the tram or a bar to see what caused it.</p>
+  </div>
+  <p class="live-foot">
+    <span>The engine runs in this tab through <a href="/reference/browser/">simfile/browser</a>. Nothing is prerecorded.</span>
+    <a href="https://github.com/noopolis/simfile/tree/main/examples/tram-street" rel="noopener">Run it locally</a>
+  </p>
+</section>

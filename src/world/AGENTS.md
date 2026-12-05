@@ -1,6 +1,8 @@
-# World Address Modules
+# World Runtime
 
-This folder owns Simfile's public world-resource address boundary.
+This folder owns Simfile's world runtime: resource addresses, acts and their
+results, grants and affordances, decisions, checkpoints, request ledgers and
+observation, composed behind `WorldRuntime` (`runtime.ts`).
 
 - `addresses.ts` parses authored local references and resolves them into canonical
   world addresses. Authored input stays local; only resolution emits `world://`.
@@ -10,14 +12,14 @@ This folder owns Simfile's public world-resource address boundary.
   injected, round-trippable issuer principals; it owns neither credentials nor
   bearer authentication.
 - `capabilityManifest.ts` emits and parses immutable, canonical capability
-  documents from B18 bound grants and callback-free checked surface metadata.
+  documents from bound grants and callback-free checked surface metadata.
   It never invokes world-surface callbacks or exposes action ingress.
 - `index.ts` is the public barrel. Consumers must import this address API through
   the barrel rather than deep-importing implementation files.
 
-- `ledger.ts` owns the bounded, per-principal B21 read audit and hostile request
+- `ledger.ts` owns the bounded, per-principal read audit and hostile request
   parsing. It retains neither bearer tokens nor token digests.
-- `runtime.ts` composes checked B18/B19/B20 dependencies into read operations.
+- `runtime.ts` composes checked dependencies into read operations.
   `observe.ts` and `affordances.ts` own their callback-guarded, availability-only
   read orchestration; neither owns action ingress or dynamics mutation.
 
@@ -36,7 +38,7 @@ This folder owns Simfile's public world-resource address boundary.
   point bounds every agent-visible rejection reason and optional schema path.
 - `actDecisionToken.test.ts` proves decision-token refusal causes through the public `runtime.act` surface.
 - `actionJournal.ts`, `actionResults.ts`, and `clockAuthority.ts` are host-only
-  B22 state. They are not part of the public world barrel; the clock directly
+  runtime state. They are not part of the public world barrel; the clock directly
   steps the same trusted `DynamicsSession` supplied by the Simfile host and
   immediately joins returned mechanics truth. Retaining that session handle is
   trusted-host authority, never agent authority.
@@ -63,7 +65,7 @@ This folder owns Simfile's public world-resource address boundary.
   through a public barrel.
 - `requestLedgerInspection.ts` is the host-only read-only snapshot seam for the
   private runtime request ledger. It is intentionally absent from every public
-  barrel; runtime restore orchestration belongs to B24.
+  barrel; runtime restore orchestration belongs to the runtime.
 
 - `actionResult.ts` owns the frozen public terminal action-result value/parser.
   `actionResultLedger.ts` owns its private, issued principal-scoped result store

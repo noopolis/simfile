@@ -137,7 +137,7 @@ spawnfile up <org> --detach --name <container> --deployment <name> --out <compil
 → manifest.json written last
 ```
 
-The result is a `simfile.run-manifest.v1` directory with `raw/**/causal.jsonl`, Moltnet transcripts, memory artifacts, world telemetry where present, and SHA-256 entries for sealed artifacts. See [Spawnfile integration](/guides/spawnfile-integration/) for the boundary and [Memetics experiment](/guides/memetics/) for the shipped fixture.
+The result is a `simfile.run-manifest.v1` directory with `raw/**/causal.jsonl`, Moltnet transcripts, memory artifacts, world telemetry where present, and SHA-256 entries for sealed artifacts. See [Spawnfile integration](/guides/spawnfile-integration/) for the boundary and [Does a secret spread?](/guides/memetics/) for the example experiment.
 
 ## 4. Observe the composed run
 

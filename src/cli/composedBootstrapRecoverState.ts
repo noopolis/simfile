@@ -5,7 +5,7 @@ import {
   canonicalComposedJson,
 } from "../compose/json.js";
 import type { ComposedBootstrapCapsule, ComposedJournalSession } from "../compose/index.js";
-import { parseSimfileSource } from "../schema/index.js";
+import { parseSimfileSource, readSimfileFiles } from "../schema/index.js";
 import { runSpawnfileDeriveBundlePolicy } from "../spawnfile/containerBundleCli.js";
 import { resolveSpawnfileOrganizationAuthentication } from
   "../spawnfile/organizationAuthentication.js";
@@ -87,7 +87,9 @@ export const reconstructComposedBootstrap = async (input: Readonly<{
     signal: input.signal,
   });
   const sourceText = await readFile(capsule.paths.simfile, "utf8");
-  const parsed = parseSimfileSource(sourceText, { path: capsule.paths.simfile });
+  const parsed = parseSimfileSource(sourceText, {
+    path: capsule.paths.simfile, files: await readSimfileFiles(capsule.paths.simfile, sourceText),
+  });
   const spawnfileSource = await readLinkedSpawnfileSource(capsule.paths.organization_path);
   assertRecoverySourceDigests({
     expected_simfile_digest: capsule.project.simfile_source_digest,

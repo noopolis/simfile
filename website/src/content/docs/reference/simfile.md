@@ -28,6 +28,10 @@ clock:
 | `clock` | yes | Run seed, tick duration, optional simulation rate and phases. |
 | `places` | no | Map of place ID to authored spatial metadata; defaults to `{}`. |
 | `routes` | no | Map of route ID to connected place IDs; defaults to `{}`. |
+| `map` | no | Named points and the ways between them, inline or as a project-relative GeoJSON file. See [maps](/reference/navigation#maps). |
+| `navigation` | no | Foot traffic settings and closures; with no `map`, the low-level network of nodes and links. See [navigation](/reference/navigation#navigation-network-and-closures). |
+| `services` | no | Map of line ID to circulating service. See [movement](/reference/navigation#terminals-and-laps). |
+| `bodies` | no | Map of body ID to a physical body. See [movement](/reference/navigation#parking-stalls). |
 | `presence` | no | Map of agent ID to its initial place; defaults to `{}`. |
 | `variables` | no | Map of variable ID to variable record; defaults to `{}`. |
 | `generators` | no | Map of generator ID to generator record; defaults to `{}`. |
@@ -39,6 +43,33 @@ clock:
 | `telemetry` | no | Snapshot sampling configuration. |
 | `markers` | no | Map of marker ID to marker record; defaults to `{}`. |
 | `probes` | no | Map of probe ID to probe record; defaults to `{}`. |
+
+## Map
+
+`map` is either a project-relative file reference or an inline record, never both.
+
+```yaml
+map: ./street.geojson
+```
+
+```yaml
+map:
+  points:
+    oak: [25, 12]
+    market: [60, 50]
+    depot: { at: [130, 16], heading: 90 }
+  ways:
+    - oak - market
+    - market > depot
+```
+
+| Key | Value |
+| --- | --- |
+| `map` (string) | `./`-relative path ending in `.geojson` or `.json`, inside the Simfile's folder. A GeoJSON `FeatureCollection` of `Point` features with an `id` and `LineString` features, in local metres. |
+| `points` | Map of point id to `[x, z]`, `[x, z, elevation]` or `{at, heading?}`, in metres and degrees. At least two points. |
+| `ways` | List of at least one way: a chain such as `a - b > c`, or a record `{chain, name?, section?, lanes?, width?}`. `name` is a human label; `section` is what closures name. |
+
+Chains use ` - ` for two-way and ` > ` for one-way pairs, with whitespace around each operator. The [movement and navigation reference](/reference/navigation#maps) gives the grammar, how names replace node numbers, how service courses are derived, the lowering rules and every error message.
 
 ## Shared lexical forms
 

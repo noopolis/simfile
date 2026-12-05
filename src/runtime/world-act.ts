@@ -3,7 +3,7 @@ import type { RangeSpec } from "./numeric.js";
 import { clampAndRound } from "./numeric.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, WorldActResult, WorldActRejectionCode } from "./types.js";
 
-/** Simfile's single generic act kind. Its only action at B58 is `variable:set`. */
+/** Simfile's single generic act kind. Its only action is `variable:set`. */
 export const WORLD_ACT_KIND = "world.act" as const;
 
 const MAX_ACT_ID_LENGTH = 128;
@@ -57,7 +57,7 @@ export interface WorldActValidationContext {
 }
 
 /**
- * Ingestion order (exact, per B58 protocol):
+ * Ingestion order (exact, per the act protocol):
  * 1. dedup (act_id registers on first ingestion regardless of outcome)
  * 2. run_closed (at_tick >= options.ticks, or a live at_tick already sealed)
  * 3. unknown_variable

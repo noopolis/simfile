@@ -10,7 +10,7 @@ const freezeGrant = (grant: BoundWorldGrant): BoundWorldGrant => Object.freeze({
   affordances: Object.freeze([...grant.affordances]),
 });
 
-/** @internal Exact B18 grant-set authority for world-runtime composition. */
+/** @internal Exact grant-set authority for world-runtime composition. */
 export const issueBoundWorldGrants = (grants: readonly BoundWorldGrant[]): readonly BoundWorldGrant[] => {
   const issued = Object.freeze(grants.map(freezeGrant));
   issuedBoundGrantSets.add(issued);

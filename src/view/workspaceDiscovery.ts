@@ -20,6 +20,8 @@ export interface WorkspaceRunEntry {
   readonly ticks?: number;
   readonly engine?: string;
   readonly hasSpatial: boolean;
+  /** `trace` marks a local `simfile run --local` directory rather than a sealed run record. */
+  readonly format?: "trace";
 }
 
 export interface WorkspaceSimfileEntry {
@@ -128,6 +130,41 @@ const readRunEntry = async (
   };
 };
 
+/** A local run directory: `manifest.yaml` naming `viewer-trace.json` and `ledger.jsonl`. */
+const readTraceRunEntry = async (
+  rootDir: string,
+  dir: string,
+): Promise<WorkspaceRunEntry | null> => {
+  let raw: unknown;
+  try {
+    raw = YAML.parse(await readFile(path.join(dir, "manifest.yaml"), "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isObject(raw) || !isObject(raw.artifacts)) return null;
+  const artifacts = raw.artifacts;
+  if (artifacts.viewer_trace !== "viewer-trace.json" || artifacts.ledger !== "ledger.jsonl") return null;
+  let createdAt: string | undefined;
+  try {
+    createdAt = (await stat(path.join(dir, "viewer-trace.json"))).mtime.toISOString();
+  } catch {
+    return null;
+  }
+  const id = toPosix(path.relative(rootDir, dir));
+  return {
+    id,
+    dir,
+    group: deriveGroup(id),
+    runId: asString(raw, "run_id") ?? path.basename(dir),
+    name: asString(raw, "run_name") ?? path.basename(dir),
+    createdAt,
+    ...(typeof raw.ticks === "number" ? { ticks: raw.ticks } : {}),
+    engine: "simfile.local",
+    format: "trace",
+    hasSpatial: true,
+  };
+};
+
 const readSimfileEntry = async (
   rootDir: string,
   filePath: string,
@@ -219,7 +256,7 @@ export const discoverWorkspace = async (
     visitedDirs += 1;
 
     if (current.depth > 0) {
-      const runEntry = await readRunEntry(rootDir, current.dir);
+      const runEntry = await readRunEntry(rootDir, current.dir) ?? await readTraceRunEntry(rootDir, current.dir);
       if (runEntry !== null) {
         runs.push(runEntry);
         continue;

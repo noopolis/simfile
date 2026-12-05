@@ -51,6 +51,11 @@ a bespoke page.
 - `/api/run-lifecycle` serves one post-seal bundle containing the timeline,
   world, and run metadata together, so a live client cannot display recorded
   identity beside stale pending run id, verdict, or provenance.
+- `traceRunReplay.ts` lets folder mode list and replay a local `simfile run
+  --local` directory (`manifest.yaml`, `viewer-trace.json`, `ledger.jsonl`):
+  its ledger becomes a run timeline through the causal-fixture mapping, its
+  viewer trace is the world, and its meta says plainly that it is a local run
+  with no agent engine and no verdict.
 - `index.ts` parses `simfile view` CLI arguments and launches the server.
 - `server.ts` hosts static files from `../web` and provides read-only JSON/SSE
   endpoints for the world viewer; at startup it calls `loadRunReplay` to
@@ -100,7 +105,7 @@ a bespoke page.
   means the world live mode). Keys ONLY on `manifest.json` @
   `simfile.run-manifest.v1`. It used to also demand a moltnet transcript,
   which sent every transcript-free `simfile run` record down the world/3D
-  replay path and straight into "Replay artifact check failed" (B192). Do
+  replay path and straight into "Replay artifact check failed". Do
   not reintroduce a transport-shaped precondition.
 - `runFrames.ts` — `readRunFrames`/`runFrameAgents`/`runFrameRoom`/
   `applyRunFrameTrack`: reads the run record's motion track

@@ -136,12 +136,9 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@glyphcss/core": "^0.1.0",
-    "@glyphcss/react": "^0.1.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.4",
-    "glyphcss": "^0.1.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tsx": "^4.21.0",

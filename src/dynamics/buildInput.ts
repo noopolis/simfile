@@ -18,7 +18,7 @@ const esbuild = Object.freeze({
   charset: "utf8"
 } as const);
 
-/** Fixed, host-owned inputs for B11 dynamics preparation. */
+/** Fixed, host-owned inputs for dynamics preparation. */
 export const DYNAMICS_BUILD_CONTRACT = Object.freeze({
   allowedExtensions,
   typescript,
@@ -100,7 +100,7 @@ const preparationTypescript = Object.freeze({
 } as const);
 
 /**
- * B12-only preparation rules.  This is intentionally separate from the B11
+ * preparation-only rules.  This is intentionally separate from the build-input
  * contract above, which is consumed by the public schema and must not drift.
  */
 export const DYNAMICS_BUILD_PREPARATION_POLICY = Object.freeze({

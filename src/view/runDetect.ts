@@ -15,7 +15,7 @@ import path from "node:path";
  * transcripts. A local `simfile run` has no moltnet and no reason to fabricate
  * one, so detection returned false and `simfile view` fell through to the
  * world/3D replay mode, whose artifacts (`manifest.yaml`, `viewer-trace.json`)
- * that run never produced — the "Replay artifact check failed" bug (B192).
+ * that run never produced — the "Replay artifact check failed" bug.
  * The transcript was never what made the directory readable; the manifest is.
  * Do not reintroduce a transport-shaped precondition here.
  */

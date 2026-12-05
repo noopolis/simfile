@@ -17,7 +17,7 @@ lifecycle subprocesses and the documented versioned JSON receipts they emit.
 - `targetReceipts.ts` is the receipt barrel; `targetResourceReceipts.ts`,
   `targetWorldReceipts.ts`, and `targetPublicArtifact.ts` independently validate
   public target-operation, readiness, and bounded public-artifact receipts.
-- `evidenceInventory.ts` derives B14 only from Spawnfile's byte-derived,
+- `evidenceInventory.ts` derives the evidence inventory only from Spawnfile's byte-derived,
   source-bound public evidence export index and rejects unknown or incomplete inventories.
 - `worldEvidenceArchive.ts` validates that byte-derived index against the private canonical
   target USTAR export and atomically materializes it for sealed-record assembly.

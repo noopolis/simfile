@@ -14,13 +14,14 @@ import { parseCanonicalLedgerJsonl } from "../ledger/validation.js";
 import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
 import type { Simfile } from "../schema/model.js";
+import { readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/projectDeclaration.js";
 import { serializeCanonicalEvents } from "./trace-export.js";
 import { runSimfileTrace } from "./trace-run.js";
 import type { QueuedWorldAct, RuntimeTrace, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
 
-// Re-exported so the `emit-causal-fixture` npm script (B92's real entry
+// Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
 // of run-record's artifact-writing API. See causal-fixture.ts for the
 // noopolis.causal-event.v1 wire mapping.
@@ -34,6 +35,8 @@ export interface RunRecordOptions {
   seed: string;
   simfile: Simfile;
   sourcePath: string;
+  /** Referenced files, such as a map file; each is recorded by digest beside the source. */
+  sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
   worldActs?: readonly QueuedWorldAct[];
@@ -137,7 +140,11 @@ const manifestFor = (options: RunRecordOptions): Record<string, unknown> => {
     ticks: options.ticks,
     source: {
       path: options.sourcePath,
-      sha256: sha256(options.sourceText)
+      sha256: sha256(options.sourceText),
+      ...(Object.keys(options.sourceFiles ?? {}).length > 0 && {
+        files: Object.fromEntries(Object.entries(options.sourceFiles!).sort(([a], [b]) => a < b ? -1 : 1)
+          .map(([reference, text]) => [reference, sha256(text)]))
+      })
     },
     artifacts
   };
@@ -258,7 +265,9 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     world_acts: trace.actResults
   };
   const telemetry = telemetryFor(options.simfile, trace);
-  const viewerTrace = buildViewerTrace(options.simfile, trace, markers, probes);
+  // Street names are presentation only: the engine never sees them, the viewer prints them.
+  const streets = readSimfileStreetNames(options.sourceText, { path: options.sourcePath, files: options.sourceFiles });
+  const viewerTrace = buildViewerTrace(options.simfile, trace, markers, probes, streets);
 
   await mkdir(options.outDir, { recursive: true });
   const manifestPath = join(options.outDir, "manifest.yaml");

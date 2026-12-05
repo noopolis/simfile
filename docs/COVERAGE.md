@@ -2,7 +2,7 @@
 
 > Generated from `src/coverage/matrix.ts`. Run `npm run coverage:render` after changing the manifest.
 
-This matrix uses the seven audit buckets requested by B40. In `docs/DESIGN.md`, telemetry and markers are configuration, probes are a primitive, and entity lifecycle is the dormant seventh design primitive.
+This matrix uses seven audit buckets. In `docs/DESIGN.md`, telemetry and markers are configuration, probes are a primitive, and entity lifecycle is the dormant seventh design primitive.
 
 | Subject | Claim | Spec | Status | Evidence |
 |---|---|---|---|---|
@@ -27,3 +27,6 @@ This matrix uses the seven audit buckets requested by B40. In `docs/DESIGN.md`, 
 | primitive · `telemetry` | Snapshot cadence produces a deterministic telemetry artifact. | `docs/SYSTEMS_VIEW.md#telemetry--markers` | `implemented` | `src/runtime/run-record.test.ts` |
 | primitive · `markers/probes` | Containment and propagation marker scanning and verdicts are implemented. | `docs/SYSTEMS_VIEW.md#telemetry--markers` | `implemented` | `src/ledger/markers.test.ts` |
 | primitive · `markers/probes` | Probe expectations and bounded `after` plus `within` evaluation are implemented. | `docs/DESIGN.md#probes` | `implemented` | `src/report/probes.test.ts` |
+| authoring · `map` | An inline map or a GeoJSON map file lowers to the same navigation network whatever the order of its points, ways and features. | `docs/DESIGN.md#authoring-surface` | `implemented` | `src/schema/map-determinism.test.ts` |
+| authoring · `map` | A world rewritten with a map keeps the topology and every event of its hand-written navigation form; only positions along derived courses move. | `docs/DESIGN.md#authoring-surface` | `implemented` | `src/schema/map-lower.test.ts` |
+| authoring · `map` | The browser runtime, given the map file text in `files`, reproduces `simfile run --local` event for event and sample for sample. | `docs/DESIGN.md#authoring-surface` | `implemented` | `src/browser/browserMap.test.ts` |

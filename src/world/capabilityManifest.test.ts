@@ -67,7 +67,7 @@ test("compiles one principal-sorted, default-deny manifest per bound grant", () 
   assert.equal(compileCapabilityManifests({ ...input(), grants: [input().grants[0]!] }).length, 1);
 });
 
-test("rejects non-B18 composition data, address casts, duplicates, and effects", () => {
+test("rejects non-grant composition data, address casts, duplicates, and effects", () => {
   const baseline = input();
   for (const bad of [
     { ...baseline, bearer: "secret" },

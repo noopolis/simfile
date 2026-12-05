@@ -9,9 +9,9 @@ not in Simfile schema keys.
 - `types.ts` defines the public provider, action, observation, event, provenance,
   provider integration metadata, and provider-local snapshot contracts.
 - `limits.ts` publishes the fixed v1 resource ceilings enforced at the boundary.
-- `buildInput.ts` publishes the frozen, host-owned B11 TypeScript and esbuild
-  preparation contract; B12 consumes it to prepare `.ts` and `.mjs` providers.
-- `buildStaticPolicy.ts` publishes B54 static path, source, metafile, and output policy checks.
+- `buildInput.ts` publishes the frozen, host-owned dynamics build-input TypeScript and esbuild
+  preparation contract; dynamics preparation consumes it to prepare `.ts` and `.mjs` providers.
+- `buildStaticPolicy.ts` publishes static path, source, metafile, and output policy checks.
 - `buildStaticCommonJsPolicy.ts` publishes the structural CommonJS detector used by emitted ESM policy checks.
 - `buildStaticResolverPolicy.ts` publishes static source, separate runtime/declaration
   package resolution, and emitted resolver AST helpers.
@@ -25,10 +25,10 @@ not in Simfile schema keys.
 - `buildStaticCompilerHostPolicy.ts` publishes the lexical TypeScript resolution and compiler-read guard.
 - `buildStaticGraphPolicy.ts` publishes immutable runtime-only graph preflight and exact metafile comparison.
 - `buildStaticCompilerHostPolicy.test.ts` proves compiler lexical preflight/checked read invariants and delegate isolation.
-- `buildStaticPolicy.test.ts` proves B54 static policy primitives without authored evaluation.
+- `buildStaticPolicy.test.ts` proves static policy primitives without authored evaluation.
 - `buildDeterminism.test.ts` proves complete closure/byte determinism under locale and isolated axis mutations.
 - `buildHostile.test.ts` proves hostile and acceptance end-to-end boundaries without executing authored artifacts.
-- `buildReceiptHostile.test.ts` publishes B13 hostile receipt boundary proofs for cross-root/locale stability, stale authority failures, ambiguity propagation, and hostile lock metadata omission.
+- `buildReceiptHostile.test.ts` publishes hostile receipt boundary proofs for cross-root/locale stability, stale authority failures, ambiguity propagation, and hostile lock metadata omission.
 - `buildReceiptCreation.test.ts` proves successful receipt construction and
   canonical closure evidence; `buildReceipt.test.ts` retains hostile receipt
   input and validation cases.
@@ -73,10 +73,11 @@ not in Simfile schema keys.
   that content-addressed artifact for every session; the prepared bundle seals
   project and package code while allowlisted `node:` built-ins remain runtime
   externals.
-- B11 defines only the authored entry-path and fixed build-input contract. B12
-  owns in-memory preparation; B14 owns artifact persistence and verified loading.
+- The build-input contract defines only the authored entry-path and fixed
+  build-input contract. In-memory preparation and artifact persistence with
+  verified loading belong to separate layers.
   Do not add bundling or typecheck execution to `buildInput.ts`.
-- B13 owns hostile proof coverage for post-prepare authority failures, receipt
+- The hostile receipt proofs cover post-prepare authority failures, receipt
   stability, ambiguity propagation, and hostile lock-metadata omission.
 - Only the host assigns action/event order, tick, identity, and mechanical
   provenance. Providers decide mechanics but cannot replace host-stamped fields.

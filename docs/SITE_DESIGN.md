@@ -267,7 +267,7 @@ the DESIGN.md layer: v1 planning, v2 world runtime, v3 governance). Planned
 commands live only in clearly-marked "Planned" sections, never in copy-paste
 flows.
 
-Post-burn maturity baseline the pages must state (verify against the repo at
+Maturity baseline the pages must state (verify against the repo at
 publish; downgrade any claim the code does not back):
 
 - **Schema**: v0.1 kernel schema and validator, implemented and stable.
@@ -277,16 +277,16 @@ publish; downgrade any claim the code does not back):
   Deterministic mechanical stream, sealed run records (`manifest.yaml`,
   `ledger.jsonl`, `telemetry.json`, `report.json`, `viewer-trace.json`).
   Mechanical probes and marker scanning evaluate in the run report;
-  conversation probes and the quality rubric are burn deliverables
-  (B31b/B32): state them only if landed, else badge `experimental`.
+  conversation probes and the quality rubric are not built yet:
+  state them only if landed, else badge `experimental`.
   There is no long-running world daemon, no `clock pause/resume`, no
   standalone `ledger`/`status`/`probes`/`report`/`doctor`/`plan`/`dev`
   commands: all `planned`.
 - **Viewer**: `simfile view` implemented for replay (run record dir) and for
   tailing a state directory (`--state`, `--port`, `--no-open`), serving the
   GlyphCSS console with `/api/state`, `/api/skins`, `/api/events`.
-  Evidence click-through and operator controls are burn deliverables
-  (B36/B51): same verify-or-badge rule. `--skin` and `--moltnet` flags are
+  Evidence click-through and operator controls are not built yet:
+  same verify-or-badge rule. `--skin` and `--moltnet` flags are
   future surface (VIEW_DESIGN), never advertised as current.
 - **Live mode**: "live" means tailing a producing state directory during a
   harness or runtime run. There is no always-on world service; no page may

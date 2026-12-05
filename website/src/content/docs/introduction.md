@@ -1,13 +1,13 @@
 ---
 title: Introduction
-description: Learn how Simfile runs deterministic multi-agent simulations with real AI agents, modeled worlds, causal ledgers, and replayable experiments.
+description: Simfile declares a world in one file, repeats its mechanics exactly from a seed, records the causes of every change, and measures the run.
 ---
 
-Simfile is a research instrument for societies of agents. You declare a deterministic world around a Spawnfile organization, run the society inside it, seal the evidence, and then watch or scrub what happened.
+Simfile is a file format and an engine for worlds. You write a world in one file: its clock, rules, places, transport and crowds. Simfile runs it. The mechanics repeat exactly from a seed, every event lists the events that caused it, and probes measure the run from outside.
 
-Spawnfile declares *who* runs: agents, teams, rooms, runtimes, and memory. Simfile declares the *world* around them: a clock, variables, generators, rules, markers, probes, and ledger configuration. The world can change state, speak through Moltnet, recommend a wake, and record the resulting chain. It never scripts what an agent must think, remember, or say.
+A world can stand on its own. The [live world on the front page](/) is a pure-YAML Simfile, [`examples/tram-street`](https://github.com/noopolis/simfile/tree/main/examples/tram-street), stepped in your browser by the same engine the CLI uses.
 
-That distinction makes experiments falsifiable. The world mechanics are deterministic for a seed. Agent and external behavior may not be, but their outputs become pinned run artifacts that can be reconciled, replayed, and compared.
+Anything in a world can sense and act. The world's `grants` give each participant an entity, the senses it may read and the affordances it may use, so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
 
 ## What has shipped
 
@@ -20,7 +20,7 @@ behind a fail-closed external compatibility gate:
   lifecycle through compatible, generic Spawnfile CLI contracts, export every
   authority's artifacts, and seal a `simfile.run-manifest.v1` directory;
 - `simfile observe` verifies those artifacts and reconciles causal streams without inventing missing links;
-- `simfile view` opens either the world replay or, for a composed run, the run-replay application with one timeline, a map, room chat, minds, storylines, memetic spread, and recursive mind portals.
+- `simfile view` opens either the world replay or, for a composed run, the run-replay application with one timeline, a map, room chat, minds, storylines, the spread of seeded ideas, and recursive mind portals.
 
 There is no public `simfile compose` command. `--local --ticks` is the finite
 world-kernel path. A linked `simfile run` is the separate composition
@@ -30,13 +30,11 @@ typed target/lifecycle reconciliation for recovery. Older or drifted releases
 stop before mutation. The [quickstart](/quickstart/) shows both the local path
 and the explicit composed compatibility gate.
 
-## The first result
+## Examples
 
-The flagship experiment placed one fact in Eleanor's private `MEMORY.md`: “Rosa Delgado is the referral client behind the office pilot rollout.” The Simfile world's kickoff asked Eleanor to plan the rollout with Sam but did not contain that name.
-
-Across five sealed real-Grok runs, Eleanor surfaced the name and Sam subsequently uttered it: 5/5 reach to the one eligible non-seed agent, with exact-match fidelity `1` in every run. A replacement arm put “Marcus Chen” in the same memory slot; Marcus spread while Rosa stayed absent from the captured transcripts.
-
-The unseeded arm is an important part of the design, but the currently captured real-engine attempts completed zero agent turns. They are failed attempts, not evidence that a healthy unseeded society would behave a particular way. The [memetics guide](/guides/memetics/) separates the supported result from that control limitation and gives the exact success criteria.
+- [`examples/tram-street`](https://github.com/noopolis/simfile/tree/main/examples/tram-street): eight residents, a tram line and a market, in pure YAML. It runs locally and in a web page.
+- [`examples/jungian-dialogue`](https://github.com/noopolis/simfile/tree/main/examples/jungian-dialogue): two agents in one room, composed through Spawnfile, with sealed evidence and the run-replay viewer.
+- [Does a secret spread?](/guides/memetics/): one experiment with real agents, what it showed, and the control it still lacks.
 
 ## Observer tier
 

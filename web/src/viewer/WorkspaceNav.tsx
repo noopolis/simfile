@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
+
+import { LibraryNav, type LibraryGroup, type LibraryRow } from "../shell/index.js";
 
 export interface WorkspaceRunItem {
   readonly id: string;
@@ -128,99 +130,61 @@ export const buildWorkspaceGroups = (
     });
 };
 
+const groupSubtitle = (group: WorkspaceSimfileGroup): string => {
+  if (group.runs.length === 0) return group.simfiles.length > 1 ? `${group.simfiles.length} Simfiles · no runs` : "no recorded runs";
+  return group.runs.length === 1 ? "1 recorded run" : `${group.runs.length} recorded runs`;
+};
+
+/** The workspace library: one searchable row per Simfile, grouped by family. */
 export function WorkspaceNav({
   catalog,
+  onOpenDetails,
   onOpenSimfile,
   onSelectGroup,
   openingSimfile = false,
+  recordingSummary,
   selectedGroupId,
 }: {
   catalog: WorkspaceCatalog;
+  onOpenDetails?: () => void;
   onOpenSimfile?: () => void;
   onSelectGroup: (groupId: string) => void;
   openingSimfile?: boolean;
+  recordingSummary?: string;
   selectedGroupId?: string;
 }) {
-  const [query, setQuery] = useState("");
-  const groups = useMemo(() => buildWorkspaceGroups(catalog, query), [catalog, query]);
-
-  const byFamily = useMemo(() => {
-    const sections = new Map<string, WorkspaceSimfileGroup[]>();
-    for (const group of groups) {
+  const library = useMemo<LibraryGroup[]>(() => {
+    const sections = new Map<string, LibraryRow[]>();
+    for (const group of buildWorkspaceGroups(catalog)) {
       const key = group.family || "other";
-      const list = sections.get(key) ?? [];
-      list.push(group);
-      sections.set(key, list);
+      const rows = sections.get(key) ?? [];
+      rows.push({
+        id: group.id,
+        mark: group.runs.some((run) => run.hasSpatial) ? "◇" : group.runs.length > 0 ? "∿" : "·",
+        search: [group.id, group.description ?? "", ...group.runs.map((run) => `${run.runId} ${run.name}`)].join(" "),
+        subtitle: group.description ?? groupSubtitle(group),
+        title: group.label,
+      });
+      sections.set(key, rows);
     }
-    return [...sections.entries()];
-  }, [groups]);
+    return [...sections.entries()].map(([family, rows]) => ({ id: family, label: family, rows }));
+  }, [catalog]);
 
   return (
-    <aside className="workspace-nav" aria-label="Simfiles">
-      <div className="workspace-nav-header">
-        <span className="workspace-nav-title">
-          Simfiles <span className="workspace-nav-count">{groups.length}</span>
-        </span>
-        {onOpenSimfile ? (
-          <button
-            className="workspace-open-btn"
-            disabled={openingSimfile}
-            onClick={onOpenSimfile}
-            title="Open a local Simfile and register its runs"
-            type="button"
-          >
-            {openingSimfile ? "Opening…" : "+ Open"}
-          </button>
-        ) : null}
-      </div>
-      <div className="workspace-nav-search-wrap">
-        <input
-          aria-label="Filter simfiles"
-          className="entity-search"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search simfiles…"
-          type="search"
-          value={query}
-        />
-      </div>
-      <div className="workspace-nav-body">
-        {byFamily.length > 0 ? (
-          byFamily.map(([family, items]) => (
-            <section className="workspace-family-section" key={family}>
-              <header className="workspace-family-heading">{family}</header>
-              <ul className="workspace-simfile-nav-list">
-                {items.map((group) => {
-                  const active = group.id === selectedGroupId;
-                  const hasSpatial = group.runs.some((run) => run.hasSpatial);
-                  return (
-                    <li key={group.id}>
-                      <button
-                        aria-current={active ? "page" : undefined}
-                        className={`workspace-run-btn${active ? " is-active" : ""}`}
-                        onClick={() => onSelectGroup(group.id)}
-                        title={group.description ?? group.id}
-                        type="button"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`workspace-run-dot${hasSpatial ? " is-spatial" : ""}`}
-                        />
-                        <span className="workspace-run-label">{group.label}</span>
-                        <span className="workspace-run-meta">
-                          {group.runs.length > 0 ? group.runs.length : "—"}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))
-        ) : (
-          <p className="entities-empty">No matching simfiles.</p>
-        )}
-      </div>
-    </aside>
+    <LibraryNav
+      {...(onOpenDetails && recordingSummary
+        ? { footer: { onClick: onOpenDetails, summary: recordingSummary, title: "Recording details" } }
+        : {})}
+      emptyLabel="No matching simulations."
+      groups={library}
+      heading="Simulations"
+      {...(onOpenSimfile ? { onOpenFile: onOpenSimfile } : {})}
+      onSelect={onSelectGroup}
+      openFileLabel="Open Simfile"
+      openingFile={openingSimfile}
+      searchLabel="Search simulations"
+      {...(selectedGroupId ? { selectedId: selectedGroupId } : {})}
+    />
   );
 }
 

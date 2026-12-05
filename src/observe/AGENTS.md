@@ -1,7 +1,7 @@
 # Simfile Observe
 
-This folder implements `simfile observe <run-dir>` (Decision 21 / `contracts.md`'s
-Slice B compose-and-observe pipeline). It is a **pure file-reading + reconciliation**
+This folder implements `simfile observe <run-dir>` (the compose-and-observe
+pipeline). It is a **pure file-reading + reconciliation**
 module: no Docker, no compile, no runtime auth — see the package charter in
 the repository `AGENTS.md`. It consumes a sealed run directory and never imports
 Spawnfile internals; the only cross-repo dependency is the narrow shared package
@@ -101,8 +101,7 @@ Spawnfile internals; the only cross-repo dependency is the narrow shared package
   flagged in `chains.incomplete`, never silently completed.
   `stitchInteractionChain`-style fixture repair belongs in Spawnfile's ledger and
   must never be imported here.
-- `reconcile.ts`'s `reconcileEvents`/`traceCausesBackward` (from `@noopolis/stele`)
-  stay pure; this folder's own I/O (manifest/artifact/stream reads) lives in
+- `@noopolis/stele`'s `reconcileEvents`/`traceCausesBackward` stay pure; this folder's own I/O (manifest/artifact/stream reads) lives in
   dedicated files so `compute.ts`/`seedSpread.ts` stay pure, easily-tested
   functions of already-loaded data.
 - Seed-spread re-derivation never trusts the live world loop's own

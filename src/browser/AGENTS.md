@@ -17,6 +17,8 @@ step a Simfile one tick at a time over the native trace engine.
 - `browserBundle.test.ts` is the esbuild probe: it bundles the entry for the
   browser, pins the module allowlist, and runs the bundle in a realm with no
   Node globals.
+- `browserMap.test.ts` runs a world whose map file comes in through `files`
+  and proves it matches `simfile run --local` on the same files on disk.
 - `browserWorld.test-helper.ts` holds the shared authored walk fixture.
 
 ## Rules
@@ -29,6 +31,8 @@ step a Simfile one tick at a time over the native trace engine.
   (`../world/index.js`, `../runtime/trace.js`, `../index.js`).
 - Extending the bundle's reach means extending the allowlist in
   `browserBundle.test.ts` on purpose, in the same change.
+- The entry reads no files. A referenced map file arrives as text in the
+  `files` option, keyed exactly as the Simfile writes it.
 - A Simfile that declares `dynamics` is refused. A dynamics provider is
   trusted local Node code and is never loaded, bundled, or evaluated here.
 - No domain data, presentation, timers, or wall-clock reads: the caller owns

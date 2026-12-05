@@ -82,14 +82,14 @@ const grantStates: readonly ObserveWorldGrants[] = [
     participants: [],
     resolved: false,
     observed: false,
-    deferred_to: "B158"
+    deferred_to: "whole-world-checkpoints"
   },
   {
     status: "declared-unresolved",
     participants: ["alpha", "beta"],
     resolved: false,
     observed: false,
-    deferred_to: "B158"
+    deferred_to: "whole-world-checkpoints"
   },
   {
     status: "declared-resolved",
@@ -156,7 +156,7 @@ test("a committed saved v1 report without world_grants remains valid", async () 
   assert.equal(OBSERVE_REPORT_VERSION, "simfile.observe.v1");
 });
 
-test("spawned run and observe commands surface B157 markers in JSON and plain output", async () => {
+test("spawned run and observe commands surface dynamics markers in JSON and plain output", async () => {
   const declaredProject = await createDynamicsTestProject();
   const undeclaredProject = await createDynamicsTestProject();
   try {

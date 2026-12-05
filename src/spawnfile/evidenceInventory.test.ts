@@ -32,7 +32,7 @@ const raw = (files = [
   return { ...body, receipt_digest: digestComposedJson("spawnfile.target-resource.receipt.v1", body) };
 };
 
-test("B14 inventory is exactly the verified Spawnfile byte inventory", () => {
+test("evidence inventory is exactly the verified Spawnfile byte inventory", () => {
   const receipt = parseTargetResourceReceipt(raw());
   assert.deepEqual(worldInventoryFromTargetExport(receipt, volume).map(
     ({ authority, bytes, path, sha256 }) => ({ authority, bytes, path, sha256 }),
@@ -46,7 +46,7 @@ test("B14 inventory is exactly the verified Spawnfile byte inventory", () => {
   ]);
 });
 
-test("B14 rejects missing, extra, tampered, and mismatched-source export indexes", () => {
+test("evidence inventory rejects missing, extra, tampered, and mismatched-source export indexes", () => {
   const valid = raw();
   for (const candidate of [
     raw(valid.evidence_index.files.slice(1)),

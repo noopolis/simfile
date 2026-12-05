@@ -47,7 +47,7 @@ const frozenGraph = (value: unknown): void => {
   for (const child of Object.values(value as Record<string, unknown>)) frozenGraph(child);
 };
 
-test("captures deterministic immutable bytes and a strict B87-compatible manifest", async () => {
+test("captures deterministic immutable bytes and a strict compatible manifest", async () => {
   const item = await fixture();
   try {
     const first = await createWorldServiceArtifact({ source_root: item.root, dependency_root: dependencyRoot, contract: contract() });

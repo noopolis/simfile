@@ -14,7 +14,7 @@ import { isObserveRunDir } from "./runDetect.js";
 import { createViewerServer } from "./server.js";
 
 /**
- * THE B192 DRIFT GUARD. `simfile run` produces a match and `simfile view`
+ * THE DRIFT GUARD. `simfile run` produces a match and `simfile view`
  * renders one; before this they could not talk. Two independent failures had
  * to be fixed and either one alone leaves a blank page:
  *

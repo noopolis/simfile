@@ -172,7 +172,7 @@ test("a synchronous source failure is surfaced once without retry", () => {
   assert.equal(calls, 1);
 });
 
-test("observation is declaration-scoped and unavailable without the B161 port", () => {
+test("observation is declaration-scoped and unavailable without the port", () => {
   const probe = createSessionProbe();
   const host = createDynamicsRunActionSourceHost({
     session: probe.session,

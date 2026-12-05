@@ -9,6 +9,8 @@ import {
   buildViewerRooms,
   buildViewerSpatialSamples
 } from "./viewer-spatial.js";
+import { buildViewerPlan, buildViewerPlanSamples, type ViewerPlan, type ViewerPlanSample } from "./viewer-plan.js";
+import { parseClockSpec } from "./clock.js";
 
 export interface ViewerTraceRoom {
   id: string;
@@ -41,6 +43,8 @@ export interface ViewerTraceAgent {
 
 export interface ViewerTraceFact {
   actor: string;
+  /** The recorded `cause_event_ids`, when the event names any. */
+  causes?: string[];
   detail: string;
   event_id: string;
   kind: string;
@@ -96,6 +100,8 @@ export interface ViewerSpatialSample {
   occupancy: Record<string, string[]>;
   /** Optional exact positions for place-bearing world objects at this tick. */
   objects?: ViewerSpatialObjectSample[];
+  /** Walker and body poses on the street plan, present when the trace has `plan`. */
+  plan?: ViewerPlanSample;
   tick: number;
   transit: ViewerSpatialTransit[];
 }
@@ -158,6 +164,8 @@ export interface ViewerContractTrace {
   run_name: string;
   signals: ViewerTraceSignal[];
   spatial_samples: ViewerSpatialSample[];
+  /** The street plan in metres, for worlds that declare `navigation`. */
+  plan?: ViewerPlan;
   /** Authoritative simulated milliseconds represented by one tick. */
   tick_duration_ms?: number;
   version: "viewer.trace.v1";
@@ -201,6 +209,7 @@ const factType = (kind: string): ViewerTraceFact["type"] => {
 const buildFacts = (trace: RuntimeTrace): ViewerTraceFact[] =>
   trace.events.map((event) => ({
     actor: event.actor,
+    ...(event.cause_event_ids && event.cause_event_ids.length > 0 ? { causes: [...event.cause_event_ids] } : {}),
     detail: contentDetail(event),
     event_id: event.event_id,
     kind: event.kind,
@@ -259,10 +268,15 @@ export const buildViewerTrace = (
   simfile: Simfile,
   trace: RuntimeTrace,
   markers: readonly MarkerCoverageResult[],
-  probes: readonly ProbeEvaluationResult[]
+  probes: readonly ProbeEvaluationResult[],
+  streets: ViewerPlan["streets"] = []
 ): ViewerContractTrace => {
   const rooms = buildViewerRooms(simfile, trace);
   const corridors = buildViewerCorridors(simfile, rooms);
+  const plan = buildViewerPlan(simfile, streets);
+  const planSamples = buildViewerPlanSamples(simfile, trace);
+  const spatialSamples = buildViewerSpatialSamples(simfile, trace).map((sample, index) =>
+    planSamples?.[index] === undefined ? sample : { ...sample, plan: planSamples[index]! });
   return {
     agents: buildViewerAgents(simfile, trace),
     corridors,
@@ -272,7 +286,9 @@ export const buildViewerTrace = (
     run_id: trace.runId,
     run_name: simfile.name,
     signals: buildSignals(simfile, trace, markers, probes, rooms),
-    spatial_samples: buildViewerSpatialSamples(simfile, trace),
+    spatial_samples: spatialSamples,
+    ...(plan === undefined ? {} : { plan }),
+    tick_duration_ms: Math.round(parseClockSpec(simfile.clock).tickSeconds * 1000),
     version: "viewer.trace.v1"
   };
 };

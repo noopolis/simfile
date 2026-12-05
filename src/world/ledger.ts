@@ -10,7 +10,7 @@ const MESSAGES: Record<WorldRuntimeErrorCode, string> = {
   world_runtime_invalid_composition: "World runtime construction failed.",
 };
 
-/** Public, deliberately non-diagnostic failure surface for the B21 boundary. */
+/** Public, deliberately non-diagnostic failure surface for the read-audit boundary. */
 export class WorldRuntimeError extends Error {
   public readonly code: WorldRuntimeErrorCode;
   public constructor(code: WorldRuntimeErrorCode) {

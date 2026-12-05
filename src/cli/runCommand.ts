@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { executeSimfileRun } from "../run/run-driver.js";
-import { parseSimfileSource } from "../schema/index.js";
+import { parseSimfileSource, readSimfileFiles } from "../schema/index.js";
 import { runLinkedComposedCommand, type LinkedComposedRunCommand } from
   "./composedRunCommand.js";
 import {
@@ -32,7 +32,8 @@ export const runSimfileCommand = async (
   const simfilePath = options.path;
   try {
     const source = await readFile(simfilePath, "utf8");
-    const result = parseSimfileSource(source, { path: simfilePath });
+    const files = await readSimfileFiles(simfilePath, source);
+    const result = parseSimfileSource(source, { path: simfilePath, files });
     const route = resolveSimfileRunRoute({ options, simfile: result.simfile, simfilePath });
     const diagnostics = await bindingDiagnostics(
       result.simfile, result.warnings, options.spawnfileReport,
@@ -56,7 +57,7 @@ export const runSimfileCommand = async (
       clock: clock === undefined ? () => new Date() : () => new Date(clock),
       moltnetArtifact: options.moltnetArtifact,
       outDir: resolve(options.outDir ?? `runs/${runId}`),
-      runId, seed, simfile: result.simfile, simfilePath, sourceText: source,
+      runId, seed, simfile: result.simfile, simfilePath, sourceFiles: files, sourceText: source,
       ticks: options.ticks!,
     });
     process.stdout.write(`wrote run ${runId} to ${run.outDir}\n`);

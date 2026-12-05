@@ -24,7 +24,7 @@ import { buildBankLogRecord, buildCausalRecord, roomForMoltnetMessage, type Join
  * causal repair, dense `t` assignment, and element enumeration.
  */
 
-const sortRecords = (records: readonly RawRecord[]): RawRecord[] =>
+export const sortRecords = (records: readonly RawRecord[]): RawRecord[] =>
   [...records].sort((left, right) => {
     const timeDiff = Date.parse(left.recordedAt) - Date.parse(right.recordedAt);
     if (timeDiff !== 0) return timeDiff;
@@ -41,7 +41,7 @@ const sortRecords = (records: readonly RawRecord[]): RawRecord[] =>
  * the scan after each move (small run sizes at this increment's scale make
  * the O(n^2) worst case negligible; correctness first).
  */
-const causalRepair = (records: readonly RawRecord[]): RawRecord[] => {
+export const causalRepair = (records: readonly RawRecord[]): RawRecord[] => {
   const order = [...records];
   const maxPasses = order.length + 5;
 
@@ -85,7 +85,7 @@ export interface WorldRoom {
   members: string[];
 }
 
-const buildElements = (params: {
+export const buildElements = (params: {
   rooms: readonly WorldRoom[];
   membranes: readonly RunTimelineMembrane[];
   streams: readonly CausalStreamSource[];

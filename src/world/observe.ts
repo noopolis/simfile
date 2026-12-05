@@ -80,7 +80,7 @@ const projectionDidNotMutateSession = (
   return false;
 };
 
-/** @internal Shared B66/B67 scoped local observation; not part of the public barrel. */
+/** @internal Shared scoped local observation; not part of the public barrel. */
 export const observeScopedWorldRuntime = (
   dependencies: ObserveDependencies,
   manifest: CapabilityManifest,
@@ -123,7 +123,7 @@ export const observeScopedWorldRuntime = (
   return Object.freeze({ holder: holder.address, observation: projected });
 };
 
-/** @internal B66 runtime orchestration; public callers use WorldRuntime.observe. */
+/** @internal runtime orchestration; public callers use WorldRuntime.observe. */
 export const observeWorldRuntime = (
   dependencies: ObserveDependencies,
   manifest: CapabilityManifest,

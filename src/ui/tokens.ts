@@ -39,8 +39,8 @@ export const SIMFILE_UI_TOKENS: SimfileUiTokens = Object.freeze({
   sub: "#c3ceda",
   muted: "#8d9baa",
   faint: "#677586",
-  accent: "#78dca1",
-  accentSoft: "#a5edc1",
+  accent: "#7c5cff",
+  accentSoft: "#a891ff",
   warn: "#f0c986",
   alert: "#ef8b74",
   info: "#6ea8fe",
@@ -96,7 +96,7 @@ export const SIMFILE_UI_CSS = `
 .sf-location-hud span + span::before { content: "/"; margin-right: 4px; color: ${SIMFILE_UI_TOKENS.faint}; }
 .sf-location-hud [aria-current] { color: ${SIMFILE_UI_TOKENS.ink}; }
 .sf-playback-hud { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; width: 260px; padding: 6px 12px 6px 6px; border-radius: 16px; }
-.sf-play { width: 40px; height: 40px; border: 0; border-radius: 50%; color: #17201a; background: #d9eccb; font-size: 14px; cursor: pointer; }
+.sf-play { width: 40px; height: 40px; border: 0; border-radius: 50%; color: #08090a; background: #f4f5f6; font-size: 14px; cursor: pointer; }
 .sf-play:disabled { opacity: .5; cursor: default; }
 .sf-play-readout { display: grid; min-width: 0; }
 .sf-play-readout strong { color: ${SIMFILE_UI_TOKENS.ink}; font: 640 16px/1.2 ${SIMFILE_UI_TOKENS.fontSans}; font-variant-numeric: tabular-nums; }
@@ -120,7 +120,7 @@ export const SIMFILE_UI_CSS = `
 .sf-seg-btn:hover, .sf-toggle-pill:hover, .sf-action-pill:hover { background: rgba(255, 255, 255, 0.07); color: ${SIMFILE_UI_TOKENS.ink}; }
 .sf-seg-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.13); color: #f3f7fc; }
 .sf-seg-btn:disabled { opacity: .4; cursor: default; }
-.sf-toggle-pill[aria-pressed="true"] { background: rgba(120, 220, 161, 0.14); color: ${SIMFILE_UI_TOKENS.accentSoft}; }
+.sf-toggle-pill[aria-pressed="true"] { background: rgba(124, 92, 255, 0.14); color: ${SIMFILE_UI_TOKENS.accentSoft}; }
 .sf-toggle-dot { width: 6px; height: 6px; border-radius: 50%; background: ${SIMFILE_UI_TOKENS.faint}; transition: background .15s ease; }
 .sf-toggle-pill[aria-pressed="true"] .sf-toggle-dot { background: ${SIMFILE_UI_TOKENS.accent}; }
 .sf-select-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border-radius: 999px; color: #9ba9bc; font-size: 12px; }
@@ -136,7 +136,7 @@ export const SIMFILE_UI_CSS = `
 .sf-swatch-dot { width: 8px; height: 8px; border-radius: 50%; }
 .sf-swatch-line { width: 14px; height: 2.5px; border-radius: 2px; }
 .sf-status-hud { padding: 6px 11px; border-radius: 999px; color: #9ca8bb; font: 11px/1.2 ${SIMFILE_UI_TOKENS.fontMono}; white-space: nowrap; }
-.sf-status-hud[data-tone="accent"] { color: ${SIMFILE_UI_TOKENS.accentSoft}; border-color: rgba(120, 220, 161, 0.24); }
+.sf-status-hud[data-tone="accent"] { color: ${SIMFILE_UI_TOKENS.accentSoft}; border-color: rgba(124, 92, 255, 0.24); }
 .sf-status-hud[data-tone="warn"] { color: ${SIMFILE_UI_TOKENS.warn}; border-color: rgba(240, 201, 134, 0.24); }
 .sf-split-view, .sf-grid-layout { display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .sf-split-pane, .sf-grid-cell { position: relative; min-width: 0; min-height: 0; overflow: hidden; }

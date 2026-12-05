@@ -39,7 +39,37 @@ declare individual `by_agent` gates for actors starting or ending apart.
 `foot_detail` (`adaptive` by default, or `full`) and `foot_interest` (extra metres of interest
 radius) tune pedestrian interest management; see `docs/FOOT_INTEREST.md`.
 
-- `parse.ts` parses YAML or JSON text into the structural schema.
+An optional top-level `map` is the authored form of that network: named
+points and ways, inline or in a GeoJSON file beside the Simfile. `parse.ts`
+lowers it before the structural schema runs, so `navigation` nodes, links,
+gate markers and service courses stay the only form the engine sees.
+
+- `map-grammar.ts` reads way chains (`a - b > c`).
+- `map-model.ts` holds the map schema, the shared map form both packagings read
+  into, the one position order (`[x, z]` or `[x, z, elevation]`), the map file
+  cap, the 3 cm nearness and the `mapError` field-path error.
+- `map-geojson.ts` reads a GeoJSON FeatureCollection into the shared form:
+  Points by `id`, OpenStreetMap-style tag text, `bridge`/`tunnel` crossings.
+- `map-json.ts` finds keys repeated within one JSON object.
+- `map-joins.ts` refuses map file near-misses and stacked points.
+- `map-graph.ts` sorts points into nodes and pairs into links, independent of
+  source order, and owns the browser-stable heading and distance helpers.
+- `map-shortest.ts` finds the shortest way; equal ways go by fewest turns, then
+  straight on first, then the lower node number.
+- `map-courses.ts` derives service legs (shortest way, headings from the longer
+  segment, shuttles facing along the track where a line turns back), walking
+  progress by distance, and markers found on authored paths.
+- `map-lower.ts` replaces every point name in navigation, routes, bodies and
+  stops with node numbers and courses, and derives walks written by their ends. It must stay free of Node builtins.
+- `map-file.ts` is the CLI-side reader for the referenced map file: it stays
+  inside the Simfile's folder and checks the size before reading.
+- `map.test-helper.ts` holds the small map worlds, the sidecar rewrite and the
+  tram-street loader the tests share. The example keeps its map in
+  `examples/tram-street/street.geojson`; `fixtures/maps/tram-street-inline` is
+  the same world written inline, and the sidecar rewrite of it must equal the
+  example exactly. `map-lower.test.ts` is the tram-street golden equivalence and
+  `map-determinism.test.ts` the source-order and inline-against-file test.
+- `parse.ts` parses YAML or JSON text, lowers any `map`, and validates the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.
 - `index.ts` is the schema barrel.

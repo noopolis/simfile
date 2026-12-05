@@ -1,6 +1,6 @@
 import type { ViewerSpatialSample } from "./types.js";
 
-export const spatialPlaybackSpeeds = [0.25, 0.5, 1, 2] as const;
+export const spatialPlaybackSpeeds = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128] as const;
 export type SpatialPlaybackSpeed = typeof spatialPlaybackSpeeds[number];
 export const liveSpatialPlaybackDelayMs = 1_000;
 const maximumPresentationStepMs = 100;

@@ -58,7 +58,7 @@ The global controls provide start, end, single-step, play or pause, and `0.5x`, 
 
 Conversation and Map are selectable primary views. On the first load of a
 sealed run, Conversation is selected only when the complete timeline contains
-a nonblank message from a declared participant—the exact projection the chat
+a nonblank message from a declared participant: the exact projection the chat
 will show. World/control messages, undeclared actors, and blank records do not
 trigger it. Map is the deterministic fallback. An explicit deep link or an
 existing user choice wins and is not reset when the cursor moves or a live run

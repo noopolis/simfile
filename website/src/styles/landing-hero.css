@@ -1,0 +1,29 @@
+/* The first screen: copy on the left, the live world on the right. */
+.hero {
+  display: grid;
+  align-content: center;
+  min-height: calc(100vh - var(--nav-total));
+  min-height: calc(100dvh - var(--nav-total));
+  padding-block: clamp(2rem, 6vh, 4.5rem);
+}
+.hero-grid { display: grid; grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr); align-items: center; gap: clamp(2rem, 4vw, 3.5rem); }
+.hero-copy { min-width: 0; }
+.chip { display: inline-block; padding: .3rem .5rem; border: 1px solid var(--line-2); border-radius: 4px; font: 400 .6875rem/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--sub); }
+.hero h1 { margin-top: 1.25rem; font-size: clamp(2.6rem, 4.1vw, 4rem); line-height: 1; max-width: 9em; overflow-wrap: anywhere; }
+.hero .sub { margin: 1.4rem 0 1.8rem; max-width: 33rem; font-size: 1rem; line-height: 1.55; }
+
+@media (max-width: 64rem) {
+  .hero { min-height: 0; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero h1 { max-width: 12em; }
+}
+@media (width < 47rem) {
+  :root { --nav-content: 3rem; }
+  .hero { padding-block: 1.5rem 2.5rem; }
+  .hero h1 { margin-top: .9rem; font-size: clamp(2.2rem, 9.5vw, 3.2rem); }
+  .hero .sub { margin: 1rem 0 1.25rem; }
+}
+@media (max-width: 25rem) {
+  .hero .prompt-full { display: none; }
+  .hero .prompt-compact { display: inline; }
+}

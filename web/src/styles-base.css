@@ -1,3 +1,21 @@
+/* Fonts and accent shared with simfile.org, spawnfile.com and moltnet.dev:
+   Geist for text, Geist Mono for labels, Simfile purple for attention. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url("./fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/geist-mono-latin.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --bg: #090c0b;
@@ -7,22 +25,30 @@
   --sub: #bdc8c0;
   --mute: #919e95;
   --faint: #748178;
-  --green: #78dca1;
-  --green-hi: #a5edc1;
+  --violet: #7c5cff;
+  --violet-hi: #a891ff;
   --coral: #ef8b74;
-  --cyan: #78dca1;
+  --cyan: var(--violet-hi);
   --line: rgba(255, 255, 255, 0.09);
   --line-soft: rgba(255, 255, 255, 0.06);
   --line-bright: rgba(255, 255, 255, 0.16);
-  --tint: rgba(120, 220, 161, 0.10);
+  --tint: rgba(124, 92, 255, 0.12);
   --border: rgba(255, 255, 255, 0.07);
   --dashed: rgba(255, 255, 255, 0.05);
-  --accent: var(--green);
-  --accent-hi: var(--green-hi);
+  --accent: var(--violet);
+  --accent-hi: var(--violet-hi);
+  --sans: "Geist", system-ui, -apple-system, sans-serif;
+  --mono: "Geist Mono", "SF Mono", Menlo, ui-monospace, monospace;
   --role-declared: #f0c986;
   --role-derived: #6ea8fe;
   --role-refused: #ef8b74;
-  font-family: Geist, system-ui, -apple-system, sans-serif;
+  --panel-raised: #171d19;
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-value: 16px;
+  --text-title: 24px;
+  --nav-width: 224px;
+  font-family: var(--sans);
   background: var(--bg);
   color: var(--ink);
 }
@@ -71,169 +97,30 @@ button {
   background: var(--line);
 }
 
-.viewer-shell {
-  height: 100%;
-  min-height: 0;
-  max-width: 100%;
-  overflow: hidden;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  background: var(--bg);
-}
-
-.viewer-shell.skin-office {
+/* Console themes recolor the chrome only; renderer data palettes stay separate. */
+.console.skin-office {
   --accent: #69d2c7;
   --accent-hi: #bff7ef;
-  --line: rgba(105, 210, 199, 0.55);
-  --line-soft: rgba(105, 210, 199, 0.18);
-  --line-bright: rgba(105, 210, 199, 0.48);
-  --tint: rgba(105, 210, 199, 0.07);
+  --tint: rgba(105, 210, 199, 0.1);
 }
 
-.viewer-shell.skin-night {
+.console.skin-night {
   --accent: #bd93f9;
   --accent-hi: #e0c7ff;
-  --line: rgba(189, 147, 249, 0.55);
-  --line-soft: rgba(189, 147, 249, 0.18);
-  --line-bright: rgba(189, 147, 249, 0.48);
-  --tint: rgba(189, 147, 249, 0.08);
+  --tint: rgba(189, 147, 249, 0.1);
 }
 
-.topbar {
-  min-height: 50px;
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.topbar-title {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.topbar-actions {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.topbar-sidebar-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--mute);
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.topbar-sidebar-toggle:hover,
-.topbar-sidebar-toggle[aria-expanded="true"] {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--ink);
-}
-
-.topbar-sidebar-toggle svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.topbar-divider {
-  color: var(--line-bright);
-  font-weight: 300;
-}
-
-.sigil,
 .brand {
   color: var(--accent);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-}
-
-.sigil {
-  font-size: 16px;
-  letter-spacing: 0;
-}
-
-.version {
-  color: var(--mute);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-
-.run-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
+  font-family: var(--mono);
   font-size: 14px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-}
-
-.subtitle {
-  min-width: 0;
-  color: var(--mute);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.skin-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--mute);
-  font-size: 11px;
-}
-
-.skin-select select {
-  min-width: 160px;
-  border: 1px solid var(--line-soft);
-  border-radius: 4px;
-  background: var(--bg);
+.brand b {
   color: var(--ink);
-  padding: 5px 8px;
-}
-
-.stream-status {
-  color: var(--accent);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-}
-
-.stream-status span {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--accent);
-  animation: breathe 2.4s ease-in-out infinite;
+  font-weight: 600;
 }
 
 @keyframes breathe {

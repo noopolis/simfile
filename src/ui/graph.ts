@@ -109,8 +109,8 @@ export class NetworkGraph implements SimfilePrimitive {
           width: grp.w * innerW,
           height: grp.h * innerH,
           rx: 14,
-          fill: "rgba(120, 220, 161, 0.03)",
-          stroke: "rgba(120, 220, 161, 0.28)",
+          fill: "rgba(124, 92, 255, 0.03)",
+          stroke: "rgba(124, 92, 255, 0.28)",
           "stroke-width": 1.2,
           "stroke-dasharray": "5 4",
         }),
@@ -152,7 +152,7 @@ export class NetworkGraph implements SimfilePrimitive {
       const active = Boolean(edge.active);
       const stroke = isAction
         ? active ? SIMFILE_UI_TOKENS.warn : "rgba(240, 201, 134, 0.42)"
-        : active ? SIMFILE_UI_TOKENS.accent : "rgba(120, 220, 161, 0.38)";
+        : active ? SIMFILE_UI_TOKENS.accent : "rgba(124, 92, 255, 0.38)";
 
       this.svg.append(
         createSvg("path", {

@@ -1,0 +1,131 @@
+simfile_version: "0.1"
+name: tram-street
+# A small street: eight residents walk, wait for a tram, ride it and walk on.
+# Pure YAML, no dynamics module, so it also runs in a web page.
+
+clock:
+  seed: tram-street-1
+  tick: 1s
+  sim_per_tick: 6s
+
+places:
+  oak: { label: Oak Lane }
+  elm: { label: Elm Lane }
+  canal: { label: Canal Row }
+  mill: { label: Mill Row }
+  market: { label: Market, kind: square }
+  library: { label: Library }
+  works: { label: Works }
+
+presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: canal, gus: canal, eli: mill, hal: library }
+
+# The street, in metres, is a GeoJSON file beside this one.
+map: ./street.geojson
+
+navigation:
+  foot_spacing: 0.65
+  foot_starts: { ana: oak-1, dee: oak-2, bo: elm-1, fox: elm-2, cy: canal-1, gus: canal-2, eli: mill-1, hal: library-door }
+
+# The tram's course comes from the track: each stop's leg runs along the ways to the next stop.
+services:
+  line-1:
+    mode: tram
+    terminal: west
+    stops:
+      - { id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3 }
+      - { id: market-east, at: market-platform-east, dwell_ticks: 1, travel_ticks: 3 }
+      - { id: east, at: east-platform, dwell_ticks: 2, travel_ticks: 3 }
+      - { id: market-west, at: market-platform-west, dwell_ticks: 1, travel_ticks: 3 }
+
+bodies:
+  tram-1: { at: west-platform, size: [18, 3, 2.4], service: { line: line-1, start: west } }
+
+# A walk names its first and last point and takes the shortest way between them.
+routes:
+  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { from: oak-1, to: stall-1 } }
+  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { from: elm-1, to: stall-2 } }
+  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { from: canal-2, to: stall-3 } }
+  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { from: mill-1, to: stall-4 } }
+  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { from: elm-2, to: works-2 } }
+  oak-works:
+    from: oak
+    to: works
+    direction: one_way
+    travel_ticks: 16
+    ride:
+      line: line-1
+      board: market-east
+      alight: east
+      access_ticks: 6
+      exit_ticks: 3
+      access: { from: oak-2, to: south-middle }
+      exit: { from: works-corner, to: works-1 }
+  canal-library:
+    from: canal
+    to: library
+    direction: one_way
+    travel_ticks: 16
+    ride:
+      line: line-1
+      board: market-west
+      alight: west
+      access_ticks: 6
+      exit_ticks: 3
+      access: { from: canal-1, to: market-gate }
+      exit: { from: library-corner, to: library-door }
+  library-works:
+    from: library
+    to: works
+    direction: one_way
+    travel_ticks: 20
+    ride:
+      line: line-1
+      board: west
+      alight: east
+      access_ticks: 3
+      exit_ticks: 2
+      access: { from: library-door, to: library-corner }
+      exit: { from: works-corner, to: works-3 }
+
+variables:
+  minutes: { scope: global, initial: 0, range: 0..100 }
+  bustle: { scope: global, initial: 0.4, range: 0..1 }
+
+generators:
+  time: { kind: deterministic, variable: minutes, delta: 0.1 }
+  mood: { kind: stochastic, variable: bustle, uniform: [-0.08, 0.1] }
+
+rules:
+  hal-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.1 }
+    do: [{ action: move, agent: hal, route: library-works, to: works }]
+  dee-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.3 }
+    do: [{ action: move, agent: dee, route: oak-works, to: works }]
+  fox-commutes:
+    fire: once
+    when: { variable: minutes, above: 0.5 }
+    do: [{ action: move, agent: fox, route: elm-works, to: works }]
+  cy-reads:
+    fire: once
+    when: { variable: minutes, above: 0.8 }
+    do: [{ action: move, agent: cy, route: canal-library, to: library }]
+  market-opens:
+    fire: once
+    when: { variable: minutes, above: 1.5 }
+    do:
+      - { action: move, agent: ana, route: oak-market, to: market }
+      - { action: move, agent: bo, route: elm-market, to: market }
+  market-fills:
+    fire: once
+    when: { variable: bustle, above: 0.7 }
+    do:
+      - { action: move, agent: gus, route: canal-market, to: market }
+      - { action: move, agent: eli, route: mill-market, to: market }
+
+probes:
+  market-fills:
+    when: { event: rule.fired, actor: market-fills }
+    expect: { at_least: 1 }

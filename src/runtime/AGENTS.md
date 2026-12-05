@@ -121,14 +121,18 @@ the equivalence and opt-in scaling tests.
   are applied at the start of each tick, after that tick's `clock.sync` and
   before generators/derived/rules, via `world-act.ts`.
 - `causal-fixture.ts` maps a runtime trace event onto the
-  `noopolis.causal-event.v1` wire shape (root `specs/causal-event.v1.schema.json`
-  — referenced, never imported). This is B92's real conformance target.
+  `noopolis.causal-event.v1` wire shape (specified by `@noopolis/stele`;
+  referenced, never imported). This is the real conformance target.
 - `causalRecordingContract.ts` owns the immutable causal-recording wire types,
   limits, and version while `causalRecording.ts` owns construction and validation.
 - `emit-causal-fixture.ts` is the thin `npm run emit-causal-fixture` entry
   point: prints one schema-shaped JSONL record per line to stdout, no banner.
 - `run-record.ts` writes sealed run-record artifacts and re-exports the
   causal-fixture builder for a single import surface.
+- `viewer-plan.ts` adds the street plan (nodes, links with widths, service
+  tracks and stops, body sizes, place positions) and per-sample walker and
+  body poses with their in-tick trails to the viewer trace of a world with
+  `navigation`. The trace also records `tick_duration_ms` from the clock.
 - `trace.ts` is the folder barrel.
 
 Runtime modules must stay independent from Spawnfile internals and browser UI code.

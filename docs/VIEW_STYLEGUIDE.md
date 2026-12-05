@@ -3,15 +3,15 @@
 Concrete visual and functional standard for the `simfile view` console. This is
 the implementation layer under `VIEW_DESIGN.md` (philosophy, two-layer model,
 membranes, tiers) and above the code in `web/src/viewer/`. It is also the
-grading rubric for the B49 render acceptance gate: section 7 is a checklist of
+grading rubric for the render acceptance gate: section 7 is a checklist of
 objective assertions a Playwright run can evaluate against screenshots, the DOM,
 and `viewer-trace.json`.
 
 Shared foundation (canvas, neutral ramp, fonts, accent trio) follows the
 Noopolis design system and is not restated here except where the viewer binds
-it to data semantics. GlyphCSS (`@glyphcss/*@^0.1.0`, the frozen published
-dependency) is the map substrate; the local GlyphCSS checkout is reference-only
-and never a build input.
+it to data semantics. The map substrate is the console's built-in Canvas 2D
+light map (`web/src/viewer/lightMap/`); viewer extensions may replace it per
+project. The console has no GlyphCSS dependency.
 
 ---
 
@@ -59,8 +59,8 @@ Skins live in both places with explicit precedence, highest first:
 whose `major.minor` it supports (currently `0.1`); a mismatched version falls
 back to the procedural default with a visible warning chip, never a partial
 load. Unknown keys warn and are ignored. Shared skins are npm packages
-(`@scope/skin-*`) whose root contains `skin.yaml`; `simfile skin validate`
-is the compatibility contract, and a skin that fails validation renders as if
+(`@scope/skin-*`) whose root contains `skin.yaml`; a planned `simfile skin validate`
+will be the compatibility contract, and a skin that fails validation renders as if
 absent.
 
 ### 1.4 Deep links: stable across re-exports, anchored on run_id + event_id
@@ -154,8 +154,8 @@ something, and walls encode nothing.
 
 | Token | Hex | May encode | Must never encode |
 |---|---|---|---|
-| `--viz-focus` | `#8b7cf6` | The selected element (exactly one), hover pre-selection, the "you are here" cursor in in-world tier, the live-connection status dot | Any category, any agent identity, any variable value, any verdict, more than one simultaneously selected element |
-| `--viz-focus-high` | `#a78bfa` | Hover/active brightening of an already-focus element, focus ring | Body text, fills larger than a button |
+| `--viz-focus` | `#7c5cff` | The selected element (exactly one), hover pre-selection, the "you are here" cursor in in-world tier, the live-connection status dot | Any category, any agent identity, any variable value, any verdict, more than one simultaneously selected element |
+| `--viz-focus-high` | `#a891ff` | Hover/active brightening of an already-focus element, focus ring | Body text, fills larger than a button |
 | `--viz-focus-low` | `#221a3a` | Selection wash behind the selected room rect, focused-portal header tint | Text, data marks |
 
 Violet is semantically scarce by design: it always means "look here" and never
@@ -172,7 +172,7 @@ network, rule families, probe classes, marker families, org territories. The
 palette is desaturated and luminance-matched so no category shouts, and it
 excludes all three ecosystem brand hues so no data series is ever confusable
 with Moltnet green `#3ddc84`, Spawnfile terracotta `#d4604a`, or Simfile violet
-`#8b7cf6`.
+`#7c5cff`.
 
 | Token | Hex | Name | Nominal hue |
 |---|---|---|---|
@@ -290,16 +290,14 @@ carries its `nodeId`.
   convex hull of member room rects, plus the org label. Overlapping orgs draw
   both outlines; outlines never fill.
 
-### 3.3 Mesh and asset mapping (GlyphCSS scene mode)
+### 3.3 Light map mapping
 
-When the GlyphCSS mesh scene renders instead of the flat tile grid, the same
-contract holds with meshes for glyphs: rooms as extruded rects (wall height
-from the trace), agents as the pawn model (`avatarModel.ts` pattern: one cached
-mesh, recentered, instanced per body), skins may substitute `.vox`, `.glb`,
-`.gltf`, `.obj` per stable id. Fallback is mandatory: a missing or
-license-blocked asset renders the procedural primitive, never an empty cell and
-never a placeholder texture. One render cycle writes each `<pre>` once; no
-cell-by-cell DOM patching.
+The built-in light map draws the same contract top down on one canvas: places
+as rounded rects (squares as pills with a dashed edge), streets as a thin line
+over a faint band, resting walkers as outlined chips on stable slots in the
+lower part of their place, moving walkers as filled chips on their street,
+bodies as rounded bars along their heading. Above 120 walkers chips become
+batched dots. Positions come only from samples, presence and transit.
 
 ### 3.4 Labels: placement and collision
 
@@ -500,9 +498,9 @@ contains no element for it (handles absent by construction, not disabled).
 
 ---
 
-## 7. Completion criteria (B49 acceptance checklist)
+## 7. Completion criteria (acceptance checklist)
 
-The B49 gate is a Playwright run over the sealed autonomous-office run record
+The render acceptance gate is a Playwright run over the sealed autonomous-office run record
 (replay) and a live-like session, producing screenshots, a render report, and
 this checklist. Every item is a yes/no assertion; the gate passes only when
 all items pass. "Office-run density" means the full
@@ -529,12 +527,12 @@ all items pass. "Office-run density" means the full
 - [ ] C1: Computed styles of all map data marks resolve only to hexes defined
   in section 2 tables (substrate neutrals, focus trio, cat 1..8, semantic
   overlay tokens).
-- [ ] C2: `#8b7cf6` (and `#a78bfa`, `#221a3a`) appears only on the selected
+- [ ] C2: `#7c5cff` (and `#a891ff`, `#221a3a`) appears only on the selected
   element, hover outline, selection wash, in-world cursor ring, and the live
   status dot; at no instant do two non-hover, non-cursor elements carry
   focus violet simultaneously.
 - [ ] C3: No data mark (agent, room fill, signal, trail, chart series) uses
-  `#3ddc84`, `#d4604a`, or `#8b7cf6`.
+  `#3ddc84`, `#d4604a`, or `#7c5cff`.
 - [ ] C4: All categorical marks use `--viz-cat-1..8` values; category-to-token
   assignment is identical across two fresh loads of the same run.
 - [ ] C5: Every `--viz-cat-*` hue measures at least 25 HSL degrees from hues
@@ -620,8 +618,8 @@ all items pass. "Office-run density" means the full
   reachable via its room roster.
 - [ ] D3: A tick with no events changes no map pixels except time chrome
   (screenshot diff).
-- [ ] D4: The GlyphCSS scene writes each `<pre>` once per render cycle (no
-  cell-level DOM mutation observed during a 50-tick playback).
+- [ ] D4: The light map draws at most once per animation frame and only when
+  the frame, view or viewport changed.
 
 ### 7.8 Gate artifact
 

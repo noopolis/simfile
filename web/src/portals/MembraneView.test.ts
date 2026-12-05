@@ -25,7 +25,7 @@ import { MembraneView } from "./MembraneView.js";
 // classic runtime and the emitted `React.createElement` resolves against the
 // global at render time. The vite build uses tsconfig.web.json's automatic
 // runtime and is unaffected. P3 note: giving the root tsconfig `"jsx":
-// "react-jsx"` would remove the need for this line; out of B210's scope.
+// "react-jsx"` would remove the need for this line; out of scope here.
 (globalThis as Record<string, unknown>).React = React;
 
 const measuredTickDurationMs = 50;

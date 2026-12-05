@@ -18,6 +18,8 @@ export interface SimfileRunDriverOptions {
   seed: string;
   simfile: Simfile;
   simfilePath: string;
+  /** Referenced files, such as a map file, keyed as the Simfile writes them. */
+  sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
 }
@@ -67,7 +69,7 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
     throw new Error(
       "simfile run cannot execute a dynamics Simfile that also declares "
       + `trace mechanics (${offenders.join(", ")}); engine composition is a `
-      + "separate item (B158) — split the Simfile"
+      + "separate item (whole-world checkpoints); split the Simfile"
     );
   }
 };
@@ -86,6 +88,7 @@ export const executeSimfileRun = async (
       seed: options.seed,
       simfile: options.simfile,
       sourcePath: options.simfilePath,
+      sourceFiles: options.sourceFiles,
       sourceText: options.sourceText,
       ticks: options.ticks,
       viewerExtensionsBytes: recordedViewerExtensions,

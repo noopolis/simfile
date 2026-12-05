@@ -110,19 +110,6 @@ reports, and optional patches to the authored world.
     ledger. Propagation mode is new code — small, but owned as invention, not
     absorption. The package must start by replacing something real.
 
-## Current State And Migration
-
-The scaffold in `simfile/src/` predates this design. Its shipped schema
-(`schema/model.ts`) still carries `actors`, `needs`, `traits`, `pressures`,
-string-valued effects, array-shaped sections, and a seedless clock — the exact
-vocabulary and shapes this design bans.
-
-That schema was never released, tagged, or published. `simfile_version: "0.1"`
-is therefore reclaimed by this design, not shared with the scaffold. The first
-implementation pass deletes the pre-design schema outright (no deprecation
-period), replaces it with the kernel schema, and lands the domain-noun lint in
-the same change so the old vocabulary cannot return.
-
 ## Core Principle
 
 Hardcode constraints, not conclusions.
@@ -196,6 +183,13 @@ Schema conventions, chosen for readability:
   expand in the lexer; the schema sees only canonical records. Former sugar
   keys (`once_at`, `say_in`, `say_to`, `when_above`,
   `when_below`) are validation errors that point at the canonical form.
+- Movement space has an authored form and a lowered form. A `map` (inline
+  points and ways, or a GeoJSON file beside the Simfile) is what people
+  write; it lowers deterministically to `navigation` nodes, links, gate
+  markers and service courses, the only form the engine runs. The lowered
+  form stays authorable for generated worlds and keyframe-exact tests, but a
+  world uses one or the other, never both, so each world still has one
+  reading. Keys stay genre-neutral: `points` and `ways`, not streets or rooms.
 - No flow mappings in documented examples — anything with keys gets block
   form. Short flow sequences of scalars (`uniform: [-0.01, 0.03]`) are
   allowed; expanding a two-number list to block form would hurt readability,
@@ -917,6 +911,9 @@ reads) go unrecorded. World mechanics never use the operator channel.
 
 ## Command Set
 
+> **Planned, mostly not built.** The CLI today has only `validate`, `run`,
+> `recover`, `observe` and `view`. The rest of this section is design intent.
+
 The CLI should evolve in layers. All commands default to `./Simfile`.
 
 ### v0: Authoring
@@ -1416,7 +1413,7 @@ world.proposals
 
 Until the live `world_act` binding lands, agents change the world the way
 people do: by speaking in rooms and letting other agents and the world's
-rules react — plus, since B58, a driver-mediated `world.act` for tasks that
+rules react — plus, since the generic act landed, a driver-mediated `world.act` for tasks that
 need a mechanically scored variable write.
 
 Provider-safe aliases replace dots with underscores (`world_status`, and so
@@ -1449,27 +1446,6 @@ the runtime — the runtime-written sibling of the compile-written team-context
 files. Agents see raw values plus an optional authored `description:` per
 variable; interpretation is theirs. Reads remain unrecorded, per the ambient
 channel rule.
-
-## Documentation Plan
-
-Docs should mirror Spawnfile's clarity:
-
-- `README.md`: quickstart, boundary with Spawnfile, minimal example.
-- `docs/concepts/kernel.md`: the seven primitives.
-- `docs/concepts/channels.md`: world-to-agent channels and the perception rule.
-- `docs/concepts/governance.md`: ephemeral/proposed/canonical changes.
-- `docs/reference/schema.md`: full YAML reference — one canonical form.
-- `docs/reference/cli.md`: commands and exit codes.
-- `docs/reference/storage.md`: ledger backends, telemetry, run manifests.
-- `docs/guides/office-sim.md`: autonomous office example.
-- `docs/guides/brand-market-sim.md`: non-social market/brand fixture.
-- `docs/guides/control-sim.md`: controller/pawn two-org world.
-- `docs/guides/spawnfile-integration.md`: how to run with a Spawnfile org.
-- `docs/guides/git-traceability.md`: proposal branches and PR workflow.
-
-The genre guides are not decoration. They enforce the two-fixtures rule and
-keep the schema honest; the control guide exercises information-road authoring
-with zero schema additions.
 
 ## Testing Strategy
 
@@ -1655,7 +1631,7 @@ Mechanics:
   or in transit on an edge. `presence.changed`, `transit.started`, and
   `transit.arrived` are ledger events — which is also everything a renderer
   needs: place graph + presence timeline + transcripts.
-- Movement is a richer `world.act` grammar member, not the first: B58 landed
+- Movement is a richer `world.act` grammar member, not the first: the generic act landed
   the generic mechanics (one act, `variable:set` on a declared `fed_by`
   variable) ahead of presence. Movement adds its own preconditions (exit
   exists, agent at origin), a duration (the edge weight — the cab ride is

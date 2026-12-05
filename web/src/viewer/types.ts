@@ -87,6 +87,8 @@ export interface ViewerContractTrace {
   spatial_samples?: ViewerSpatialSample[];
   /** Authoritative simulated milliseconds represented by one tick. */
   tick_duration_ms?: number;
+  /** The street plan in metres (plan y runs down the map), for worlds with navigation. */
+  plan?: ViewerPlan;
   /** Opaque extension-owned presentation data keyed by extension id. */
   viewer_extension_data?: Readonly<Record<string, unknown>>;
   viewer_extensions?: readonly Readonly<{
@@ -164,6 +166,8 @@ export type ViewerPresenceEvent =
   | ViewerPresenceArrivedEvent;
 
 export interface ViewerLedgerFact {
+  /** Recorded `cause_event_ids`, when the event names any. */
+  causes?: string[];
   type: "clock.sync" | "presence.arrived" | "presence.left" | "world.message" | "world.dm" | "wake.recommended" | "rule.fired" | "marker.seen" | "probe" | "other";
   tick: number;
   event_id: string;
@@ -209,6 +213,9 @@ export interface ViewerDerivedWorld {
   tickDurationMs: number;
   viewerExtensionData?: Readonly<Record<string, unknown>>;
   viewerExtensionIdentities?: ViewerContractTrace["viewer_extensions"];
+  plan?: ViewerPlan;
+  /** Every ledger fact with its id, tick and causes, for the activity strip and cause card. */
+  facts: ViewerLedgerFact[];
 }
 
 export interface ViewerSpatialTransit {
@@ -225,6 +232,8 @@ export interface ViewerSpatialSample {
   occupancy: Record<string, string[]>;
   /** Exact world-space samples; omitted by chat-only traces. */
   objects?: ViewerSpatialObjectSample[];
+  /** Walker and body poses on the street plan, when the trace has `plan`. */
+  plan?: ViewerPlanSample;
   tick: number;
   transit: ViewerSpatialTransit[];
 }
@@ -284,4 +293,32 @@ export interface RoomPath {
   to: RoomGeometry;
   path: [number, number, number][];
   width: number;
+}
+
+/** Mirror of `src/runtime/viewer-plan.ts`: the street plan in metres. */
+export interface ViewerPlan {
+  bodies: Array<{ id: string; line?: string; size: [number, number] }>;
+  lines: Array<{ id: string; mode: string; stops: Array<{ at: [number, number]; id: string }>; track: Array<Array<[number, number]>> }>;
+  links: Array<{ from: number; to: number; width: number }>;
+  nodes: Array<[number, number]>;
+  places: Array<{ at: [number, number]; id: string; kind: "room" | "square"; label: string; room_id: string }>;
+  /** Street names the map gives, each a line through its points. */
+  streets?: Array<{ name: string; points: Array<[number, number]> }>;
+}
+
+export type ViewerPlanPose = [number, number, number];
+
+export interface ViewerPlanWalker {
+  at: ViewerPlanPose;
+  body?: string;
+  id: string;
+  place?: string;
+  state: "home" | "walking" | "waiting" | "riding";
+  times?: number[];
+  trail: ViewerPlanPose[];
+}
+
+export interface ViewerPlanSample {
+  bodies: Array<{ at: ViewerPlanPose; id: string; passengers: string[]; stop?: string; trail: ViewerPlanPose[] }>;
+  walkers: ViewerPlanWalker[];
 }

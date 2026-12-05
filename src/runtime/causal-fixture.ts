@@ -33,7 +33,7 @@ const asWirePayload = (event: RuntimeTraceEvent): Record<string, unknown> => {
  * `specs/causal-event.v1.schema.json` (referenced for shape parity, never
  * imported — simfile keeps its own native TS type per the type-sharing rule).
  *
- * This is B92's real entry point: root's conformance harness invokes
+ * This is the real entry point: root's conformance harness invokes
  * `npm run emit-causal-fixture` in this package and validates the printed
  * JSONL, line by line, against the schema plus payload minimums.
  */

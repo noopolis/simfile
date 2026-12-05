@@ -1,0 +1,73 @@
+// Turns recorded events into plain lines and follows their `cause_event_ids`.
+// Only recorded links are followed; nothing here infers a cause.
+import type { RuntimeTraceEvent } from 'simfile/browser';
+
+export interface Names {
+  places: Record<string, { label: string }>;
+  rules: Record<string, string>;
+}
+
+const payload = (event: RuntimeTraceEvent): Record<string, unknown> =>
+  event.payload && typeof event.payload === 'object' && !Array.isArray(event.payload)
+    ? (event.payload as Record<string, unknown>)
+    : {};
+
+export const clockText = (seconds: number): string => {
+  const s = Math.max(0, Math.round(seconds));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** One plain sentence for an event. */
+export const describeEvent = (event: RuntimeTraceEvent, names: Names): string => {
+  const p = payload(event);
+  const place = (id: unknown) => names.places[String(id)]?.label ?? String(id);
+  switch (event.kind) {
+    case 'clock.sync':
+      return `tick ${p.tick} began at ${clockText(Number(p.sim_time ?? event.sim_time ?? 0))}`;
+    case 'rule.fired':
+      return `rule ${p.rule} fired: ${names.rules[String(p.rule)] ?? 'its condition held'}`;
+    case 'presence.left':
+      return p.service
+        ? `${event.actor} left ${place(p.place)} for the ${p.mode ?? 'service'} at ${p.board}`
+        : `${event.actor} left ${place(p.place)} on foot by ${p.route ?? 'a route'}`;
+    case 'presence.arrived':
+      return `${event.actor} arrived at ${place(p.place)}`;
+    case 'service.boarded':
+      return `${event.actor} boarded ${p.body} at ${p.stop}`;
+    case 'service.alighted':
+      return `${event.actor} got off ${p.body} at ${p.stop}`;
+    default:
+      return `${event.kind}${event.actor ? ` by ${event.actor}` : ''}`;
+  }
+};
+
+export interface CauseStep {
+  event: RuntimeTraceEvent;
+  depth: number;
+}
+
+/** The event and everything its recorded cause ids lead to, depth first, each event once. */
+export const causeChain = (event: RuntimeTraceEvent, byId: ReadonlyMap<string, RuntimeTraceEvent>, maxDepth = 6): CauseStep[] => {
+  const steps: CauseStep[] = [];
+  const seen = new Set<string>();
+  const visit = (current: RuntimeTraceEvent, depth: number) => {
+    if (current.event_id) {
+      if (seen.has(current.event_id)) return;
+      seen.add(current.event_id);
+    }
+    steps.push({ event: current, depth });
+    if (depth >= maxDepth) return;
+    for (const id of current.cause_event_ids ?? []) {
+      const cause = byId.get(id);
+      if (cause) visit(cause, depth + 1);
+    }
+  };
+  visit(event, 0);
+  return steps;
+};
+
+/** The variables a fired rule read, with their values on that tick. */
+export const ruleInputs = (event: RuntimeTraceEvent, variables: Record<string, number>): string[] => {
+  const read = payload(event).variables;
+  return Array.isArray(read) ? read.map((name) => `${name} = ${variables[String(name)]}`) : [];
+};

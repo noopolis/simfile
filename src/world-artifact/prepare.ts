@@ -7,6 +7,7 @@ import {
   type DynamicsBuildReceipt,
 } from "../dynamics/buildReceipt.js";
 import type { ReadonlyDynamicsJsonObject } from "../dynamics/types.js";
+import { readSimfileFiles } from "../schema/map-file.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { createWorldServiceArtifact } from "./artifact.js";
 import {
@@ -64,10 +65,11 @@ export const prepareAuthoredWorldSidecarBundle = async (
   }
   const { version: _version, ...bindingInput } = input.binding;
   const binding = createWorldSidecarAuthoringBinding(bindingInput);
-  const parsed = parseSimfileSource(
-    await readFile(binding.simfile_path, "utf8"),
-    { path: binding.simfile_path },
-  );
+  const simfileSource = await readFile(binding.simfile_path, "utf8");
+  const parsed = parseSimfileSource(simfileSource, {
+    path: binding.simfile_path,
+    files: await readSimfileFiles(binding.simfile_path, simfileSource),
+  });
   if (parsed.simfile.dynamics === undefined) {
     throw new TypeError("authored world dynamics are missing");
   }
