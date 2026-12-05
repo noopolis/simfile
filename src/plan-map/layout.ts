@@ -15,6 +15,8 @@ export interface PlanMapInput {
   readonly links: ReadonlyArray<{ readonly from: number; readonly to: number; readonly width: number }>;
   readonly nodes: readonly Point[];
   readonly places: ReadonlyArray<{ readonly at: Point; readonly id: string; readonly kind: "room" | "square"; readonly label: string }>;
+  /** Vehicles and the line each runs on, so a line's platforms are as long as its longest vehicle. */
+  readonly bodies?: ReadonlyArray<{ readonly line?: string; readonly size: readonly [number, number] }>;
   /** Street names, when the map source gives them: each a named line through its points. */
   readonly streets?: ReadonlyArray<{ readonly name: string; readonly points: readonly Point[] }>;
 }
@@ -176,6 +178,8 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
 
   const stops: MapStop[] = [];
   for (const line of input.lines) {
+    const longest = Math.max(0, ...(input.bodies ?? []).filter((body) => body.line === line.id).map((body) => body.size[0]));
+    const halfW = Math.max(4.5, longest / 2 + 0.5);
     line.stops.forEach((stop, index) => {
       const incoming = line.track[(index - 1 + line.track.length) % line.track.length] ?? [];
       const behind = [...incoming].reverse().find((p) => distance(p, stop.at) > 0.5);
@@ -184,7 +188,7 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
       const useBehind = behind !== undefined && distance(behind, stop.at) >= distance(ahead, stop.at);
       const angle = useBehind ? Math.atan2(stop.at[1] - behind[1], stop.at[0] - behind[0]) : Math.atan2(ahead[1] - stop.at[1], ahead[0] - stop.at[0]);
       // Platforms stand on the right of the direction of travel.
-      const platform: Box = { angle, cx: stop.at[0] - Math.sin(angle) * 1, cy: stop.at[1] + Math.cos(angle) * 1, halfH: 0.55, halfW: 4.5 };
+      const platform: Box = { angle, cx: stop.at[0] - Math.sin(angle) * 1, cy: stop.at[1] + Math.cos(angle) * 1, halfH: 0.55, halfW };
       const shared = stops.find((other) => distance([other.platform.cx, other.platform.cy], [platform.cx, platform.cy]) < 3);
       if (shared) {
         const ids = [...shared.ids, stop.id];

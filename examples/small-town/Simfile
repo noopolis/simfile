@@ -38,12 +38,12 @@ services:
       - { id: works, at: works-platform, dwell_ticks: 1, travel_ticks: 5 }
       - { id: mill, at: mill-platform, dwell_ticks: 1, travel_ticks: 3 }
       - { id: rose, at: rose-platform, dwell_ticks: 1, travel_ticks: 2 }
-      - { id: park, at: park-platform, dwell_ticks: 1, travel_ticks: 3 }
-      - { id: west-gate, at: west-gate-platform, dwell_ticks: 1, travel_ticks: 4 }
+      - { id: park, at: park-platform, dwell_ticks: 1, travel_ticks: 4 }
+      - { id: west-gate, at: west-gate-platform, dwell_ticks: 1, travel_ticks: 3 }
 
 bodies:
-  tram-1: { at: library-platform, size: [27, 2.4, 2.4], service: { line: ring, start: library } }
-  tram-2: { at: rose-platform, size: [27, 2.4, 2.4], service: { line: ring, start: rose } }
+  tram-1: { at: library-platform, size: [24, 2.4, 2.4], service: { line: ring, start: library } }
+  tram-2: { at: rose-platform, size: [24, 2.4, 2.4], service: { line: ring, start: rose } }
 
 # A walk names its first and last point and takes the shortest way between them.
 routes:

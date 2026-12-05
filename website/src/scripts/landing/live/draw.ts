@@ -1,6 +1,6 @@
 // Draws one moment of the live world as a city plan, top down: x to the right, z down.
 // The plan itself (blocks, streets, buildings, track, names) is the console's own
-// renderer; this file adds the walkers and the tram on top.
+// renderer; this file adds the walkers and the trams on top.
 import {
   aroundMark, buildPlanMap, drawArticulated, drawLabelPass, drawRing, drawVehicle, drawWalkers, fitMapView, framePoint, labelPriority,
   mapToScreen, measureLabel, planMapStyle, PlanMapBase, restSpots, vehicleSections,
