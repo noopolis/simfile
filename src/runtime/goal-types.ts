@@ -27,6 +27,8 @@ export interface AgendaEntry {
   early?: number;
   late: number;
   give_up: number;
+  /** The actor's own rule of thumb for the trip, when authored: about how long, and how far off it may be. */
+  takes?: { about: number; error: number };
   state: GoalState;
 }
 

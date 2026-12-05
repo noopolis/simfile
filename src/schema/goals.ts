@@ -45,6 +45,13 @@ const goalDaysSchema = z.object({
   if (new Set(days.on).size !== days.on.length) context.addIssue({ code: "custom", message: "days in on must be unique", path: ["on"] });
 });
 
+/**
+ * The actor's own rule of thumb for a trip: "it takes about an hour". `about` is the typical
+ * duration; `error` how far the actor's own belief may be off, drawn once per actor and goal.
+ */
+const takesSchema = z.union([goalDurationSchema, z.object({ about: goalDurationSchema, error: goalDurationSchema }).strict()])
+  .refine((takes) => parseDurationSeconds(typeof takes === "string" ? takes : takes.about) > 0, { message: "a trip takes more than 0s" });
+
 /** A place and a time the actor holds: never a departure order. */
 export const simfileGoalSchema = z.object({
   at: simfileIdentifierSchema,
@@ -54,7 +61,8 @@ export const simfileGoalSchema = z.object({
   give_up: goalDurationSchema.optional(),
   not_before: clockTimeSchema.optional(),
   days: goalDaysSchema.optional(),
-  stay: goalDurationSchema.optional()
+  stay: goalDurationSchema.optional(),
+  takes: takesSchema.optional()
 }).strict();
 
 const marginSchema = z.union([

@@ -95,8 +95,9 @@ const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situati
 
 /**
  * The built-in goal_seeker. It works toward the open or coming goal with the earliest
- * deadline that is somewhere else, picks the way whose estimate (its habit, else the
- * map's free-flow time) divided by its mode preference is least, and leaves when
+ * deadline that is somewhere else, picks the way whose estimate (its habit, which starts
+ * from the goal's rule of thumb, else the map's free-flow time) divided by its mode
+ * preference is least, and leaves when
  * now >= by - estimate - margin, never before the goal opens and never more than `early`
  * ahead. It reads only its situation, its store and its draws.
  */
@@ -124,11 +125,15 @@ export const decideGoalSeeker = (
     const leaveTick = Math.ceil(planned.leaveAt / spt - 1e-9);
     return leaveTick > situation.now.tick + 1 ? { acts: [], next: leaveTick - 1 } : { acts: [follow(planned.answer)] };
   }
+  // A rule of thumb is the actor's own belief, off by its own drawn error; experience refines it.
+  const thumb = target.takes && Math.max(spt, target.takes.about + (target.takes.error > 0 ? (2 * draw(`${target.goal}:thumb`) - 1) * target.takes.error : 0));
   let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
   for (const option of map.options(here.place, target.at)) {
+    const key = habitKey(here.place, target.at, option.key);
+    if (thumb !== undefined && !store.habit.has(key)) store.habit.set(key, thumb / spt);
     const preference = policy.preference(option.mode);
     if (preference <= 0 || refused.has(`${target.at}>${option.key}`)) continue;
-    const estimate = (store.habit.get(habitKey(here.place, target.at, option.key)) ?? option.ticks) * spt;
+    const estimate = (store.habit.get(key) ?? option.ticks) * spt;
     const perceived = estimate / preference;
     if (!best || perceived < best.perceived) best = { option, estimate, perceived };
   }
