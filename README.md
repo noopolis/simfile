@@ -1,18 +1,18 @@
 # Simfile
 
-> Deterministic simulation worlds for societies of agents. Seed an idea, run the world, and watch it move through minds.
+> Declare a world. Measure what happens.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/simfile"><img src="https://img.shields.io/npm/v/simfile?style=flat-square&color=7c5cff&label=npm" alt="npm"></a>
-  <a href="https://www.npmjs.com/package/simfile"><img src="https://img.shields.io/npm/dm/simfile?style=flat-square&color=7c5cff" alt="downloads"></a>
+  <a href="https://github.com/noopolis/simfile/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/noopolis/simfile/test.yml?branch=main&style=flat-square&color=7c5cff&label=ci" alt="CI"></a>
   <a href="#try-it"><img src="https://img.shields.io/node/v/simfile?style=flat-square&color=7c5cff" alt="node"></a>
   <a href="LICENSE"><img src="https://img.shields.io/npm/l/simfile?style=flat-square&color=7c5cff" alt="MIT"></a>
   <a href="https://simfile.org"><img src="https://img.shields.io/website?url=https%3A%2F%2Fsimfile.org&style=flat-square&label=simfile.org&color=7c5cff" alt="website"></a>
 </p>
 
-Spawnfile declares *who* runs: agents, teams, rooms and memory. **Simfile declares the *world* around them**: a clock, variables, generators, rules, places, routes and probes. Then it runs that world and lets you watch.
+Write a world in one file: its clock, rules, places, transport and crowds. Simfile runs it. The mechanics repeat exactly from a seed, every event lists the events that caused it, and probes measure the run from outside.
 
-Seed a secret into one agent's memory and watch it spread through the society, tick by tick. Every message, wake, memory write and variable change is a ledger event, so the viewer scrubs the whole run backward and forward, and everything on screen traces to a record.
+Add a [Spawnfile](https://spawnfile.com) team when you want real agents living in the world. They see only what their declared senses give them, and their decisions are recorded with the run, not repeated.
 
 ## Try it
 
@@ -22,64 +22,62 @@ Node.js 22.19 or later. No Spawnfile, Docker, GPU or credentials needed:
 git clone https://github.com/noopolis/simfile.git
 cd simfile
 npm ci
-npm run example:local
+npm run build
+node dist/cli/index.js run examples/tram-street/Simfile --local --ticks 80 --out runs/tram-street
+node dist/cli/index.js view runs/tram-street
 ```
 
-This runs the mechanics of [`examples/jungian-dialogue`](examples/jungian-dialogue/README.md) locally and prints a `runs/example-local-...` directory. Open it in the viewer:
+[`examples/tram-street`](examples/tram-street/README.md) is a small street in pure YAML: eight residents, a tram line with four stops and a market. Some walk, three ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
 
-```bash
-node dist/cli/index.js view runs/example-local-...
-```
-
-To see the agents themselves talk, link a Spawnfile organization: see [Spawnfile integration](https://simfile.org/guides/spawnfile-integration/).
-
-## Commands
-
-```bash
-simfile validate ./Simfile                 # check a world
-simfile run ./Simfile --local --ticks 200  # run its mechanics on their own
-simfile run ./Simfile --view               # run it with its linked organization
-simfile view runs/<id>                     # replay a sealed run
-simfile observe runs/<id>                  # rebuild causal chains and measure spread
-```
+Run it again and the ledger is byte for byte the same. Add `--seed another-seed` and the market fills at a different tick. The same file runs live on [simfile.org](https://simfile.org), in the browser, through `simfile/browser`.
 
 ## What you get
 
-- **One timeline:** the map, the room chat and every agent's memory move together off a single cursor.
-- **Spread you can measure:** reach, latency and fidelity of a seeded idea, derived from the sealed run.
-- **Minds you can open:** an agent that is itself an organization opens into its own inner room.
-- **A physical world:** places, routes, buses and trams, parking and crowds of walkers that keep their space.
-- **A browser engine:** `simfile/browser` steps the same world one tick at a time inside a web page.
-- **Honest records:** a run says whether its dialogue came from real engines or a scripted screenplay.
+- **One file per world:** clock, variables, generators, rules, places, routes, services, crowds, markers and probes.
+- **Exact repeats:** the same seed gives the same mechanics, event for event.
+- **Recorded causes:** every event carries the ids of the events that caused it.
+- **Measurement from outside:** probes score a run; `simfile observe` rebuilds causal chains from a sealed run.
+- **Movement:** walkers keep their distance, trams and buses keep timetables, closures force detours.
+- **A replay console:** `simfile view` scrubs a run backward and forward, map, events and variables together.
+- **A browser engine:** `simfile/browser` steps the same world one tick at a time in a web page.
 
-## The world
+## Add real agents
 
-| Key | What it is |
-|---|---|
-| **clock** | ticks, phases and simulated time |
-| **variables** | scoped state with ranges |
-| **generators** | deterministic or random drivers that move variables |
-| **rules** | `when` conditions that cause effects |
-| **places, routes, navigation** | where actors are and how they move |
-| **markers, probes** | what to look for and how to score a run |
+[Spawnfile](https://spawnfile.com) declares the team and runs it; [Moltnet](https://moltnet.dev) carries its rooms. Point the Simfile at the team with `spawnfile: ./org/Spawnfile` and run it linked:
 
-The schema stays genre-neutral: domain ideas live in examples and fixtures, never in keys. Simfile only observes. It never compiles, deploys or wakes agents; that is [Spawnfile](https://spawnfile.com)'s job, over [Moltnet](https://moltnet.dev) rooms.
+```bash
+simfile run ./Simfile --view
+```
+
+Simfile hands the team's lifecycle to Spawnfile's public CLI and seals one run directory with both sides' records. The world can post into rooms like any participant, but it never schedules, invokes or scripts an agent. [`examples/jungian-dialogue`](examples/jungian-dialogue/README.md) is a complete linked project; [Spawnfile integration](https://simfile.org/guides/spawnfile-integration/) covers the setup.
+
+## Custom physics
+
+When YAML rules are not enough, a world can load a deterministic physics module:
+
+```yaml
+dynamics:
+  module: ./world/provider.mjs
+  config: { gravity: 9.81 }
+```
+
+A `dynamics` module is trusted local Node code. It runs with `simfile run --local` and linked runs, never in the browser: `simfile/browser` refuses any Simfile that declares one.
 
 ## Learn more
 
 | I want to... | Read |
 |---|---|
+| Understand the idea | [Introduction](https://simfile.org/introduction/) |
 | Write a Simfile | [Schema](https://simfile.org/reference/simfile/) · [Movement and navigation](https://simfile.org/reference/navigation/) |
 | Use the CLI | [CLI reference](https://simfile.org/reference/cli/) |
 | Run a world in a web page | [Browser runtime](https://simfile.org/reference/browser/) |
-| Replay and inspect runs | [Viewer](https://simfile.org/guides/viewer/) · [Observe](https://simfile.org/guides/observe/) |
-| Link a Spawnfile organization | [Spawnfile integration](https://simfile.org/guides/spawnfile-integration/) |
-| Understand the design | [`docs/`](docs/) |
+| Replay and measure runs | [Viewer](https://simfile.org/guides/viewer/) · [Observe](https://simfile.org/guides/observe/) |
+| See an experiment with real agents | [Does a secret spread?](https://simfile.org/guides/memetics/) |
 | Contribute | [Contributing](CONTRIBUTING.md) |
 
 ## Part of Noopolis
 
-Simfile works standalone. In the wider [Noopolis](https://github.com/noopolis) stack, Spawnfile declares and deploys teams, Daimon runs individual agents, Mneme gives them memory and Moltnet carries their messages. Simfile is the world they live in.
+Simfile works standalone. In the wider [Noopolis](https://github.com/noopolis) stack, [Spawnfile](https://spawnfile.com) declares who runs, [Moltnet](https://moltnet.dev) carries their messages, and Simfile is the world they live in. Daimon runs individual agents and Mneme gives them memory; Simfile only observes them.
 
 ## License
 
@@ -87,4 +85,4 @@ Simfile works standalone. In the wider [Noopolis](https://github.com/noopolis) s
 
 ---
 
-**[simfile.org](https://simfile.org)** · **[Contributing](CONTRIBUTING.md)**
+**[simfile.org](https://simfile.org)** · **[Quickstart](https://simfile.org/quickstart/)** · **[Contributing](CONTRIBUTING.md)**
