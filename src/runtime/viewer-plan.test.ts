@@ -22,7 +22,9 @@ describe("viewer plan", () => {
     assert.equal(plan.nodes.length, simfile.navigation!.nodes.length);
     // Nodes come in the map's lowered order (sorted by position), so look the oak corner up by position.
     assert.ok(plan.nodes.some(([x, z]) => x === 30 && z === 27));
-    assert.equal(plan.links.length, simfile.navigation!.links.length / 2);
+    // One band per undirected link: one-way links count once, two-way pairs once.
+    const undirected = new Set(simfile.navigation!.links.map(([a, b]) => (a < b ? a + ":" + b : b + ":" + a)));
+    assert.equal(plan.links.length, undirected.size);
     assert.ok(plan.links.every((link) => link.width === 3));
     assert.deepEqual(plan.lines.map((line) => [line.id, line.mode, line.stops.map((stop) => stop.id)]), [
       ["line-1", "tram", ["west", "market-east", "east", "market-west"]],
