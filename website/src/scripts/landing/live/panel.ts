@@ -9,7 +9,6 @@ import type { RuntimeTraceEvent } from 'simfile/browser';
 
 const TICKS = 80;
 const TICK_MS = 260;
-const SHOWN_EVENTS = 6;
 
 type Picked = Selection | { kind: 'event'; id: string };
 
@@ -45,12 +44,37 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   const scrub = el<HTMLInputElement>(root, 'scrub');
   const clock = el(root, 'clock');
   const seedLabel = el(root, 'seed');
-  const eventsList = el(root, 'events');
   const why = el(root, 'why');
   const yaml = el(root, 'yaml');
+  const barsRoot = el(root, 'bars');
   const lines = source.split('\n');
   el(root, 'status').innerHTML = '<span class="dot live"></span>live in this page';
+  el(root, 'dot').classList.add('live');
+  el(root, 'end').textContent = `tick ${TICKS - 1}`;
   root.classList.add('running');
+
+  const bars = Array.from({ length: TICKS }, (_, t) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pending';
+    button.dataset.tick = String(t);
+    button.setAttribute('aria-label', `tick ${t}`);
+    button.appendChild(document.createElement('i'));
+    barsRoot.appendChild(button);
+    return button;
+  });
+  let barsMax = 1;
+  const fillBars = () => {
+    const counts = world.frames.map((frame) => frame.events.filter((e) => e.kind !== 'clock.sync').length);
+    barsMax = Math.max(1, ...counts);
+    bars.forEach((bar, t) => {
+      const count = counts[t];
+      bar.classList.toggle('pending', count === undefined);
+      bar.firstElementChild!.setAttribute('style', `height:${count ? 14 + 86 * count / barsMax : 4}%`);
+      bar.title = count === undefined ? `tick ${t}: not run yet` : `tick ${t}: ${count} events`;
+    });
+  };
+  let filled = 0;
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let p = reduced ? 30.999 : 0;
@@ -101,13 +125,6 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     if (first) yaml.scrollTo({ top: first.offsetTop - yaml.clientHeight / 3, behavior: reduced ? 'auto' : 'smooth' });
   };
 
-  const chainHtml = (event: RuntimeTraceEvent) => causeChain(event, world.byId).map(({ event: e, depth }) => {
-    const t = tickOf(e);
-    const inputs = e.kind === 'rule.fired' && t !== undefined ? ruleInputs(e, world.frames[t]?.sample.variables ?? {}) : [];
-    return `<li style="--depth:${depth}"><span class="via">${depth ? 'caused by' : 'event'}</span> <b>${e.kind}</b> <small>${esc(e.event_id ?? '')}${t !== undefined ? ` · tick ${t}` : ''}</small>`
-      + `<p>${esc(describeEvent(e, names))}${inputs.length ? `<i> (${esc(inputs.join(', '))})</i>` : ''}</p></li>`;
-  }).join('');
-
   const latestFor = (k: number, test: (e: RuntimeTraceEvent) => boolean): RuntimeTraceEvent | undefined => {
     for (let t = k; t >= 0; t--) {
       const found = world.frames[t]?.events.filter(test).at(-1);
@@ -116,43 +133,41 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     return undefined;
   };
 
-  const renderWhy = (k: number) => {
-    const frame = world.frames[k]!;
-    let head = '', event: RuntimeTraceEvent | undefined;
-    if (!picked) {
-      why.innerHTML = '<p class="hint">Click a walker, the tram or an event to see what caused it.</p>';
+  const card = (event: RuntimeTraceEvent | undefined, who: string) => {
+    if (!event) {
+      why.innerHTML = '<p class="hint">Nothing has happened yet. Press play or click a bar.</p>';
       highlight([]);
       return;
     }
-    if (picked.kind === 'event') {
-      event = world.byId.get(picked.id);
-    } else if (picked.kind === 'walker') {
-      const w = frame.walkers[picked.id]!;
-      const doing = w.state === 'riding' ? `riding ${w.body}` : w.state === 'waiting' ? `waiting for the tram at ${w.stop}`
-        : w.state === 'walking' ? (w.crowded ? 'walking, held by the crowd' : 'walking') : `at ${names.places[w.place ?? '']?.label ?? 'home'}`;
-      head = `<p class="who"><b>${esc(picked.id)}</b> ${esc(doing)}</p>`;
-      const id = picked.id;
-      event = latestFor(k, (e) => e.actor === id && e.kind !== 'clock.sync');
-    } else {
-      const b = frame.bodies[picked.id]!;
-      head = `<p class="who"><b>${esc(picked.id)}</b> ${b.stop ? `at ${esc(b.stop)}` : `to ${esc(b.nextStop ?? '')}`}, ${b.passengers.length ? `riders: ${esc(b.passengers.join(', '))}` : 'no riders'}</p>`;
-      const id = picked.id;
-      event = latestFor(k, (e) => (e.payload as { body?: string } | null)?.body === id);
-    }
-    why.innerHTML = head + (event ? `<ol class="chain">${chainHtml(event)}</ol>` : '<p class="hint">No recorded event yet.</p>');
-    highlight(event ? causeChain(event, world.byId).map((s) => s.event) : []);
+    const steps = causeChain(event, world.byId);
+    const t = tickOf(event);
+    const inputs = event.kind === 'rule.fired' && t !== undefined ? ruleInputs(event, world.frames[t]?.sample.variables ?? {}) : [];
+    const causes = steps.slice(1).map((step) => `${esc(step.event.kind)}${step.event.kind === 'rule.fired' ? ` ${esc(String((step.event.payload as { rule?: string } | null)?.rule ?? ''))}` : ''}`);
+    why.innerHTML = `<div class="event-meta"><span class="event-tag">event</span><span>${t !== undefined ? `tick ${t} · ` : ''}${clockText(event.sim_time ?? 0)}</span>${who}</div>`
+      + `<p class="event-title">${esc(describeEvent(event, names))}${inputs.length ? ` <i>(${esc(inputs.join(', '))})</i>` : ''}</p>`
+      + `<p class="event-cause"><span>cause:</span> ${causes.length ? causes.join(' <i>←</i> ') : 'none recorded'}</p>`;
+    highlight(steps.map((step) => step.event));
   };
 
-  const renderEvents = (k: number) => {
-    const recent: RuntimeTraceEvent[] = [];
-    for (let t = k; t >= 0 && recent.length < SHOWN_EVENTS; t--) {
-      const evs = world.frames[t]!.events.filter((e) => e.kind !== 'clock.sync');
-      for (let i = evs.length - 1; i >= 0 && recent.length < SHOWN_EVENTS; i--) recent.push(evs[i]!);
+  const renderWhy = (k: number) => {
+    const frame = world.frames[k]!;
+    if (!picked || picked.kind === 'event') {
+      const event = picked?.kind === 'event' ? world.byId.get(picked.id) : latestFor(k, (e) => e.kind !== 'clock.sync');
+      card(event, '');
+      return;
     }
-    eventsList.innerHTML = recent.map((e) => {
-      const on = picked?.kind === 'event' && picked.id === e.event_id ? ' aria-current="true"' : '';
-      return `<li><button type="button" data-event="${esc(e.event_id ?? '')}"${on}><span>t${tickOf(e) ?? '?'}</span> ${esc(describeEvent(e, names))}</button></li>`;
-    }).join('');
+    if (picked.kind === 'walker') {
+      const w = frame.walkers[picked.id]!;
+      const doing = w.state === 'riding' ? `riding ${w.body}` : w.state === 'waiting' ? `waiting at ${w.stop}`
+        : w.state === 'walking' ? (w.crowded ? 'held by the crowd' : 'walking') : `at ${names.places[w.place ?? '']?.label ?? 'home'}`;
+      const id = picked.id;
+      card(latestFor(k, (e) => e.actor === id && e.kind !== 'clock.sync'), `<span>· <b>${esc(id)}</b> ${esc(doing)}</span>`);
+      return;
+    }
+    const b = frame.bodies[picked.id]!;
+    const id = picked.id;
+    card(latestFor(k, (e) => (e.payload as { body?: string } | null)?.body === id),
+      `<span>· <b>${esc(id)}</b> ${b.passengers.length ? `${b.passengers.length} aboard` : 'no riders'}</span>`);
   };
 
   const frameLoop = (now: number) => {
@@ -167,41 +182,52 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     const k = Math.min(Math.floor(p), TICKS - 1);
     const f = p >= TICKS ? 1 : p - Math.floor(p);
     const frame = world.frame(k);
+    if (world.frames.length !== filled) {
+      filled = world.frames.length;
+      fillBars();
+    }
     placed = place(view, frame, f);
     drawWorld(ctx, geometry, view, frame, placed, picked?.kind === 'event' ? undefined : picked);
     const pickKey = JSON.stringify(picked);
     if (k !== shownTick || pickKey !== shownPick) {
+      bars[shownTick]?.classList.remove('now');
+      bars.forEach((bar, t) => bar.classList.toggle('past', t < k));
+      bars[k]?.classList.add('now');
       shownTick = k;
       shownPick = pickKey;
       scrub.value = String(k);
-      clock.textContent = `tick ${k} / ${TICKS} · ${clockText(frame.sample.sim_time)}`;
-      renderEvents(k);
+      clock.textContent = `tick ${k} · ${clockText(frame.sample.sim_time)}`;
       renderWhy(k);
     }
     requestAnimationFrame(frameLoop);
   };
 
+  const seek = (tick: number) => {
+    restartAt = 0;
+    setPlaying(false);
+    p = tick + 0.999;
+  };
   play.addEventListener('click', () => {
     restartAt = 0;
     if (p >= TICKS) p = 0;
     setPlaying(!playing);
   });
-  scrub.addEventListener('input', () => {
-    restartAt = 0;
-    setPlaying(false);
-    p = Number(scrub.value) + 0.999;
+  scrub.addEventListener('input', () => seek(Number(scrub.value)));
+  barsRoot.addEventListener('click', (e) => {
+    const tick = (e.target as HTMLElement).closest<HTMLElement>('[data-tick]')?.dataset.tick;
+    if (tick !== undefined) {
+      picked = undefined;
+      seek(Number(tick));
+    }
   });
   el(root, 'reseed').addEventListener('click', () => {
     world.reset(`seed-${Math.random().toString(36).slice(2, 8)}`);
     seedLabel.textContent = world.seed;
     picked = undefined;
     p = 0;
+    filled = -1;
     restartAt = 0;
     setPlaying(true);
-  });
-  eventsList.addEventListener('click', (e) => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-event]')?.dataset.event;
-    if (id) picked = { kind: 'event', id };
   });
   canvas.addEventListener('click', (e) => {
     const box = canvas.getBoundingClientRect();

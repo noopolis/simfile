@@ -4,11 +4,11 @@ This folder contains the browser UI for replaying Simfile run records.
 
 ## Structure
 
-- `App.tsx` owns data loading, stream subscription, selection state, and the console shell for world/live replay. `../main.tsx` selects it by `/api/state.mode`; do not add run-replay branching inside this file.
+- `App.tsx` owns data loading, stream subscription and selection state for world/live replay and lays them into `../shell/`: places, agents and signals as library rows (`worldLibrary.ts`), the map as the stage, `WorldDetailsPanel.tsx` (selection, public world state, view options, events, recording) as the floating details, and `SpatialPlaybackControls.tsx` as the footer. `../main.tsx` selects it by `/api/state.mode`; do not add run-replay branching inside this file.
 - `Wordmark.tsx` renders the `[ simfile ]` wordmark every topbar shares with the
   sibling sites.
-- `AppRows.tsx` owns the small reusable panel, node-row, and event-row renderers
-  used by the world/live shell.
+- `useRunRecords.ts` loads the run console's mode, workspace catalog and selected recorded or live run.
+- `RunReplayTopbar.tsx`, `RunDetailsPanel.tsx` and `WorkspaceNav.tsx` adapt the run console to `../shell/`: topbar, floating details and charts, and the searchable Simfile library.
 - `RunReplayShell.tsx` is the sibling shell for run-replay mode (a sealed compose-and-observe run directory): the same `AsciiMap`/`worldModel`/`renderSettings` map, `ReplayPanes.tsx`'s chat/minds panes, a stack of `../portals/StorylinePortal.tsx` (one per entry in `../store/timeline.ts`'s `openPortals`), `RunMetaPanels.tsx`'s engine-provenance badge/verdict strip/provenance drawer/spread readout/variable gauge, and `../chrome/ScrubBar.tsx` as global chrome — all reading the one `timelineStore` cursor. It loads `/api/timeline`, `/api/world`, and `/api/run-meta` itself; it does not touch `/api/events` (run-replay has no live SSE tick). It also owns deep-link wiring: `../store/deepLink.ts`'s `applyDeepLink` restores `?at=&sel=&portals=&panel=` once the timeline loads, and `startDeepLinkSync` mirrors store changes back into the URL. `ReplayPrimaryPane.tsx` switches the primary surface between Conversation and Map; `replayPanel.ts` selects Conversation only when the complete sealed timeline contains a nonblank message admitted by the exact participant chat projection. An explicit URL panel or existing user choice wins, and default selection runs once so a cursor move or live seal cannot clobber it. Increment 3: derives `utteredEventIds`/`seedSpreadEventIds`/`glowScopes` from `runMeta` + the timeline (via `spreadModel.ts`) and passes them into `ChatPane`, `ScrubBar`, and `AsciiMap` respectively — all empty/undefined when the run has no seed declaration. Increment 4: derives `variableTick` once through `variableModel.ts`'s delegating `tickAtCursor` and passes that same record-owned whole world tick to `AsciiMap`, `ActionFeedPane`, `VariableGaugeRail`, and every open `StorylinePortal` (as the unchanged `variableTick` prop), so no consumer re-derives the cursor join; it remains `undefined` for a record that states no time. Honesty-gap fix: renders `EngineProvenanceBadge` in the topbar right after the run name and before the verdict strip — placement, not just styling, is what makes it unmissable — from `runMeta.engineProvenance`, which is never undefined (see `RunMetaPanels.tsx`/`src/view/engineProvenance.ts`).
 - `runLifecycle.ts` loads the atomic post-seal timeline/world/meta response used
   to replace every live-pending fact in one client update.
@@ -35,7 +35,16 @@ This folder contains the browser UI for replaying Simfile run records.
 - `worldModel.ts` converts the generated `viewer-trace.json` contract (world/live) or the `runWorldTrace` adapter's output (run-replay) into render-ready nodes, rooms, paths, and event rows — both feed the same function unchanged. It may also preserve manifest-authenticated extension JSON as opaque data; only the selected extension may interpret it.
 - `tileWorld.ts` derives a viewer-owned tile/glyph world model from run artifacts so presentation can stay separate from the data.
 - `AsciiMap.tsx` renders the default replay console surface: a dense ASCII/tile map with room, corridor, signal, and agent layers. Its optional `tick` is a simulated world tick, never the event-index scrub cursor; when absent, it renders bodies at declared room anchors with no spatial/presence overlay or motion claim, while a documented numeric geometry seed satisfies the renderer-host contract without presenting tick 0 as observed. Increment 3's optional `glowScopes` prop (a set of node `scope`s) renders the matching tile cell(s)/anchor with the pulsing "glow" class — the seeded meme's first-appearance highlight; omitted/empty renders no glow at all.
-- `SceneMap.tsx`, `SceneGeometry.tsx`, `SceneLabels.tsx`, `CameraFocus.tsx`, and `sceneMotion.ts` are retained while the console transitions away from the pseudo-3D surface.
+- `WorldMapStage.tsx` is the world console's map: a matching viewer extension draws it, otherwise `lightMap/` does. `DefaultRunStage.tsx` uses the same light map for run replay when the record has sampled objects or streets.
+- `lightMap/` is the built-in Canvas 2D map; see its guide.
+- `WorldIndexChips.tsx` replaces the long place and agent lists: one chip per
+  group opening a searchable popover; picking a row selects it, focuses the map
+  and opens details.
+- `activityModel.ts` (pure, tested) buckets recorded events per tick for the
+  activity strip and follows recorded causes for the cause card;
+  `RunActivity.tsx` and `CauseCard.tsx` render them for run replay, and the
+  world console builds the same strip from its ledger facts.
+- `sceneMotion.ts` places presence-driven walkers on rooms and paths; `roomLayout.ts` applies the room-spread setting. Both feed the light map and `AsciiMap.tsx`.
 - `RenderSettingsPanel.tsx` and `renderSettings.ts` define runtime visual controls.
 - `types.ts` is the shared contract between the viewer server, trace artifact, and React components.
 

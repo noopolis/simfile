@@ -1,4 +1,8 @@
 @import "./styles-base.css";
 @import "./styles-layout.css";
 @import "./styles-map.css";
-@import "./styles-playback.css";
+@import "./styles-stage.css";
+@import "./styles-details.css";
+@import "./styles-replaybar.css";
+/* Last: the frame and its narrow-screen rules override the parts above. */
+@import "./styles-shell.css";

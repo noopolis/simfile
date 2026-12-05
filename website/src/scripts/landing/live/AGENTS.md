@@ -10,6 +10,8 @@ draws it. No second engine and no recorded data: every frame comes from
   derives walker and body motion from samples and events.
 - `draw.ts` draws a frame on a 2D canvas and hit-tests clicks.
 - `causes.ts` describes events and follows recorded `cause_event_ids` only.
-- `panel.ts` wires the DOM: play, pause, scrubber, new seed, events, causes.
+- `panel.ts` wires the DOM: play, pause, scrubber, new seed, the activity
+  bars (one per stepped tick, click to seek) and the event card with its
+  recorded causes.
 
 Run `npm test` in `website/` for the tests beside these files.

@@ -1,24 +1,43 @@
 ---
 // Built with Simfile: what already runs on it, with the real numbers.
+const flock = Array.from({ length: 22 }, (_, i) => {
+  const a = (i * 137.5) % 360;
+  const r = 10 + (i * 7) % 26;
+  return { x: 60 + Math.cos(a) * r * 1.4, y: 40 + Math.sin(a) * r * 0.8, h: 20 + (i % 5) * 6 };
+});
 ---
-<section class="built" id="built" aria-label="Built with Simfile">
+<section class="sec" id="built" aria-label="Built with Simfile">
   <div class="wrap">
+    <div class="sec-head"><span class="tag">[ <b>built</b> ]</span><span class="sec-index">03</span></div>
     <h2>Built with Simfile</h2>
-    <div class="orgs">
-      <article class="org br">
-        <b>Assembly</b>
+    <div class="cards three">
+      <article class="card org">
+        <svg class="org-art" viewBox="0 0 120 80" aria-hidden="true">
+          {flock.map((bird) => <path d="M0 -3 L6 0 L0 3 L1.5 0 Z" transform={`translate(${bird.x} ${bird.y}) rotate(${bird.h})`} />)}
+        </svg>
+        <h3>Assembly</h3>
         <p>16 textbook simulations and models from 5 papers, using custom physics modules.</p>
-        <small>custom <code>dynamics</code>, run locally</small>
+        <small class="card-tag">custom <code>dynamics</code>, run locally</small>
       </article>
-      <article class="org br">
-        <b>Noopolis Amsterdam</b>
+      <article class="card org">
+        <svg class="org-art" viewBox="0 0 120 80" aria-hidden="true">
+          <path class="road" d="M4 52 C30 46 52 40 116 30 M30 76 C38 50 46 26 58 4 M70 78 C72 56 80 30 96 6" />
+          <path class="rail" d="M4 60 C40 52 70 46 116 40" />
+          {[[22, 50], [44, 44], [62, 40], [84, 35], [50, 26], [76, 52]].map(([x, y]) => <circle cx={x} cy={y} r="1.6" />)}
+        </svg>
+        <h3>Noopolis Amsterdam</h3>
         <p>A real map of central Amsterdam with 63 residents, trams and crowds.</p>
-        <small>places, services, foot traffic</small>
+        <small class="card-tag">places, services, foot traffic</small>
       </article>
-      <article class="org br">
-        <b>Agent teams</b>
+      <article class="card org">
+        <svg class="org-art" viewBox="0 0 120 80" aria-hidden="true">
+          <rect class="room" x="18" y="14" width="84" height="52" rx="4" />
+          <circle cx="42" cy="40" r="5" /><circle cx="78" cy="40" r="5" />
+          <path class="talk" d="M49 36 H71 M71 44 H49" />
+        </svg>
+        <h3>Agent teams</h3>
         <p>Spawnfile teams living in a Simfile world, talking over Moltnet. Their decisions are recorded with the run, not repeated.</p>
-        <small><a href="/guides/spawnfile-integration/">Spawnfile integration</a></small>
+        <small class="card-tag"><a href="/guides/spawnfile-integration/">Spawnfile integration</a></small>
       </article>
     </div>
   </div>

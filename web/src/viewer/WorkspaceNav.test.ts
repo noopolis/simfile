@@ -55,8 +55,8 @@ describe("WorkspaceNav & SimfileRunsStage", () => {
       selectedGroupId: "flocking/vicsek",
     }));
 
-    assert.match(navHtml, /Simfiles/);
-    assert.match(navHtml, /\+ Open/);
+    assert.match(navHtml, /Simulations/);
+    assert.match(navHtml, /Open Simfile/);
     assert.match(navHtml, /Vicsek Flocking/);
     assert.match(navHtml, /Green Beard Altruism/);
     assert.match(navHtml, /aria-current="page"/);

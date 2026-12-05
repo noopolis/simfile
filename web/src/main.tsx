@@ -7,17 +7,8 @@ import "./styles.css";
 
 const instrumentedGlobal = globalThis as typeof globalThis & {
   __SIMFILE_PLAYBACK_DIAGNOSTICS__?: Record<string, number | boolean>;
-  __glyphPerf?: {
-    dom: number[];
-    polys: number[];
-    raster: number[];
-  };
 };
-instrumentedGlobal.__glyphPerf ??= { dom: [], polys: [], raster: [] };
-instrumentedGlobal.__SIMFILE_PLAYBACK_DIAGNOSTICS__ ??= {
-  positionCommits: 0,
-  positionFrames: 0,
-};
+instrumentedGlobal.__SIMFILE_PLAYBACK_DIAGNOSTICS__ ??= {};
 
 const root = document.getElementById("root");
 

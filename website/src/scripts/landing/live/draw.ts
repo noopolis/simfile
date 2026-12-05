@@ -47,8 +47,18 @@ export const drawWorld = (ctx: CanvasRenderingContext2D, geometry: Geometry, vie
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Tram tracks under everything, as a wide street band and a thin rail.
-  for (const [stroke, w] of [[css('--panel-2'), 7], [css('--sig-dim'), 0.35]] as const) {
+  // Walkable streets as dark bands with a faint kerb, then the tram track bed and its rail.
+  for (const [stroke, w, extra] of [[line2, 3, 1.5], ['#050608', 3, 0]] as const) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(2.5, w * view.scale) + extra;
+    ctx.beginPath();
+    for (const [a, b] of geometry.links) {
+      ctx.moveTo(...toScreen(view, geometry.nodes[a]!));
+      ctx.lineTo(...toScreen(view, geometry.nodes[b]!));
+    }
+    ctx.stroke();
+  }
+  for (const [stroke, w] of [['#08090b', 2.6], [sig, 0.18]] as const) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = Math.max(1, w * view.scale);
     for (const line of geometry.lines) for (const stop of line.stops) {
@@ -57,17 +67,8 @@ export const drawWorld = (ctx: CanvasRenderingContext2D, geometry: Geometry, vie
       ctx.stroke();
     }
   }
-  // Walkable links.
-  ctx.strokeStyle = line2;
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  for (const [a, b] of geometry.links) {
-    ctx.moveTo(...toScreen(view, geometry.nodes[a]!));
-    ctx.lineTo(...toScreen(view, geometry.nodes[b]!));
-  }
-  ctx.stroke();
 
-  ctx.font = `500 10.5px ${css('--mono')}`;
+  ctx.font = `500 9.5px ${css('--mono')}`;
   ctx.textBaseline = 'middle';
   // Stops: a tick on the rail and the stop id.
   ctx.fillStyle = faint;
@@ -88,7 +89,7 @@ export const drawWorld = (ctx: CanvasRenderingContext2D, geometry: Geometry, vie
     }
     ctx.fillStyle = sub;
     ctx.textAlign = 'center';
-    ctx.fillText(placeInfo.label.toLowerCase(), x, y + (placeInfo.square ? 0 : y > midY ? 14 : -14));
+    ctx.fillText(placeInfo.label.toUpperCase(), x, y + (placeInfo.square ? 0 : y > midY ? 14 : -14));
   }
 
   // Bodies: a rounded box along its heading, with the rider count.

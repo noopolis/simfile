@@ -1,0 +1,24 @@
+---
+// Why teams pick Simfile: four short, true claims with the word they stand for.
+const reasons = [
+  { title: 'No simulation code to maintain', body: 'Places, routes, services, rules and probes are YAML. A custom dynamics module is there when a model needs real physics.', tag: 'declarative' },
+  { title: 'Observation, not control', body: 'The world runs on its own clock. Agents act through declared affordances; the world never steers them.', tag: 'observe, not drive' },
+  { title: 'Measurable by design', body: 'Probes are part of the file, and every run writes a ledger, telemetry and a report you can compare.', tag: 'measurable' },
+  { title: 'Reproducible runs', body: 'The same file and seed give the same mechanics, in Node and in the browser, so two runs can be diffed.', tag: 'deterministic' },
+];
+---
+<section class="sec" id="why">
+  <div class="wrap">
+    <div class="sec-head"><span class="tag">[ <b>why</b> ]</span><span class="sec-index">02</span></div>
+    <h2>Why Simfile</h2>
+    <div class="cards four compact">
+      {reasons.map((reason) => (
+        <article class="card">
+          <h3><span aria-hidden="true" class="arrow">↗</span>{reason.title}</h3>
+          <p>{reason.body}</p>
+          <small class="card-tag">{reason.tag}</small>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

@@ -1,15 +1,16 @@
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerNode, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
-import { EventRow, NodeButton, Panel } from "./AppRows.js";
-import { SceneMap } from "./SceneMap.js";
-import { NodeDetails } from "./NodeDetails.js";
-import { RenderSettingsPanel } from "./RenderSettingsPanel.js";
+import { ConsoleShell, ConsoleTopbar, useConsoleNav } from "../shell/index.js";
+import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerLedgerFact, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
+import { causeChain } from "./activityModel.js";
+import { CauseCard } from "./CauseCard.js";
+import { WorldIndexChips } from "./WorldIndexChips.js";
+import { WorldMapStage } from "./WorldMapStage.js";
 import { SpatialPlaybackControls } from "./SpatialPlaybackControls.js";
-import { WorldHud } from "./WorldHud.js";
 import { replayModeErrorHeadline, replayMissingArtifactMessage, isReplayWorldError } from "./traceFixture.js";
 import { defaultRenderSettings } from "./renderSettings.js";
+import { WorldDetailsPanel } from "./WorldDetailsPanel.js";
+import { buildWorldLibrary } from "./worldLibrary.js";
 import { buildViewerWorld, viewerSkins } from "./worldModel.js";
-import { Wordmark } from "./Wordmark.js";
 
 const fetchJson = async <T,>(url: string): Promise<T> => {
   const response = await fetch(url);
@@ -60,11 +61,6 @@ const normalizeWorldError = (error: unknown): ViewerWorldErrorResponse | Error |
 
 const worldErrorHeadline = (error: unknown): string =>
   isReplayWorldError(error) ? replayModeErrorHeadline : "VIEWER TRACE ERROR";
-const nodeGroups: Array<{ label: string; kinds: ViewerNode["kind"][] }> = [
-  { label: "ROOMS", kinds: ["room"] },
-  { label: "AGENTS", kinds: ["agent"] },
-  { label: "SIGNALS", kinds: ["variable", "marker", "probe"] },
-];
 export const SimfileViewerApp = () => {
   const [state, setState] = useState<ViewerState | null>(null);
   const [skins, setSkins] = useState<SkinResponse | null>(null);
@@ -80,6 +76,10 @@ export const SimfileViewerApp = () => {
   const [skinId, setSkinId] = useState(viewerSkins[0]!.id);
   const [renderSettings, setRenderSettings] = useState(defaultRenderSettings);
   const sceneRenderSettings = useDeferredValue(renderSettings);
+  const [paletteId, setPaletteId] = useState("violet");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
+  const { closeOnNarrow } = useConsoleNav();
   const hasSpatialSamplesRef = useRef(false);
 
   useEffect(() => {
@@ -157,6 +157,28 @@ export const SimfileViewerApp = () => {
   const updateRenderSettings = useCallback((settings: typeof defaultRenderSettings) => {
     startTransition(() => setRenderSettings(settings));
   }, []);
+  const toggleLabels = useCallback(() => {
+    setRenderSettings((current) => ({ ...current, showLabels: !current.showLabels }));
+  }, []);
+  const library = useMemo(() => buildWorldLibrary(world?.nodes ?? []), [world]);
+  const activity = useMemo(() => (world?.facts ?? [])
+    .filter((fact) => fact.kind !== "clock.sync")
+    .map((fact) => ({ agentic: fact.provenance === "agentic", tick: fact.tick })), [world]);
+  const factsById = useMemo(() => new Map((world?.facts ?? []).map((fact) => [fact.event_id, fact] as const)), [world]);
+  const causeCard = useMemo(() => {
+    const facts = world?.facts ?? [];
+    let latest: ViewerLedgerFact | undefined;
+    for (const fact of facts) {
+      if (fact.kind !== "clock.sync" && fact.tick <= tick) latest = fact;
+    }
+    if (!latest) return null;
+    return (
+      <CauseCard
+        chain={causeChain(latest.event_id, factsById, (cause, id) => ({ actor: cause.actor, id, type: cause.kind }))}
+        event={{ actor: latest.actor, tickLabel: `tick ${latest.tick}`, text: latest.detail, type: latest.kind }}
+      />
+    );
+  }, [factsById, tick, world]);
   const skinOptions = skins?.options.length
     ? viewerSkins.filter((skin) => skins.options.some((option) => option.id === skin.id))
     : viewerSkins;
@@ -167,204 +189,120 @@ export const SimfileViewerApp = () => {
   const statusSubtitle = `${presentationMode} · tick ${
     Number.isInteger(tick) ? tick : tick.toFixed(1)
   }`;
-  const streamLabel = livePlayback
-    ? "heartbeat stream connected."
-    : "replay clock connected.";
+
+  const topbar = (title: string, kicker: string) => (
+    <ConsoleTopbar
+      detailsOpen={detailsOpen}
+      kicker={kicker}
+      {...(world ? { onToggleDetails: () => setDetailsOpen((open) => !open) } : {})}
+      status={{ label: livePlayback ? "Live" : "Recorded replay", live: livePlayback }}
+      title={title}
+    />
+  );
 
   if (worldLoadError !== null) {
     const replayError = isReplayWorldError(worldLoadError) ? worldLoadError : null;
     const missingArtifacts = replayError?.missing_artifacts?.length ?? 0;
     return (
-      <main className={`viewer-shell ${selectedSkin.className}`}>
-        <header className="topbar">
-          <div className="topbar-title">
-            <Wordmark />
-            <span className="version">v0.1</span>
-            <span className="run-name">{runName}</span>
-            <span className="subtitle">replay unavailable</span>
+      <ConsoleShell
+        className={selectedSkin.className}
+        navOpen={false}
+        onCloseNav={closeOnNarrow}
+        stage={(
+          <div className="console-message">
+            <p className="section-label">{worldErrorHeadline(worldLoadError)}</p>
+            <p>{formatWorldError(worldLoadError)}</p>
+            {missingArtifacts ? <p>Required artifacts: {replayError?.missing_artifacts?.join(", ")}</p> : null}
+            {state?.mode === "replay" || replayError?.mode === "replay"
+              ? <p>No synthetic fallback trace is available in replay mode.</p>
+              : null}
+            <p>Replay depends on a sealed run directory artifact bundle in <code>sourcePath</code>.</p>
           </div>
-        </header>
-        <section className="console-grid">
-          <section className="main-column">
-            <Panel title={worldErrorHeadline(worldLoadError)} count="error">
-              <p className="detail-copy">{formatWorldError(worldLoadError)}</p>
-              {missingArtifacts ? (
-                <p className="detail-copy">
-                  Required artifacts:
-                  <br />
-                  {replayError?.missing_artifacts?.join(", ")}
-                </p>
-              ) : null}
-            {state?.mode === "replay" || replayError?.mode === "replay" ? (
-              <p className="detail-copy">
-                No synthetic fallback trace is available in replay mode.
-              </p>
-            ) : null}
-              <p className="detail-copy">
-                Replay depends on a sealed run directory artifact bundle in <code>sourcePath</code>.
-              </p>
-            </Panel>
-          </section>
-        </section>
-      </main>
+        )}
+        topbar={topbar(runName, "replay unavailable")}
+      />
     );
   }
 
   if (!world || !selectedNode) {
     return (
-      <main className={`viewer-shell ${selectedSkin.className}`}>
-        <header className="topbar">
-          <div className="topbar-title">
-            <Wordmark />
-            <span className="version">v0.1</span>
-            <span className="run-name">{runName}</span>
-            <span className="subtitle">loading run trace</span>
-          </div>
-        </header>
-      </main>
+      <ConsoleShell
+        className={selectedSkin.className}
+        navOpen={false}
+        onCloseNav={closeOnNarrow}
+        stage={<p className="console-message">Loading run trace…</p>}
+        topbar={topbar(runName, "loading run trace")}
+      />
     );
   }
 
+  const selectNode = (id: string) => {
+    setSelectionId(id);
+    setDetailsOpen(true);
+  };
+  const pickNode = (id: string) => {
+    selectNode(id);
+    setFocus((current) => ({ id, seq: (current?.seq ?? 0) + 1 }));
+  };
+
   return (
-    <main className={`viewer-shell ${selectedSkin.className}`}>
-      <header className="topbar">
-        <div className="topbar-title">
-          <Wordmark />
-          <span className="version">v0.1</span>
-          <span className="run-name">{runName}</span>
-          <span className="subtitle">{statusSubtitle}</span>
-        </div>
-        <div className="topbar-actions">
-          <label className="skin-select">
-            <span>skin</span>
-            <select
-              aria-label="Viewer skin"
-              onChange={(event) => setSkinId(event.target.value)}
-              value={skinId}
-            >
-              {skinOptions.map((skin) => (
-                <option key={skin.id} value={skin.id}>{skin.label}</option>
-              ))}
-            </select>
-          </label>
-          <span className="stream-status"><span /> {streamLabel}</span>
-        </div>
-      </header>
-
-      <section className="console-grid">
-        <aside className="sidebar">
-          {nodeGroups.map((group) => (
-            <Panel key={group.label} title={group.label} count={world.nodes.filter((node) => group.kinds.includes(node.kind)).length}>
-              <div className="list">
-                {world.nodes
-                  .filter((node) => group.kinds.includes(node.kind))
-                  .map((node) => (
-                    <NodeButton
-                      active={node.id === selectedNode.id}
-                      key={node.id}
-                      node={node}
-                      onSelect={setSelectionId}
-                    />
-                  ))}
-              </div>
-            </Panel>
-          ))}
-        </aside>
-
-        <section className="main-column">
-          <Panel title="WORLD MAP" count={`${world.nodes.length} objects · ${world.roomPaths.length} paths`}>
-            <SceneMap
-              nodes={world.nodes}
-              onSelect={setSelectionId}
-              onToggleLabels={() => setRenderSettings((current) => ({ ...current, showLabels: !current.showLabels }))}
-              renderSettings={sceneRenderSettings}
-              roomPaths={world.roomPaths}
-              rooms={world.roomGeometries}
-              selectedNode={selectedNode}
-              selectedSkin={selectedSkin}
-              presenceByAgent={world.presenceByAgent}
-              spatialSamples={world.spatialSamples}
-              tick={tick}
-              tickDurationMs={world.tickDurationMs}
-            />
-          </Panel>
-
-          <WorldHud
-            inspectionsByNode={world.inspectionsByNode}
-            inspectionSamples={world.inspectionSamples}
+    <ConsoleShell
+      className={selectedSkin.className}
+      details={detailsOpen ? (
+        <WorldDetailsPanel
+          events={events}
+          onClose={() => setDetailsOpen(false)}
+          onPalette={setPaletteId}
+          onRenderSettings={updateRenderSettings}
+          onSelect={setSelectionId}
+          onSkin={setSkinId}
+          paletteId={paletteId}
+          renderSettings={renderSettings}
+          runId={runId}
+          selectedNode={selectedNode}
+          skinId={skinId}
+          skins={skinOptions}
+          state={state}
+          tick={tick}
+          world={world}
+        />
+      ) : null}
+      footer={world.spatialSamples.length > 0 ? (
+        <SpatialPlaybackControls
+          activity={activity}
+          live={livePlayback}
+          onTick={setTick}
+          runId={runId}
+          samples={world.spatialSamples}
+          tickDurationMs={world.tickDurationMs}
+        />
+      ) : undefined}
+      navOpen={false}
+      onCloseNav={closeOnNarrow}
+      stage={(
+        <div className="console-stage">
+          <WorldMapStage
+            {...(focus ? { focus } : {})}
+            hudBottom={causeCard}
+            hudExtra={<WorldIndexChips groups={library} onPick={pickNode} selectedId={selectedNode.id} />}
             nodes={world.nodes}
-            onSelect={setSelectionId}
+            onSelect={selectNode}
+            onToggleLabels={toggleLabels}
+            paletteId={paletteId}
+            {...(world.plan ? { plan: world.plan } : {})}
+            presenceByAgent={world.presenceByAgent}
+            renderSettings={sceneRenderSettings}
+            roomPaths={world.roomPaths}
+            rooms={world.roomGeometries}
             selectedNodeId={selectedNode.id}
             spatialSamples={world.spatialSamples}
+            themeKey={selectedSkin.id}
             tick={tick}
-          />
-
-          <SpatialPlaybackControls
-            live={livePlayback}
-            onTick={setTick}
-            runId={runId}
-            samples={world.spatialSamples}
             tickDurationMs={world.tickDurationMs}
           />
-
-          <div className="focus-rail" aria-label="Focus targets">
-            {world.nodes.map((node) => (
-              <button
-                className={node.id === selectedNode.id ? "selected" : ""}
-                key={node.id}
-                onClick={() => setSelectionId(node.id)}
-                type="button"
-              >
-                <span>{node.kind}</span>
-                {node.label}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <aside className="inspector">
-          <Panel
-            title={selectedNode.kind === "agent" ? "AGENT INSPECTOR" : "DETAIL"}
-            count={selectedNode.kind.toUpperCase()}
-          >
-            <NodeDetails
-              inspection={world.inspectionsByNode[selectedNode.id]}
-              inspectionSamples={world.inspectionSamples}
-              node={selectedNode}
-              spatialSamples={world.spatialSamples}
-              tick={tick}
-            />
-          </Panel>
-
-          <Panel title="EVENTS" count={`${world.ledgerRows.length + events.length} rows`}>
-            <div className="event-list">
-              {events.slice(0, 4).map((event, index) => (
-                <EventRow
-                  actor="@viewer"
-                  detail={event.message ?? event.at ?? "event"}
-                  key={`${event.type}:${event.tick ?? index}`}
-                  target="stream"
-                  time={event.tick ? `t+${event.tick}` : "now"}
-                  type={event.type.toUpperCase()}
-                />
-              ))}
-              {world.ledgerRows.map((row) => (
-                <EventRow key={`${row.time}:${row.type}`} {...row} />
-              ))}
-            </div>
-          </Panel>
-
-          <Panel title="VISUALS" count="live">
-            <RenderSettingsPanel onChange={updateRenderSettings} settings={renderSettings} />
-          </Panel>
-        </aside>
-      </section>
-
-      <footer className="statusbar">
-        <span>source {state?.sourcePath ?? "."}</span>
-        <span>state {state?.statePath ?? "run record"}</span>
-        <span>selected {selectedNode.scope}</span>
-      </footer>
-    </main>
+        </div>
+      )}
+      topbar={topbar(runName, statusSubtitle)}
+    />
   );
 };
