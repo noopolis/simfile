@@ -30,6 +30,8 @@ export const describeEvent = (event: RuntimeTraceEvent, names: Names): string =>
       return p.service
         ? `${event.actor} left ${place(p.place)} for the ${p.mode ?? 'service'} at ${p.board}`
         : `${event.actor} left ${place(p.place)} on foot${p.route ? ` by ${p.route}` : ''}`;
+    case 'presence.rerouted':
+      return `${event.actor} turned toward ${place(p.to)} on foot`;
     case 'presence.arrived':
       return `${event.actor} arrived at ${place(p.place)}`;
     case 'goal.met':

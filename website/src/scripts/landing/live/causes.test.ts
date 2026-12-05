@@ -31,6 +31,7 @@ test('describes events in plain words', () => {
   assert.equal(describeEvent({ ...left, kind: 'goal.met', payload: { place: 'oak' } }, names), 'ana reached Oak Lane in time for its goal');
   assert.equal(describeEvent({ ...left, kind: 'goal.late', payload: { place: 'oak', minutes_late: 2 } }, names), 'ana reached Oak Lane 2 minutes late');
   assert.equal(describeEvent({ ...left, kind: 'goal.missed', payload: { place: 'oak' } }, names), 'ana missed its goal at Oak Lane');
+  assert.equal(describeEvent({ ...left, kind: 'presence.rerouted', payload: { to: 'oak' } }, names), 'ana turned toward Oak Lane on foot');
   assert.equal(describeEvent({ ...left, kind: 'instrument.answered', payload: { instrument: 'planner' } }, names), "ana followed planner's answer");
   assert.equal(describeEvent(fired, names), 'rule market-opens fired: minutes above 1.5');
   assert.equal(describeEvent(tick, names), 'tick 15 began at 01:30');

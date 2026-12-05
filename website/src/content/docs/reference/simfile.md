@@ -264,6 +264,7 @@ marker.seen
 goal.met
 goal.late
 goal.missed
+presence.rerouted
 instrument.published
 instrument.answered
 ```

@@ -388,6 +388,14 @@ keeps going along the line until it reaches the depot with nobody aboard, and
 then parks in its `stall` if it has one. Its sample carries `outOfService: true`.
 When the hours begin again, each body pulls out of its stall into the bay.
 
+## Service capacity
+
+`capacity` on a service is how many riders one body carries:
+`services: {ring: {mode: tram, capacity: 40, stops: [...]}}`. A rider whose
+vehicle stands at the stop with no room stays waiting, and its transit
+sample carries `full: true` while that vehicle is there; riders board in the
+order they set out. Without `capacity` a body carries everyone.
+
 ## Terminals and laps
 
 A circulating service can name one of its stops as its `terminal`. Its

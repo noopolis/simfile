@@ -33,7 +33,7 @@ export type CoverageStatus =
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
   | { kind: "primitive"; primitive: CoveragePrimitive }
-  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" | "route-planner" };
+  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" | "route-planner" | "trips" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -323,6 +323,34 @@ export const matrix: CoverageRow[] = [
     subject: { kind: "authoring", form: "route-planner" },
     claim: "`fixtures/maps/rule-of-thumb` and `fixtures/maps/closure-day` run identically in the browser and the native run, planner snapshots and recorded lookups included.",
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/browser/goalFixtures.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "trips" },
+    claim: "A rider who misses its vehicle by a tick waits for the next and its goal ends late; a full vehicle holds a rider, who senses `full`, until one with room comes.",
+    specRef: "docs/GOALS_AND_TRIPS.md#on-the-way-delays-and-replanning",
+    status: "implemented",
+    evidence: "src/runtime/replan.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "trips" },
+    claim: "Deterministic, stochastic and agent walkers held at a closure are told on the same tick and replan alike by going again from where they stand; a full vehicle sends a goal_seeker on foot; `fixtures/maps/reroute` replays the turn in its viewer samples.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-4",
+    status: "implemented",
+    evidence: "src/runtime/replan.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "trips" },
+    claim: "Required waypoints are walked in order and noticed as passed; a soft waypoint is skipped when its detour exceeds its limit and taken otherwise, by the world and by a planner alike.",
+    specRef: "docs/GOALS_AND_TRIPS.md#on-the-way-delays-and-replanning",
+    status: "implemented",
+    evidence: "src/runtime/derived-walk.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "trips" },
+    claim: "`fixtures/maps/reroute` runs identically in the browser and the native run, reroutes included.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-4",
     status: "implemented",
     evidence: "src/browser/goalFixtures.test.ts"
   }

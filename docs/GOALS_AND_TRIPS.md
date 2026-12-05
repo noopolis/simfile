@@ -1,8 +1,9 @@
 # Goals, Trips and One Behavior Contract
 
-Status: design. Slices 1 (derived walking), 2 (contract and goals) and 3
-(route planner) of the build order are built; see "Derived routing and travel
-time", "Built (slice 2)" and "Built (slice 3)". "What exists today" describes the code before them; everything
+Status: design. Slices 1 (derived walking), 2 (contract and goals), 3 (rule
+of thumb and route planner) and 4 (delays, replanning and waypoints) of the
+build order are built; see "Derived routing and travel time" and "Built
+(slice 2)" to "Built (slice 4)". "What exists today" describes the code before them; everything
 else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
@@ -317,12 +318,58 @@ and joined as walks already do. Noopolis writes it only for actors who hold
 the preference.
 
 **Soft waypoints** (owner decision, 2026-12-05) sit beside required ones: a
-place passed unless it costs more than a stated detour. The syntax is
-reserved now and built in slice 4: a `through` entry is a place (required)
-or `{at: <place>, detour: <duration>}` (soft), as in
+place passed unless it costs more than a stated detour. A `through` entry
+is a place (required) or `{at: <place>, detour: <duration>}` (soft), as in
 `through: [market, {at: park, detour: 10m}]`, "through the market, and through
 the park unless that costs more than ten minutes". The planner compares the
 way with and without the soft place.
+
+## Built (slice 4)
+
+Delays, replanning and waypoints run in `src/runtime/replan.ts`,
+`derived-walk.ts` (`joinWalk`, `resolveThrough`), `goal-seeker.ts` and
+`scheduled-services.ts`; the reference is
+`website/src/content/docs/reference/goals.md#waypoints` and `#on-the-way`.
+`fixtures/maps/reroute` is the "done when": two walkers held at a bridge
+that closed behind them turn back and take the cart, and the replayed
+viewer samples show them walk out, stop at the bridge and walk back.
+Decisions the design left open:
+
+- **Full vehicles.** Services gain `capacity`, riders per body (default: no
+  limit). Riders board in the order they set out; one left at the stop
+  senses the hold `full` while the full vehicle stands there, `waiting`
+  again once it leaves. A missed vehicle needs nothing new: the rider waits
+  for the next, and its goal can end late.
+- **Replanning is `go` again**, for every actor kind, and only from what it
+  senses. A go from an actor on foot (walking alone, walking to its stop or
+  waiting there with a walking `access` course) leaves its way at the node
+  of its way nearest where it stands, stepping there from its pose, and
+  walks the map's shortest way, through any waypoints, to the place named.
+  A rider aboard, a traveller on a shared walk or one with no walking course
+  cannot (`already_travelling`), and only a walk can start mid-way. A walker
+  already standing where it is going takes one still tick.
+- **`presence.rerouted`** is a new mechanical event kind (`agent`, `from` the
+  trip's origin, `to`, `tick`, `route: walk`, `through`, `at`), caused like
+  a departure. The trip keeps its origin and teaches no habit. A lookup
+  cited by a go mid-way is not recorded.
+- **The goal_seeker's replanning.** Held `blocked` (a closure the engine
+  found no way around), it turns back to its origin when the map offers
+  another way from there; held `full`, it walks on from the stop when the
+  map offers a walk. Either way it avoids the failed way (origin,
+  destination and way id) for 24 hours. `crowded`, `waiting` and the other
+  holds it sits out. Without another way it waits, as before.
+- **Waypoints** are walks only: a declared route passes none, so `through`
+  beside any `route` but `walk` is refused `unknown_route`, and an empty or
+  malformed list `invalid_input`. Each waypoint is the actor's spot there.
+  Soft waypoints are settled in order, each kept when the walk through it,
+  the ones kept before it and every later required one is at most `detour`
+  longer than without it, divided by the walker's speed; the world settles
+  them on the map as declared, a planner on its snapshot (the answer's leg
+  lists those kept). Goal outcomes do not check waypoints: a goal_seeker
+  always walks them. A goal's habit with waypoints is kept under its own
+  key. The agenda shows `through`; `sense:here` lists those `passed`, and
+  each passed is a `here.passed` notice. The departure records the kept
+  waypoints as `through`.
 
 ## Derived routing and travel time
 
@@ -659,7 +706,7 @@ cohorts:
 Simfile holds Ana's body; her mind (identity, persona, tools) is a Spawnfile
 agent that reaches this body over the world server MCP. As built, an actor
 starts from `presence` and holds its contract grants under `actors`; the
-`world` grant is the world server's (slice 6), and `through` arrives in slice 4.
+`world` grant is the world server's (slice 6).
 
 ```yaml
 presence:
