@@ -1,0 +1,51 @@
+simfile_version: "0.1"
+name: closure-day
+# Two neighbours work at the same place by 09:00. The bridge on the direct way closes at 05:00
+# and stays closed, so the walk round by the long way takes more than twice as long. One goes
+# by habit, the other asks the route planner, which learns of the closure ten minutes later.
+
+clock: { seed: closure-day-1, tick: 1s, sim_per_tick: 1m }
+
+places:
+  home: { label: Home, at: door }
+  work: { label: Work, at: desk }
+
+presence: { hab: home, pla: home }
+
+movement: { walk_speed: 1 }
+
+map:
+  points:
+    door: [0, 0]
+    east: [100, 0]
+    far-east: [500, 0]
+    desk: [600, 0]
+    north: [100, 400]
+    far-north: [500, 400]
+  ways:
+    - door - east
+    - chain: east - far-east
+      name: Bridge
+      section: bridge
+    - far-east - desk
+    - east - north - far-north - far-east
+
+navigation:
+  changes: [{ tick: 300, section: bridge, closed: true }]
+
+instruments:
+  planner: { kind: route_planner, latency: 10m, refresh: 5m }
+
+policies:
+  habitual: { kind: goal_seeker }
+  planning: { kind: goal_seeker, estimate: planner, planner: planner }
+
+actors:
+  hab:
+    policy: habitual
+    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    goals: [{ at: work, by: "09:00", late: 2m }]
+  pla:
+    policy: planning
+    grants: { senses: [sense:agenda, sense:here, sense:instrument/planner], affordances: [affordance:go] }
+    goals: [{ at: work, by: "09:00", late: 2m }]
