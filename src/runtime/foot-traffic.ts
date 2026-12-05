@@ -68,7 +68,7 @@ export class FootTraffic {
     for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
     for (const other of this.active) {
       if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
-      for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
+      if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
     }
     if (this.allowed(w, 0, 0, { space, gates }, start)) {
       token.at = start;
