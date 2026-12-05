@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { DetailSection, DetailsPanel } from "../shell/index.js";
-import { GenericMetricsStage } from "./DefaultRunStage.js";
+import { GenericMetricsStage } from "./GenericMetricsStage.js";
 import { EntitiesSidebar } from "./EntitiesSidebar.js";
 import { lightDataPalettes } from "./lightMap/index.js";
 import type { RunMeta, RunMetaVariableSample } from "./RunMetaPanels.js";

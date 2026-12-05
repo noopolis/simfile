@@ -1,0 +1,133 @@
+/* The floating details panel and the older panels that now float like it. */
+/* Floating details */
+.details-panel {
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  right: 16px;
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  border: 1px solid var(--line-bright);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+}
+
+.details-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.detail-section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.detail-section:last-child { border-bottom: 0; }
+.section-label { margin: 0 0 10px; color: var(--mute); font-size: var(--text-caption); }
+
+.detail-list { display: grid; gap: 8px; margin: 0; }
+.detail-row { display: grid; grid-template-columns: 0.8fr 1.3fr; gap: 12px; }
+.detail-list dt { color: var(--mute); font-size: var(--text-caption); }
+
+.detail-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+  font: var(--text-caption) var(--mono);
+}
+
+.detail-copy-quiet { margin: 0; color: var(--mute); font-size: var(--text-body); line-height: 1.6; }
+
+.detail-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; margin: 0 0 10px; color: var(--sub); font-size: 13px; }
+.detail-field:last-child { margin-bottom: 0; }
+.detail-field select { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); padding: 3px 6px; font-size: var(--text-caption); }
+.detail-field input[type="range"] { width: 130px; accent-color: var(--accent); }
+.detail-field input[type="checkbox"] { accent-color: var(--accent); }
+
+/* Panels that predate the shell float like details inside the stage. */
+.console .storyline-portal,
+.console .provenance-panel {
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  right: 16px;
+  bottom: auto;
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  border: 1px solid var(--line-bright);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+}
+
+.console .storyline-portal { height: calc(100% - 24px); }
+.console .provenance-panel { height: auto; }
+
+.console-message {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  height: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px;
+  color: var(--sub);
+}
+
+.console-message p { margin: 0; }
+
+.console-stage > .replay-primary,
+.console-stage > .simfile-runs-stage { position: absolute; inset: 0; }
+
+.selection-details { display: grid; gap: 10px; }
+.selection-head { display: grid; gap: 2px; }
+.selection-head strong { font-size: var(--text-value); font-weight: 560; }
+.selection-head span { color: var(--mute); font-size: var(--text-caption); }
+
+.detail-events {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.detail-events li {
+  display: grid;
+  grid-template-columns: 40px 104px minmax(0, 1fr);
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--text-caption);
+}
+
+.detail-event-time { color: var(--faint); font-family: var(--mono); }
+.detail-event-type { overflow: hidden; color: var(--accent-hi); font-family: var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.detail-event-text { overflow: hidden; color: var(--sub); text-overflow: ellipsis; white-space: nowrap; }
+
+.detail-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--text-caption);
+  text-align: left;
+}
+
+.detail-action:hover { color: var(--accent-hi); }
+.details-chart { position: relative; height: min(440px, 60vh); }
+.details-entities .replay-left-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.workspace-nav-count { color: var(--faint); font-size: var(--text-caption); }
