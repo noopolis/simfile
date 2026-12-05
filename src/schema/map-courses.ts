@@ -101,7 +101,7 @@ export const settleHeadings = (graph: MapGraph, lines: readonly DerivedLine[]): 
 };
 
 /** Progress along a list of nodes by distance travelled, from exactly 0 to exactly 1. */
-export const progressAlong = (graph: MapGraph, nodes: readonly number[]): number[] => {
+export const progressAlong = (graph: Pick<MapGraph, "positions">, nodes: readonly number[]): number[] => {
   const steps = nodes.slice(1).map((node, i) => distance(graph.positions[nodes[i]!]!, graph.positions[node]!));
   const total = steps.reduce((sum, step) => sum + step, 0);
   let travelled = 0;

@@ -1,6 +1,7 @@
 import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
+import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
 
@@ -151,6 +152,24 @@ function possibleTravel(routes: Simfile["routes"]) {
   };
 }
 
+// Place points must be nodes of the network; a walking speed needs a network to walk on.
+const validateWalking = (simfile: Simfile, warnings: string[]): void => {
+  const nodes = simfile.navigation?.nodes.length;
+  for (const [id, place] of Object.entries(simfile.places)) {
+    if (place.at === undefined) continue;
+    if (nodes === undefined) throw new Error(`place ${id} has a point but the world has no map or navigation`);
+    if (place.at >= nodes) throw new Error(`place ${id} stands at unknown node ${place.at}`);
+  }
+  const speeds = [simfile.movement?.walk_speed, ...Object.values(simfile.actors ?? {}).map((actor) => actor.walk_speed)];
+  if (nodes === undefined && speeds.some((speed) => speed !== undefined))
+    throw new Error("walk_speed derives walks from a map or navigation, and the world has neither");
+  for (const actor of Object.keys(simfile.actors ?? {}))
+    if (simfile.presence[actor] === undefined) warnings.push(`actor "${actor}" has no presence`);
+};
+
+const canWalkTo = (simfile: Simfile, actor: string, place: string): boolean =>
+  actorWalkSpeed(simfile, actor) !== undefined && standingNode(simfile, actor, place) !== undefined;
+
 const matchingServicePose = (a: number[], b: number[]): boolean =>
   Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012 && Math.cos(a[3] - b[3]) > .999928;
 
@@ -158,6 +177,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   validateNavigation(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  validateWalking(simfile, warnings);
   const lines = simfile.services ?? {};
   for (const [line, spec] of Object.entries(lines)) {
     const stops = new Set(spec.stops.map(stop => stop.id));
@@ -258,7 +278,8 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
           const from = simfile.presence[rider];
           if (from === undefined) {
             warnings.push(`rule "${ruleId}" action move references unknown agent ${rider}`);
-          } else if (placeIds.has(from) && placeIds.has(action.to) && !canTravel(from, action.to, action.route)) {
+          } else if (placeIds.has(from) && placeIds.has(action.to) && !canTravel(from, action.to, action.route)
+            && (action.route !== undefined || !canWalkTo(simfile, rider, action.to))) {
             warnings.push(`rule "${ruleId}" action move has no route from ${from} to ${action.to}`);
           }
         }

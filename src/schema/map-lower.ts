@@ -77,6 +77,8 @@ export const lowerSimfileMap = (document: unknown, files?: SimfileFiles): unknow
   }
 
   lowerNavigation(out, graph, headings, point);
+  for (const [id, place] of Object.entries(isRecord(out.places) ? out.places : {}))
+    if (isRecord(place) && place.at !== undefined) place.at = point(place.at, ["places", id, "at"]);
   for (const [id, body] of Object.entries(isRecord(out.bodies) ? out.bodies : {})) {
     if (!isRecord(body)) continue;
     for (const key of ["at", "stall"] as const)
