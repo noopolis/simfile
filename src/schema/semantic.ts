@@ -1,3 +1,4 @@
+import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
 
@@ -99,6 +100,28 @@ const validateExpressionDependencies = (
       throw new Error(`${location} references unknown variable ${dependency}`);
     }
   });
+};
+
+// Distribution parameters and transition entries may be expressions; a chain's states must fit its variable.
+const validateGeneratorDraws = (
+  generatorId: string,
+  generator: Exclude<Simfile["generators"][string], { kind: "deterministic" }>,
+  variableIds: ReadonlySet<string>,
+  range: string | undefined
+): void => {
+  const parameters = generator.kind === "markov" ? generator.transitions.flat()
+    : [...(generator.normal ?? []), ...(generator.exponential === undefined ? [] : [generator.exponential])];
+  parameters.forEach((parameter) => {
+    if (typeof parameter === "string") {
+      validateExpressionDependencies(parameter, `generator ${generatorId} ${generator.kind}`, variableIds);
+    }
+  });
+  if (generator.kind === "markov" && range !== undefined) {
+    const { min, max } = parseRange(range);
+    if (min > 0 || max < generator.transitions.length - 1) {
+      throw new Error(`generator ${generatorId} markov states 0..${generator.transitions.length - 1} must fit variable range ${range}`);
+    }
+  }
 };
 
 // A later move may start at a place reached earlier in the session.
@@ -216,6 +239,8 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
       if (generator.set_eq) {
         validateExpressionDependencies(generator.set_eq, `generator ${generatorId} set_eq`, variableIds);
       }
+    } else {
+      validateGeneratorDraws(generatorId, generator, variableIds, simfile.variables[generator.variable]?.range);
     }
   }
 
