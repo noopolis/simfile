@@ -1,7 +1,10 @@
-export { drawPlanMap, type PlanMapDrawOptions } from "./draw.js";
+export { drawLabelPass, drawPlanMap, measureLabel, planLabels, type LabelPassOptions, type PlanMapDrawOptions } from "./draw.js";
 export { boundedFaces, deriveBlocks, planarGraph, type Bounds, type PlanarGraph } from "./faces.js";
 export { boxCorners, type Box, type Point, type Segment } from "./geometry.js";
-export { placeLabels, titleCase, uprightAngle, type LabelCandidate, type LabelRequest, type PlacedLabel } from "./labels.js";
+export {
+  alongPiece, aroundMark, labelPriority, placeLabels, titleCase, uprightAngle,
+  type LabelCandidate, type LabelInk, type LabelRequest, type LabelSet, type PlacedLabel,
+} from "./labels.js";
 export {
   buildPlanMap, trackBed,
   type MapPlace, type MapStop, type MapStreet, type MapStreetName, type PlanMapInput, type PlanMapLayout,

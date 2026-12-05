@@ -1,5 +1,5 @@
-import type { PlacedLabel } from "./labels.js";
-import { drawPlanMap, type PlanMapDrawOptions } from "./draw.js";
+import type { LabelSet } from "./labels.js";
+import { drawPlanMap, planLabels, type PlanMapDrawOptions } from "./draw.js";
 import type { PlanMapLayout } from "./layout.js";
 import { crisp, scaleBarFor, type MapView } from "./projection.js";
 import { planMapStyle } from "./style.js";
@@ -160,18 +160,22 @@ export const drawNorthArrow = (ctx: Ctx, x: number, y: number, font: string, siz
   ctx.restore();
 };
 
+const noLabels: LabelSet = { inks: new Map(), requests: [] };
+
 /**
- * Keeps the still part of the map in its own canvas and redraws it only
- * when the view, size, ratio or label setting changes, so playback draws
- * one image plus the moving marks each frame.
+ * Keeps the still part of the map in its own canvas, with its measured
+ * names, and redraws them only when the view, size, ratio or label setting
+ * changes, so playback draws one image, the moving marks and one label pass
+ * each frame.
  */
 export class PlanMapBase {
   private canvas: HTMLCanvasElement | OffscreenCanvas | undefined;
   private key = "";
   private layout: PlanMapLayout | undefined;
-  labels: PlacedLabel[] = [];
+  private labels: LabelSet = noLabels;
 
-  draw(target: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions): PlacedLabel[] {
+  /** Draws the still map and returns its names for the frame's label pass. */
+  draw(target: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions): LabelSet {
     const { dpr, height, view, width } = options;
     const key = [view.ox, view.oy, view.scale, width, height, dpr, options.labels, options.placeSuffix ?? 0].join("|");
     if (key !== this.key || layout !== this.layout || !this.canvas) {
@@ -184,7 +188,8 @@ export class PlanMapBase {
       if (this.canvas.height !== deviceH) this.canvas.height = deviceH;
       const ctx = this.canvas.getContext("2d") as CanvasRenderingContext2D;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.labels = drawPlanMap(ctx, layout, options);
+      drawPlanMap(ctx, layout, options);
+      this.labels = options.labels ? planLabels(ctx, layout, options) : noLabels;
       this.key = key;
       this.layout = layout;
     }

@@ -14,8 +14,10 @@ and the Apple and Google night styles.
   its bounded faces; `deriveBlocks` adds the map frame so outer land is a block.
 - `projection.ts`: pure. Plan metres (x right, y down) to CSS pixels, fit,
   pixel snapping, the scale bar step and zoom-scaled label sizes.
-- `labels.ts`: pure. Greedy, priority-ordered, collision-avoiding label
-  placement over rotated outlines; upright text; stop names.
+- `labels.ts`: pure. The one collision pass every name goes through, still
+  and moving: priorities (selected > places > stops > streets > vehicles >
+  walkers), spots around a mark and along a street piece, greedy placement
+  over rotated outlines on a grid; upright text; stop names.
 - `sites.ts`: pure. Where buildings may stand (a uniform grid of keep-outs)
   and the seeded generic buildings lining each street.
 - `layout.ts`: pure. `buildPlanMap` turns a `ViewerPlan`-shaped input into
@@ -23,7 +25,9 @@ and the Apple and Google night styles.
   buildings, track legs, shared platforms and street-name runs.
 - `style.ts`: the dark palette. The family accent is the transit line only.
 - `draw.ts`: Canvas 2D. Land, blocks, sidewalks, plazas, buildings, track bed,
-  cased streets, dashed paths, rails with sleepers, platforms and names.
+  cased streets, dashed paths, rails with sleepers and platforms; the still
+  names of a view (`planLabels`) and `drawLabelPass`, which places them with
+  the moving marks' names each frame and draws the winners.
 - `marks.ts`: Canvas 2D. Vehicles at true size, walker dots with halos,
   selection rings, scale bar, north arrow, and `PlanMapBase`, which caches the
   still map per view so playback draws one image plus the moving marks.

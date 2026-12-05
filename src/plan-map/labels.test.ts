@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { placeLabels, sharedName, titleCase, uprightAngle, type LabelRequest } from "./labels.js";
+import {
+  alongPiece, aroundMark, labelPriority, placeLabels, sharedName, titleCase, uprightAngle, type LabelRequest,
+} from "./labels.js";
 
 const viewport = { height: 200, width: 300 };
 const label = (id: string, priority: number, spots: Array<[number, number, number?]>, width = 40): LabelRequest => ({
@@ -62,4 +64,45 @@ describe("label placement", () => {
     assert.equal(sharedName(["Market East", "Market West"]), "Market");
     assert.equal(sharedName(["West", "East"]), "West");
   });
+
+  it("ranks the selected item over places, stops, streets, vehicles and walkers in one pass", () => {
+    const order = ["selected", "place", "stop", "street", "vehicle", "walker"] as const;
+    for (let i = 0; i < order.length; i += 1) assert.ok(i === 0 || labelPriority[order[i - 1]!] > labelPriority[order[i]!]);
+    // Every kind wants the same spot; each has one fallback, stacked down the screen.
+    const requests = order.map((kind, i) => label(kind, labelPriority[kind], [[150, 20], [150, 40 + i * 20]]));
+    const placed = placeLabels(requests, viewport);
+    assert.deepEqual(placed.map((p) => [p.id, p.y]), [
+      ["selected", 20], ["place", 60], ["stop", 80], ["street", 100], ["vehicle", 120], ["walker", 140],
+    ]);
+  });
+
+  it("slides a street name along its road to a free spot and keeps it on the road's angle", () => {
+    const along = alongPiece(20, 100, 220, 100, 40);
+    assert.equal(along[0]!.x, 120);
+    assert.ok(along.every((c) => c.y === 100 && c.angle === 0 && c.x - 20 >= 20 + 3 && c.x + 20 <= 220 - 3));
+    const placed = placeLabels([
+      label("place:hall", labelPriority.place, [[120, 100]], 50),
+      { candidates: along, height: 10, id: "street:main", priority: labelPriority.street, width: 40 },
+    ], viewport);
+    const street = placed.find((p) => p.id === "street:main")!;
+    assert.ok(Math.abs(street.x - 120) >= 45, `slid clear of the place name, at ${street.x}`);
+    assert.deepEqual(alongPiece(0, 0, 30, 0, 40), [], "no room on a piece shorter than the name");
+  });
+
+  it("moves a walker name around its dot when a street name holds the spot, and hides it when all are taken", () => {
+    const street = label("street:main", labelPriority.street, [[100, 100]], 120);
+    const spots = aroundMark(100, 108, 3, 20, 10);
+    assert.equal(spots.length, 6);
+    const placed = placeLabels([street, { candidates: spots, height: 10, id: "walker:ana", priority: labelPriority.walker, width: 20 }], viewport);
+    const walker = placed.find((p) => p.id === "walker:ana")!;
+    assert.ok(walker.y > 108, "below the dot, clear of the street name above it");
+    const crowded = placeLabels([
+      label("street:wide", labelPriority.street, [[100, 108]], 180),
+      label("street:under", labelPriority.street, [[100, 124]], 180),
+      label("street:over", labelPriority.street, [[100, 92]], 180),
+      { candidates: spots, height: 10, id: "walker:ana", priority: labelPriority.walker, width: 20 },
+    ], viewport, [], 1);
+    assert.equal(crowded.find((p) => p.id === "walker:ana"), undefined);
+  });
 });
+

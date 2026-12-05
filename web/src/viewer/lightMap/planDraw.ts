@@ -1,6 +1,7 @@
 import {
-  boxCorners, drawNorthArrow, drawRing, drawScaleBar, drawVehicle, drawWalkers, planMapStyle, scaleBarFor,
-  type Point, type WalkerState,
+  aroundMark, boxCorners, drawLabelPass, drawNorthArrow, drawRing, drawScaleBar, drawVehicle, drawWalkers, labelPriority,
+  measureLabel, planMapStyle, scaleBarFor,
+  type LabelInk, type LabelRequest, type Point, type WalkerState,
 } from "../../../../src/plan-map/index.js";
 import { toScreen } from "./lightCamera.js";
 import type { LightDrawInput } from "./lightDraw.js";
@@ -49,16 +50,24 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
     [[barRight - bar.px - 4, barBase - 22], [barRight + 4, barBase - 22], [barRight + 4, barBase + 4], [barRight - bar.px - 4, barBase + 4]],
     [[barRight - 16, barBase - 62], [barRight + 4, barBase - 62], [barRight + 4, barBase - 30], [barRight - 16, barBase - 30]],
   ];
-  const labels = plan.base.draw(ctx, plan.layout, {
+  const still = plan.base.draw(ctx, plan.layout, {
     dpr,
     fonts: { mono: theme.mono, sans: theme.sans },
     height: viewport.height,
     labels: showLabels,
-    obstacles,
     placeSuffix: countRoom,
     view: camera,
     width: viewport.width,
   });
+  // Names of moving marks join the still names in one collision pass at the end.
+  const moving: LabelRequest[] = [];
+  const inks = new Map<string, LabelInk>();
+  const markFont = `500 10px ${theme.mono}`;
+  const nameMark = (id: string, text: string, priority: number, color: string, candidates: (w: number, h: number) => LabelRequest["candidates"]) => {
+    const size = measureLabel(ctx, text, markFont);
+    moving.push({ candidates: candidates(size.width, size.height), height: size.height, id, priority, width: size.width });
+    inks.set(id, { color, font: markFont, spacing: "0px", text });
+  };
 
   const places: Array<LightHitTargets["places"][number]> = scene.places.map((place) => {
     const corners = placeCorners(input, place);
@@ -72,14 +81,6 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
     }
     return { id: place.id, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   });
-  ctx.font = `500 10px ${theme.mono}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  for (const label of labels) {
-    if (!label.id.startsWith("place:")) continue;
-    const count = frame.occupancy.get(label.id.slice("place:".length)) ?? 0;
-    haloText(ctx, String(count), label.x + label.width / 2 - countRoom + 6, label.y + 0.5, count > 0 ? theme.accentHi : theme.faint);
-  }
 
   const dense = frame.bodies.length > batchedPlanBodyLimit;
   const bodies: Array<LightHitTargets["bodies"][number]> = frame.bodies.map((body) => {
@@ -108,12 +109,15 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
     drawVehicle(ctx, target.x, target.y, -body.heading, target.halfLength * 2, target.halfWidth * 2,
       { body: palette.body, ...(selected ? { selected: theme.accentHi } : {}) });
     if (showLabels && frame.bodies.length <= 40) {
-      ctx.font = `500 10px ${theme.mono}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "alphabetic";
       const riders = body.riders ? ` · ${body.riders} aboard` : "";
-      const lift = Math.max(target.halfWidth, target.halfLength * Math.abs(Math.sin(body.heading))) + 7;
-      haloText(ctx, `${body.label}${riders}`, target.x, target.y - lift, theme.sub);
+      const reachY = Math.max(target.halfWidth, target.halfLength * Math.abs(Math.sin(body.heading))) + 3;
+      const reachX = Math.max(target.halfWidth, target.halfLength * Math.abs(Math.cos(body.heading))) + 4;
+      nameMark(`vehicle:${body.nodeId ?? body.id}`, `${body.label}${riders}`, labelPriority.vehicle, theme.sub, (w, h) => [
+        { angle: 0, x: target.x, y: target.y - reachY - h / 2 },
+        { angle: 0, x: target.x, y: target.y + reachY + h / 2 },
+        { angle: 0, x: target.x + reachX + w / 2, y: target.y },
+        { angle: 0, x: target.x - reachX - w / 2, y: target.y },
+      ]);
     }
   });
 
@@ -129,17 +133,31 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
   });
   drawWalkers(ctx, actorXY, states, radius);
   if (showLabels && count <= planNameLimit) {
-    ctx.font = `500 10px ${theme.mono}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
     frame.actors.forEach((actor, index) => {
+      // The selected or hovered walker carries the console's tag instead of a plain name.
       if (actor.placeId !== undefined || actor.id === selectedId || actor.id === input.hover?.id) return;
-      haloText(ctx, actor.label, actorXY[index * 2]! + radius + 4, actorXY[index * 2 + 1]! - radius - 3, theme.sub);
+      nameMark(`walker:${actor.id}`, actor.label, labelPriority.walker, theme.sub,
+        (w, h) => aroundMark(actorXY[index * 2]!, actorXY[index * 2 + 1]!, radius, w, h));
     });
   }
   const actorIds = frame.actors.map((actor) => actor.id);
   const selectedIndex = actorIds.indexOf(selectedId);
   if (selectedIndex >= 0) drawRing(ctx, actorXY[selectedIndex * 2]!, actorXY[selectedIndex * 2 + 1]!, radius + 4, theme.accentHi);
+
+  const placed = drawLabelPass(ctx, [still, { inks, requests: moving }], {
+    height: viewport.height,
+    obstacles,
+    selected: scene.places.some((place) => place.id === selectedId) ? `place:${selectedId}` : `vehicle:${selectedId}`,
+    width: viewport.width,
+  });
+  ctx.font = markFont;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const label of placed) {
+    if (!label.id.startsWith("place:")) continue;
+    const occupants = frame.occupancy.get(label.id.slice("place:".length)) ?? 0;
+    haloText(ctx, String(occupants), label.x + label.width / 2 - countRoom + 6, label.y + 0.5, occupants > 0 ? theme.accentHi : theme.faint);
+  }
 
   drawScaleBar(ctx, camera, barRight, barBase, dpr, `500 10px ${theme.mono}`);
   drawNorthArrow(ctx, barRight - 6, barBase - 42, `600 9px ${theme.sans}`);

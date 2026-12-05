@@ -1,5 +1,8 @@
 import { boxCorners, type Box, type Point } from "./geometry.js";
-import { placeLabels, uprightAngle, type LabelCandidate, type LabelRequest, type PlacedLabel } from "./labels.js";
+import {
+  alongPiece, labelPriority, placeLabels,
+  type LabelCandidate, type LabelInk, type LabelRequest, type LabelSet, type PlacedLabel,
+} from "./labels.js";
 import { trackBed, type PlanMapLayout } from "./layout.js";
 import { labelSize, mapToScreen, type MapView } from "./projection.js";
 import { SIDEWALK } from "./sites.js";
@@ -11,8 +14,6 @@ export interface PlanMapDrawOptions {
   readonly height: number;
   /** Draw place, street and stop names. */
   readonly labels: boolean;
-  /** Screen outlines names must stay clear of, such as a scale bar. */
-  readonly obstacles?: ReadonlyArray<readonly Point[]>;
   /** Extra width a place name reserves after itself, for a count drawn later. */
   readonly placeSuffix?: number;
   readonly style?: PlanMapStyle;
@@ -161,117 +162,138 @@ const drawNetwork = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOption
   ctx.stroke();
 };
 
-const textBox = (ctx: Ctx, text: string, font: string, spacing: string): { height: number; width: number } => {
+/** Measures a label as it will be drawn, letter spacing included. */
+export const measureLabel = (ctx: Ctx, text: string, font: string, spacing = "0px"): { height: number; width: number } => {
   ctx.font = font;
   if ("letterSpacing" in ctx) (ctx as { letterSpacing: string }).letterSpacing = spacing;
   const metrics = ctx.measureText(text);
   return { height: metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent + 2, width: metrics.width };
 };
 
-interface LabelInk {
-  readonly color: string;
-  readonly font: string;
-  readonly spacing: string;
-  readonly text: string;
-}
-
-const placeLabelsFor = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions, style: PlanMapStyle, fonts: PlanMapFonts) => {
+/**
+ * The still names of a plan at one view: places, stops and streets, each
+ * with its candidate spots, ready for the one collision pass every frame
+ * runs with the moving marks' names.
+ */
+export const planLabels = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions): LabelSet => {
+  const style = options.style ?? planMapStyle;
+  const fonts = options.fonts ?? defaultPlanMapFonts;
   const { view } = options;
   const s = view.scale;
   const requests: LabelRequest[] = [];
   const inks = new Map<string, LabelInk>();
+  const suffix = options.placeSuffix ?? 0;
   const placeFont = `600 ${labelSize(s, 9.5).toFixed(1)}px ${fonts.sans}`;
   for (const place of layout.places) {
     const text = place.label.toUpperCase();
-    const size = textBox(ctx, text, placeFont, "0.09em");
-    const width = size.width + (options.placeSuffix ?? 0);
+    const size = measureLabel(ctx, text, placeFont, "0.09em");
+    const width = size.width + suffix;
     const [cx, cy] = mapToScreen(view, place.box.cx, place.box.cy);
     const corners = boxCorners(place.box).map(([x, y]) => mapToScreen(view, x, y));
     const top = Math.min(...corners.map((c) => c[1]));
     const bottom = Math.max(...corners.map((c) => c[1]));
     const left = Math.min(...corners.map((c) => c[0]));
     const right = Math.max(...corners.map((c) => c[0]));
-    const fitsInside = right - left >= width + 8 && bottom - top >= size.height + 4 && !place.square;
+    const inside = place.square || (right - left >= width + 8 && bottom - top >= size.height + 4);
     const candidates: LabelCandidate[] = [
-      ...(fitsInside ? [{ angle: 0, x: cx, y: cy }] : []),
-      ...(place.square ? [{ angle: 0, x: cx, y: cy }] : []),
+      ...(inside ? [{ angle: 0, x: cx, y: cy }] : []),
       { angle: 0, x: cx, y: top - size.height / 2 - 3 },
       { angle: 0, x: cx, y: bottom + size.height / 2 + 3 },
       { angle: 0, x: right + width / 2 + 5, y: cy },
       { angle: 0, x: left - width / 2 - 5, y: cy },
     ];
-    requests.push({ candidates, height: size.height, id: `place:${place.id}`, priority: 30, width });
-    inks.set(`place:${place.id}`, { color: style.placeText, font: placeFont, spacing: "0.09em", text });
+    requests.push({ candidates, height: size.height, id: `place:${place.id}`, priority: labelPriority.place, width });
+    inks.set(`place:${place.id}`, { color: style.placeText, font: placeFont, shift: -suffix / 2, spacing: "0.09em", text });
   }
   const streetFont = `500 ${labelSize(s, 9).toFixed(1)}px ${fonts.sans}`;
   for (const street of layout.streetNames) {
-    const size = textBox(ctx, street.name, streetFont, "0.02em");
-    const candidates: LabelCandidate[] = [];
-    for (const piece of street.pieces) {
+    const size = measureLabel(ctx, street.name, streetFont, "0.02em");
+    const candidates = street.pieces.flatMap((piece) => {
       const [ax, ay] = mapToScreen(view, piece.a[0], piece.a[1]);
       const [bx, by] = mapToScreen(view, piece.b[0], piece.b[1]);
-      const length = Math.hypot(bx - ax, by - ay);
-      if (length < size.width + 6) continue;
-      const angle = uprightAngle(Math.atan2(by - ay, bx - ax));
-      for (const t of [0.5, 0.3, 0.7]) candidates.push({ angle, x: ax + (bx - ax) * t, y: ay + (by - ay) * t });
-    }
-    requests.push({ candidates, height: size.height, id: `street:${street.name}`, priority: 20, width: size.width });
+      return alongPiece(ax, ay, bx, by, size.width);
+    });
+    requests.push({ candidates, height: size.height, id: `street:${street.name}`, priority: labelPriority.street, width: size.width });
     inks.set(`street:${street.name}`, { color: style.streetText, font: streetFont, spacing: "0.02em", text: street.name });
   }
   const stopFont = `500 ${labelSize(s, 8.5).toFixed(1)}px ${fonts.mono}`;
   for (const stop of layout.stops) {
-    const size = textBox(ctx, stop.label, stopFont, "0.02em");
+    const size = measureLabel(ctx, stop.label, stopFont, "0.02em");
     const corners = boxCorners(stop.platform).map(([x, y]) => mapToScreen(view, x, y));
     const [cx, cy] = mapToScreen(view, stop.platform.cx, stop.platform.cy);
     const reach = Math.max(...corners.map((c) => Math.abs(c[1] - cy))) + size.height / 2 + Math.max(4, trackBed * s + 3);
     const side = Math.max(...corners.map((c) => Math.abs(c[0] - cx))) + size.width / 2 + 6;
+    const id = `stop:${stop.ids.join("+")}`;
     requests.push({
       candidates: [{ angle: 0, x: cx, y: cy + reach }, { angle: 0, x: cx, y: cy - reach }, { angle: 0, x: cx + side, y: cy }, { angle: 0, x: cx - side, y: cy }],
       height: size.height,
-      id: `stop:${stop.ids.join("+")}`,
-      priority: 25,
+      id,
+      priority: labelPriority.stop,
       width: size.width,
     });
-    inks.set(`stop:${stop.ids.join("+")}`, { color: style.lineHi, font: stopFont, spacing: "0.02em", text: stop.label });
+    inks.set(id, { color: style.lineHi, font: stopFont, spacing: "0.02em", text: stop.label });
   }
-  return { inks, placed: placeLabels(requests, options, options.obstacles) };
+  return { inks, requests };
 };
 
+export interface LabelPassOptions {
+  readonly height: number;
+  readonly obstacles?: ReadonlyArray<readonly Point[]>;
+  /** The label of the selected item, which wins over every other name. */
+  readonly selected?: string;
+  readonly style?: PlanMapStyle;
+  readonly width: number;
+}
+
 /**
- * Draws the still part of a city plan: land, blocks, sidewalks, plazas,
- * buildings, the track bed, cased streets, dashed paths, rails with
- * sleepers, platforms and, when asked, every name that has room. Returns
- * where each name went so callers can hang live counts off them.
+ * The one collision pass for every name on the map, still and moving:
+ * selected item, then places, stops, streets, vehicles and walkers. Losers
+ * take their next free spot or stay hidden. Draws the winners with a halo
+ * and returns where they went.
  */
-export const drawPlanMap = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions): PlacedLabel[] => {
+export const drawLabelPass = (ctx: Ctx, sets: readonly LabelSet[], options: LabelPassOptions): PlacedLabel[] => {
   const style = options.style ?? planMapStyle;
-  const fonts = options.fonts ?? defaultPlanMapFonts;
-  ctx.save();
-  drawGround(ctx, layout, options, style);
-  drawNetwork(ctx, layout, options, style);
-  if (!options.labels) {
-    ctx.restore();
-    return [];
+  const inks = new Map<string, LabelInk>();
+  const requests: LabelRequest[] = [];
+  for (const set of sets) {
+    for (const [id, ink] of set.inks) inks.set(id, ink);
+    for (const request of set.requests) {
+      requests.push(request.id === options.selected ? { ...request, priority: labelPriority.selected } : request);
+    }
   }
-  const { inks, placed } = placeLabelsFor(ctx, layout, options, style, fonts);
+  const placed = placeLabels(requests, options, options.obstacles);
+  ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   for (const label of placed) {
-    const ink = inks.get(label.id)!;
+    const ink = inks.get(label.id);
+    if (!ink) continue;
     ctx.save();
     ctx.translate(label.x, label.y);
     ctx.rotate(label.angle);
     ctx.font = ink.font;
     if ("letterSpacing" in ctx) (ctx as { letterSpacing: string }).letterSpacing = ink.spacing;
-    const shift = label.id.startsWith("place:") ? -(options.placeSuffix ?? 0) / 2 : 0;
     ctx.strokeStyle = style.halo;
     ctx.lineWidth = 3;
-    ctx.strokeText(ink.text, shift, 0.5);
+    ctx.strokeText(ink.text, ink.shift ?? 0, 0.5);
     ctx.fillStyle = ink.color;
-    ctx.fillText(ink.text, shift, 0.5);
+    ctx.fillText(ink.text, ink.shift ?? 0, 0.5);
     ctx.restore();
   }
   ctx.restore();
   return placed;
+};
+
+/**
+ * Draws the still part of a city plan: land, blocks, sidewalks, plazas,
+ * buildings, the track bed, cased streets, dashed paths, rails with
+ * sleepers and platforms. Names go through `drawLabelPass`.
+ */
+export const drawPlanMap = (ctx: Ctx, layout: PlanMapLayout, options: PlanMapDrawOptions): void => {
+  const style = options.style ?? planMapStyle;
+  ctx.save();
+  drawGround(ctx, layout, options, style);
+  drawNetwork(ctx, layout, options, style);
+  ctx.restore();
 };
