@@ -1,6 +1,6 @@
 import { angle } from "../kernel/course.js";
 import { degrees, distance, normalHeading, type MapGraph, type Position } from "./map-graph.js";
-import { mapError, type IssuePath } from "./map-model.js";
+import { mapError, NEAR_METRES, type IssuePath } from "./map-model.js";
 
 export type Station = [number, number, number, number, number];
 export type Gate = [number, number];
@@ -195,7 +195,7 @@ export const locateGates = (graph: MapGraph, path: readonly Station[], nodes: re
         ((point[0] - a[1]) * span[0]! + (point[1] - a[2]) * span[1]! + (point[2] - a[3]) * span[2]!) / length2)) : 0;
       const near: Position = [a[1] + span[0]! * t, a[2] + span[1]! * t, a[3] + span[2]! * t];
       const progress = a[0] + (b[0] - a[0]) * t;
-      if (progress > after && distance(near, point) <= 0.03) {
+      if (progress > after && distance(near, point) <= NEAR_METRES) {
         after = progress;
         return [progress, node] as Gate;
       }

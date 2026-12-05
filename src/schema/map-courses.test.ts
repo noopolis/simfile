@@ -25,6 +25,13 @@ describe("map lowering: courses", () => {
     assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("a")!, graph.names.get("z")!)), ["a", "up", "z"]);
   });
 
+  it("switches to the lower node number when a later, equal way is found", () => {
+    // p settles first (9 m away) and reaches z at 14 m; q (10 m away, lower node number) ties at 14 m.
+    const graph = graphOf({ a: [0, 0], p: [9, 0], q: [6, -8], z: [6, -4] }, ["a - p - z", "a - q - z"]);
+    assert.ok(graph.names.get("q")! < graph.names.get("p")!);
+    assert.deepEqual(named(graph, shortestWay(graph, graph.names.get("a")!, graph.names.get("z")!)), ["a", "q", "z"]);
+  });
+
   it("returns nothing when no way leads there", () => {
     const graph = graphOf({ a: [0, 0], b: [1, 0], c: [5, 0] }, ["a > b", "c > b"]);
     assert.equal(shortestWay(graph, graph.names.get("a")!, graph.names.get("c")!), undefined);
@@ -40,6 +47,14 @@ describe("map lowering: courses", () => {
     const path: [number, number, number, number, number][] = [[0, 0, 0, 0, 0], [0.5, 8, 0, 0, 0], [1, 0, 0, 0, 3.14]];
     assert.deepEqual(locateGates(graph, path, [1, 2, 1], ["via"]), [[0.25, 1], [0.5, 2], [0.75, 1]]);
     assert.throws(() => locateGates(graph, path, [2, 0, 2], ["via"]), /point c is not on the path after progress 1/u);
+  });
+
+  it("finds a point within 3 centimetres of the path and no farther", () => {
+    const path: [number, number, number, number, number][] = [[0, 0, 0, 0, 0], [1, 10, 0, 0, 0]];
+    const near = graphOf({ a: [0, 0], b: [5, 0.02], c: [10, 0] }, ["a - b - c"]);
+    assert.deepEqual(locateGates(near, path, [1], ["via"]), [[0.5, 1]]);
+    const off = graphOf({ a: [0, 0], b: [5, 0.05], c: [10, 0] }, ["a - b - c"]);
+    assert.throws(() => locateGates(off, path, [1], ["via"]), /point b is not on the path/u);
   });
 
   it("derives a service course along the ways with headings from the longer segment", () => {

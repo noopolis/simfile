@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { lineMap, mapWorld, refusesWith } from "./map.test-helper.js";
+import { collection, line, lineMap, mapWorld, point, refusesWith } from "./map.test-helper.js";
 import { parseSimfileSource } from "./parse.js";
 
 const ways = (list: string) => mapWorld(`map:
@@ -107,8 +107,11 @@ describe("map validation: the map itself", () => {
   });
 
   it("asks for the map file text when it was not provided", () => {
-    refusesWith(mapWorld("map: ./street.geojson"), ["map"],
-      "map file ./street.geojson was not provided; pass its text in files[\"./street.geojson\"]");
+    const message = "map file ./street.geojson was not provided; pass its text in files[\"./street.geojson\"]";
+    refusesWith(mapWorld("map: ./street.geojson"), ["map"], message);
+    // Only the caller's own keys count, never ones inherited through the object's prototype.
+    const inherited = Object.create({ "./street.geojson": collection(point("a", [0, 0]), point("b", [5, 0]), line([[0, 0], [5, 0]])) });
+    refusesWith(mapWorld("map: ./street.geojson"), ["map"], message, inherited);
   });
 });
 
