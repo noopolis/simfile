@@ -7,8 +7,12 @@ import { fileURLToPath } from "node:url";
 
 import { stableStringify } from "../ledger/stable.js";
 import { parseSimfileSource } from "../schema/parse.js";
-import { navigationWalkGraph, walkBetweenNodes, walkTicks } from "./derived-walk.js";
+import { navigationWalkGraph, resolveThrough, walkBetweenNodes, walkTicks } from "./derived-walk.js";
+import type { AgendaObservation, Notice } from "./goal-types.js";
+import type { PlannerObservation } from "./route-planner.js";
+import { createSimfileTraceSession } from "./trace-session.js";
 import { runSimfileTrace } from "./trace-run.js";
+import type { QueuedGoAct, RuntimeTraceEvent } from "./types.js";
 
 // door -> corner is 30 m and corner -> till 40 m: a 70 m walk from home to the shop.
 const world = ({ places = "{ home: { at: door }, shop: { at: till } }", movement = "movement: { walk_speed: 1.5 }",
@@ -105,5 +109,87 @@ describe("worlds without derived walking", () => {
     const town = { "./town.geojson": await read("examples/small-town/town.geojson") };
     assert.equal(digest(await read("fixtures/maps/small-town-routes/Simfile"), town),
       "843bd782ea4546e82ccaa38c53fcb9cc24754b4fe7f02e3133265d7fd120aa20");
+  });
+});
+
+// One minute a tick, 1 m/s. Straight to work is 400 m (7 ticks); by the market 447 m (8); by the
+// park 721 m (13); by the market and then the park 1168 m (20), so after the market the park costs
+// twelve minutes more.
+const WAYS = (goal = "", extra = "") => `simfile_version: "0.1"
+name: waypoints
+clock: { seed: way-1, tick: 1s, sim_per_tick: 1m }
+places: { home: { at: door }, work: { at: desk }, market: { at: stall }, park: { at: bench } }
+presence: { ana: home, bo: home }
+movement: { walk_speed: 1 }
+map:
+  points: { door: [0, 0], desk: [400, 0], stall: [200, 100], bench: [200, -300] }
+  ways: [door - desk, door - stall - desk, door - bench - desk]
+routes:
+  cart: { from: home, to: work, travel_ticks: 3, mode: cart }
+${extra}
+policies:
+  seeker: { kind: goal_seeker, modes: { cart: 0 } }
+actors:
+  ana: { policy: agent, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] } }
+  bo: { policy: seeker, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work${goal} }] }
+`;
+const goAct = (at_tick: number, input: QueuedGoAct["input"], act_id = `ana-${at_tick}`): QueuedGoAct =>
+  ({ at_tick, act_id, action: "affordance:go", input, actor: "ana", principal_id: "agent:ana" });
+const left = (events: readonly RuntimeTraceEvent[], actor: string) => events.find((event) => event.kind === "presence.left" && event.actor === actor)!.payload as { tick: number; through?: string[] };
+const arrived = (events: readonly RuntimeTraceEvent[], actor: string) =>
+  (events.filter((event) => event.kind === "presence.arrived" && event.actor === actor).at(-1)!.payload as { tick: number }).tick;
+
+describe("waypoints", () => {
+  it("passes required waypoints in order, and the walker is told as it passes each", () => {
+    const world = createSimfileTraceSession(parseSimfileSource(WAYS()).simfile, { runId: "ways", seed: "way-1", ticks: 30 });
+    world.ingestWorldActs([goAct(1, { to: "work", through: ["market", "park"] })]);
+    const events: RuntimeTraceEvent[] = [];
+    while (world.nextTick < world.ticks) events.push(...world.step().events);
+    assert.deepEqual(left(events, "ana").through, ["market", "park"]);
+    assert.equal(arrived(events, "ana"), 21, "the market, then the park, then work: 20 ticks");
+    const agenda = world.observe("ana", "sense:agenda");
+    assert.ok(agenda.ok);
+    const passed = (agenda.observation as AgendaObservation & { notices: Notice[] }).notices.filter((notice) => notice.kind === "here.passed");
+    assert.deepEqual(passed.map((notice) => notice.place), ["market", "park"]);
+  });
+
+  it("skips a soft waypoint that costs more than its detour, and takes it otherwise", () => {
+    const run = (detour: string) => runSimfileTrace(parseSimfileSource(WAYS(`, through: [market, { at: park, detour: ${detour} }]`)).simfile,
+      { runId: "ways", seed: "way-1", ticks: 40 }).events;
+    const skipped = run("11m"), taken = run("13m");
+    assert.deepEqual([left(skipped, "bo").through, arrived(skipped, "bo") - left(skipped, "bo").tick], [["market"], 8]);
+    assert.deepEqual([left(taken, "bo").through, arrived(taken, "bo") - left(taken, "bo").tick], [["market", "park"], 20]);
+  });
+
+  it("settles soft waypoints in order against the required ones", () => {
+    const lengths: Record<string, number> = { "": 10, a: 14, b: 12, "a,b": 16, c: 30, "a,c": 31 };
+    const via = (places: readonly string[]) => lengths[places.join()];
+    assert.deepEqual(resolveThrough([{ at: "a", detour: "4s" }, "b"], 1, via), ["a", "b"], "a costs 4 beside b, within its detour");
+    assert.deepEqual(resolveThrough([{ at: "a", detour: "3s" }, "b"], 1, via), ["b"]);
+    assert.deepEqual(resolveThrough([{ at: "a", detour: "3s" }, { at: "c", detour: "1s" }], 1, via), [], "a costs 4 alone; c is not reached");
+    assert.deepEqual(resolveThrough([{ at: "a", detour: "4s" }, { at: "c", detour: "17s" }], 1, via), ["a", "c"]);
+  });
+
+  it("refuses waypoints it cannot walk", () => {
+    const world = createSimfileTraceSession(parseSimfileSource(WAYS()).simfile, { runId: "ways", seed: "way-1", ticks: 5 });
+    const results = world.ingestWorldActs([goAct(1, { to: "work", through: ["moon"] }, "a"), goAct(1, { to: "work", route: "cart", through: ["park"] }, "b"),
+      goAct(1, { to: "work", through: [] }, "c"), goAct(1, { to: "work", through: [{ at: "park" } as never] }, "d")]);
+    assert.deepEqual(results.map((result) => result.code), ["unknown_place", "unknown_route", "invalid_input", "invalid_input"]);
+    assert.throws(() => parseSimfileSource(WAYS(", through: [moon]")), /bo goal 0 passes unknown place moon/u);
+  });
+
+  it("lets a planner answer through waypoints, soft ones weighed on what it knows", () => {
+    const planned = WAYS("", "instruments: { planner: { kind: route_planner, refresh: 5m } }")
+      .replace("ana: { policy: agent, grants: { senses: [sense:agenda, sense:here]", "ana: { policy: agent, grants: { senses: [sense:agenda, sense:here, sense:instrument/planner]");
+    const world = createSimfileTraceSession(parseSimfileSource(planned).simfile, { runId: "ways", seed: "way-1", ticks: 5 });
+    world.step();
+    const ask = (detour: string) => {
+      const result = world.observe("ana", "sense:instrument/planner", undefined, { to: "work", through: ["market", { at: "park", detour }] });
+      assert.ok(result.ok);
+      const { legs, duration } = (result.observation as PlannerObservation).answer!;
+      return [legs.map((leg) => [leg.way, leg.through]), duration / 60];
+    };
+    assert.deepEqual(ask("11m"), [[["walk", ["market"]]], 8]);
+    assert.deepEqual(ask("13m"), [[["walk", ["market", "park"]]], 20]);
   });
 });

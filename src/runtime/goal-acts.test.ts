@@ -56,7 +56,7 @@ describe("go acts that cannot start", () => {
 
   it("refuses unknown and reserved input keys, and actors without affordance:go", () => {
     const session = createSimfileTraceSession(parseSimfileSource(world(agents)).simfile, { runId: "w", seed: "ways-1", ticks: 10 });
-    const results = session.ingestWorldActs([go("ana", 1, { to: "work", through: ["shed"] }), go("bo", 1, { to: "work", lookup: "l-1" }),
+    const results = session.ingestWorldActs([go("ana", 1, { to: "work", through: [{ at: "shed" }] }), go("bo", 1, { to: "work", lookup: "l-1" }),
       go("cy", 1, { to: "work", speed: 3 }), go("eve", 1, { to: "work" })]);
     assert.deepEqual(results.map((result) => result.code), ["invalid_input", "invalid_input", "invalid_input", "not_authorized"]);
   });
@@ -117,6 +117,8 @@ describe("notices and habit", () => {
     const source = world(actors).replace("desk: [600, 0],", "mid: [300, 0], desk: [600, 0],")
       .replace("ways: [door - desk, shed - hut]", "ways: [door - mid, { chain: mid - desk, section: bridge }, shed - hut]")
       .replace("  lane: { from: home, to: work, travel_ticks: 40, walk: { from: door, to: desk } }\n", "")
+      // With no other way to work, she waits at the closure instead of turning back.
+      .replace("routes:\n  cart: { from: home, to: work, travel_ticks: 25, mode: cart }\n", "routes: {}\n")
       .replace("presence:", "navigation: { changes: [{ tick: 535, section: bridge, closed: true }, { tick: 555, section: bridge, closed: false }] }\npresence:");
     const trace = runSimfileTrace(parseSimfileSource(source).simfile, { runId: "w", seed: "ways-1", ticks: 2 * 1440 });
     const morning = trace.events.filter((event) => event.kind === "presence.left" && (event.payload as { place: string }).place === "home")
