@@ -34,7 +34,7 @@ export interface Frame {
   bodies: Record<string, BodyFrame>;
 }
 
-type CreateWorld = (source: string, options: { runId: string; ticks: number; seed?: string }) => BrowserWorldSession;
+type CreateWorld = (source: string, options: { runId: string; ticks: number; seed?: string; files?: Record<string, string> }) => BrowserWorldSession;
 
 const payloadPose = (event: RuntimeTraceEvent | undefined, key: string): Pose[] | Pose | undefined =>
   event && event.payload && typeof event.payload === 'object' && !Array.isArray(event.payload)
@@ -53,6 +53,7 @@ export class LiveWorld {
     private readonly source: string,
     private readonly geometry: Geometry,
     readonly ticks: number,
+    private readonly files: Record<string, string> = {},
   ) {
     this.reset();
   }
@@ -62,7 +63,7 @@ export class LiveWorld {
   }
 
   reset(seed?: string): void {
-    this.session = this.create(this.source, { runId: 'live', ticks: this.ticks, seed });
+    this.session = this.create(this.source, { runId: 'live', ticks: this.ticks, seed, files: this.files });
     this.frames.length = 0;
     this.byId.clear();
     this.lastWalker = { ...this.geometry.starts };

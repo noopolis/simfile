@@ -1,26 +1,27 @@
-// Draws one moment of the live world on a 2D canvas, top down: x to the right, z down.
+// Draws one moment of the live world as a city plan, top down: x to the right, z down.
+// The plan itself (blocks, streets, buildings, track, names) is the console's own
+// renderer; this file adds the walkers and the tram on top.
+import {
+  buildPlanMap, drawRing, drawVehicle, drawWalkers, fitMapView, mapToScreen, planMapStyle, PlanMapBase,
+  type MapView, type PlanMapLayout, type WalkerState,
+} from '../../../../../src/plan-map/index.ts';
 import type { Geometry, Pose } from './geometry';
 import { poseAt, type Frame } from './world';
 
 export type Selection = { kind: 'walker' | 'body'; id: string } | undefined;
+export type View = MapView;
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-export interface View {
-  scale: number;
-  ox: number;
-  oz: number;
-}
+export const layoutFor = (geometry: Geometry): PlanMapLayout => buildPlanMap(geometry.plan);
 
 export const fitView = (geometry: Geometry, width: number, height: number): View => {
   const { minX, maxX, minZ, maxZ } = geometry.bounds;
-  const pad = 22;
-  const scale = Math.min((width - pad * 2) / (maxX - minX), (height - pad * 2) / (maxZ - minZ));
-  return { scale, ox: (width - (maxX - minX) * scale) / 2 - minX * scale, oz: (height - (maxZ - minZ) * scale) / 2 - minZ * scale };
+  return fitMapView({ minX: minX - 4, maxX: maxX + 4, minY: minZ - 10, maxY: maxZ + 8 }, width, height, 6);
 };
 
 export const toScreen = (view: View, p: Pose | [number, number]): [number, number] =>
-  p.length === 4 ? [view.ox + p[0] * view.scale, view.oz + p[2] * view.scale] : [view.ox + p[0] * view.scale, view.oz + p[1] * view.scale];
+  p.length === 4 ? mapToScreen(view, p[0], p[2]) : mapToScreen(view, p[0], p[1]);
 
 export interface Placed {
   walkers: Record<string, [number, number]>;
@@ -41,104 +42,62 @@ export const place = (view: View, frame: Frame, f: number): Placed => {
   return { walkers, bodies };
 };
 
-export const drawWorld = (ctx: CanvasRenderingContext2D, geometry: Geometry, view: View, frame: Frame, placed: Placed, selection: Selection): void => {
-  const ink = css('--ink'), sub = css('--sub'), faint = css('--faint'), line2 = css('--line-2'), sig = css('--sig'), sigHi = css('--sig-hi');
-  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+export interface Canvas {
+  base: PlanMapBase;
+  dpr: number;
+  height: number;
+  layout: PlanMapLayout;
+  width: number;
+}
 
-  // Walkable streets as dark bands with a faint kerb, then the tram track bed and its rail.
-  for (const [stroke, w, extra] of [[line2, 3, 1.5], ['#050608', 3, 0]] as const) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = Math.max(2.5, w * view.scale) + extra;
-    ctx.beginPath();
-    for (const [a, b] of geometry.links) {
-      ctx.moveTo(...toScreen(view, geometry.nodes[a]!));
-      ctx.lineTo(...toScreen(view, geometry.nodes[b]!));
-    }
-    ctx.stroke();
-  }
-  for (const [stroke, w] of [['#08090b', 2.6], [sig, 0.18]] as const) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = Math.max(1, w * view.scale);
-    for (const line of geometry.lines) for (const stop of line.stops) {
-      ctx.beginPath();
-      stop.path.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, toScreen(view, p)));
-      ctx.stroke();
-    }
-  }
+export const drawWorld = (ctx: CanvasRenderingContext2D, canvas: Canvas, geometry: Geometry, view: View, frame: Frame, placed: Placed, selection: Selection): void => {
+  const sans = css('--sans') || 'system-ui', mono = css('--mono') || 'ui-monospace';
+  canvas.base.draw(ctx, canvas.layout, { dpr: canvas.dpr, fonts: { mono, sans }, height: canvas.height, labels: true, view, width: canvas.width });
+  const style = planMapStyle;
 
-  ctx.font = `500 9.5px ${css('--mono')}`;
+  // The tram at its true size, along its heading, with its rider count.
+  ctx.font = `500 9.5px ${mono}`;
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  // Stops: a tick on the rail and the stop id.
-  ctx.fillStyle = faint;
-  for (const line of geometry.lines) for (const stop of line.stops) {
-    const [x, y] = toScreen(view, stop.path[0]!);
-    ctx.fillRect(x - 1, y - 5, 2, 10);
-  }
-  // Places: labels above the street on the north side, below it on the south side.
-  const midY = toScreen(view, [0, (geometry.bounds.minZ + geometry.bounds.maxZ) / 2])[1];
-  for (const placeInfo of Object.values(geometry.places)) {
-    if (!placeInfo.at) continue;
-    const [x, y] = toScreen(view, placeInfo.at);
-    if (placeInfo.square) {
-      ctx.fillStyle = css('--panel-2');
-      ctx.beginPath();
-      ctx.arc(x, y, 7 * view.scale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = sub;
-    ctx.textAlign = 'center';
-    ctx.fillText(placeInfo.label.toUpperCase(), x, y + (placeInfo.square ? 0 : y > midY ? 14 : -14));
-  }
-
-  // Bodies: a rounded box along its heading, with the rider count.
   for (const [id, { at, heading }] of Object.entries(placed.bodies)) {
     const size = geometry.bodies[id]?.size ?? [4, 2, 2];
-    const len = size[0] * view.scale, wid = Math.max(6, size[2] * view.scale * 1.6);
-    ctx.save();
-    ctx.translate(at[0], at[1]);
-    ctx.rotate(heading);
-    ctx.fillStyle = selection?.kind === 'body' && selection.id === id ? sigHi : sig;
-    ctx.beginPath();
-    ctx.roundRect(-len / 2, -wid / 2, len, wid, 3);
-    ctx.fill();
-    ctx.restore();
+    const length = Math.max(14, size[0] * view.scale);
+    const width = Math.max(4, size[2] * view.scale);
+    const selected = selection?.kind === 'body' && selection.id === id;
+    drawVehicle(ctx, at[0], at[1], heading, length, width, { body: style.line, ...(selected ? { selected: style.lineHi } : {}) });
     const riders = frame.bodies[id]?.passengers.length ?? 0;
     if (riders) {
-      ctx.fillStyle = ink;
-      ctx.textAlign = 'center';
-      ctx.fillText(String(riders), at[0], at[1] - wid / 2 - 8);
+      const [x, y] = [at[0], at[1] - width / 2 - 9];
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = style.halo;
+      ctx.strokeText(`${riders} aboard`, x, y);
+      ctx.fillStyle = style.lineHi;
+      ctx.fillText(`${riders} aboard`, x, y);
     }
   }
 
-  // Walkers: ink dots while moving, hollow while waiting, dim at a place.
-  for (const [id, [x, y]] of Object.entries(placed.walkers)) {
-    const walker = frame.walkers[id]!;
+  // Walkers: dots with a soft halo, coloured by what they are doing.
+  const ids = Object.keys(placed.walkers);
+  const xy = ids.flatMap((id) => placed.walkers[id]!);
+  const states: WalkerState[] = ids.map((id) => {
+    const state = frame.walkers[id]!.state;
+    return state === 'waiting' ? 'waiting' : state === 'walking' ? 'moving' : 'home';
+  });
+  const radius = Math.max(2.4, Math.min(4, view.scale * 0.55));
+  drawWalkers(ctx, xy, states, radius);
+  ctx.font = `500 9.5px ${mono}`;
+  ctx.textAlign = 'left';
+  ids.forEach((id, i) => {
     const selected = selection?.kind === 'walker' && selection.id === id;
-    ctx.beginPath();
-    ctx.arc(x, y, selected ? 4.5 : 3.5, 0, Math.PI * 2);
-    if (walker.state === 'waiting') {
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = walker.state === 'home' ? sub : ink;
-      ctx.fill();
-    }
-    if (selected) {
-      ctx.strokeStyle = sigHi;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, 9, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (selected || walker.state !== 'home') {
-      ctx.fillStyle = selected ? sigHi : sub;
-      ctx.textAlign = 'left';
-      ctx.fillText(id, x + 7, y - 7);
-    }
-  }
+    if (selected) drawRing(ctx, xy[i * 2]!, xy[i * 2 + 1]!, radius + 4, style.lineHi);
+    if (!selected && states[i] === 'home') return;
+    const [x, y] = [xy[i * 2]! + radius + 4, xy[i * 2 + 1]! - radius - 4];
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = style.halo;
+    ctx.strokeText(id, x, y);
+    ctx.fillStyle = selected ? style.lineHi : '#c6ccd5';
+    ctx.fillText(id, x, y);
+  });
 };
 
 /** The walker or body under a screen point, if any. */

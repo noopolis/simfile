@@ -3,14 +3,14 @@
 // The numbers come from `scripts/landing/facts.ts`, which runs the tram-street
 // example through the engine when the site builds.
 import { createBrowserWorld } from 'simfile/browser';
-import source from '../../../../examples/tram-street/Simfile?raw';
 import dialogue from '../../../../examples/jungian-dialogue/Simfile?raw';
 import { parseSimfileSource } from '../../../../src/schema/parse.ts';
 import { landingFacts } from '../../scripts/landing/facts';
+import { example } from '../../scripts/landing/live/example';
 import { readGeometry } from '../../scripts/landing/live/geometry';
 
-const geometry = readGeometry(source);
-const facts = landingFacts(createBrowserWorld, source, { places: geometry.places, rules: geometry.rules });
+const geometry = readGeometry(example.source, example.files);
+const facts = landingFacts(createBrowserWorld, example, { places: geometry.places, rules: geometry.rules });
 const [first, again, other] = facts.runs;
 const strip = (perTick: number[], mark?: number) => {
   const max = Math.max(1, ...perTick);

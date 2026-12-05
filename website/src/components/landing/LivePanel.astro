@@ -1,22 +1,41 @@
 ---
-// The live world: the example Simfile beside the engine running it, an activity
-// strip with one bar per tick, and the event at the cursor with its causes.
-// `scripts/landing/live/` loads `simfile/browser` and steps this exact file.
-import source from '../../../../examples/tram-street/Simfile?raw';
-import { yamlLine } from './highlight';
-const lines = source.trimEnd().split('\n');
-const SOURCE_URL = 'https://github.com/noopolis/simfile/blob/main/examples/tram-street/Simfile';
+// The live world: the example Simfile (and its map file, one tab over) beside the
+// engine running it, an activity strip with one bar per tick, and the event at the
+// cursor with its causes. `scripts/landing/live/` loads `simfile/browser` and steps
+// these exact files.
+import { example } from '../../scripts/landing/live/example';
+import { jsonLine, yamlLine } from './highlight';
+const files = example.shown.map((file, index) => ({
+  ...file,
+  index,
+  lines: file.text.trimEnd().split('\n'),
+  highlight: file.name.endsWith('.geojson') ? jsonLine : yamlLine,
+  url: `https://github.com/noopolis/simfile/blob/main/${file.path}`,
+}));
 ---
 <section id="world" class="live" data-live aria-label="A Simfile world running live in this page">
   <div class="live-stage">
-    <div class="live-file">
+    <div class="live-file" data-files>
       <div class="live-head">
-        <a href={SOURCE_URL} rel="noopener">examples/tram-street/Simfile</a>
-        <span class="dot" data-dot aria-hidden="true"></span>
+        <div class="file-tabs" role="tablist" aria-label="Files of the example">
+          {files.map((file) => (
+            <button type="button" role="tab" id={`file-tab-${file.index}`} aria-controls={`file-pane-${file.index}`}
+              aria-selected={file.index === 0 ? 'true' : 'false'} tabindex={file.index === 0 ? 0 : -1} data-tab={file.index}>{file.name}</button>
+          ))}
+        </div>
+        <span class="file-meta">
+          {files.map((file) => (
+            <a href={file.url} rel="noopener" data-file-link={file.index} hidden={file.index !== 0} aria-label={`${file.path} on GitHub`}>source ↗</a>
+          ))}
+          <span class="dot" data-dot aria-hidden="true"></span>
+        </span>
       </div>
-      <pre data-yaml aria-label="The tram-street Simfile">{lines.map((text, i) => (
-        <span class="source-line" data-line={i}><span class="n" aria-hidden="true">{i + 1}</span><Fragment set:html={yamlLine(text)} /></span>
-      ))}</pre>
+      {files.map((file) => (
+        <pre id={`file-pane-${file.index}`} role="tabpanel" aria-labelledby={`file-tab-${file.index}`} data-pane={file.index}
+          data-yaml={file.index === 0 ? '' : undefined} hidden={file.index !== 0} tabindex="0">{file.lines.map((text, i) => (
+          <span class="source-line" data-line={i}><span class="n" aria-hidden="true">{i + 1}</span><Fragment set:html={file.highlight(text)} /></span>
+        ))}</pre>
+      ))}
     </div>
     <div class="live-map">
       <canvas data-canvas aria-label="Map of the street: walkers, tram stops and the tram" role="img"></canvas>

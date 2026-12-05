@@ -1,8 +1,9 @@
 // The live panel: loads the real engine, steps the tram-street world as the page
 // plays it, draws it, and answers "what caused this?" from recorded cause ids.
-import source from '../../../../../examples/tram-street/Simfile?raw';
+import { PlanMapBase } from '../../../../../src/plan-map/index.ts';
 import { causeChain, clockText, describeEvent, ruleInputs, type Names } from './causes';
-import { drawWorld, fitView, hitTest, place, type Placed, type Selection, type View } from './draw';
+import { drawWorld, fitView, hitTest, layoutFor, place, type Canvas, type Placed, type Selection, type View } from './draw';
+import { example } from './example';
 import { readGeometry, type Geometry } from './geometry';
 import { LiveWorld } from './world';
 import type { RuntimeTraceEvent } from 'simfile/browser';
@@ -19,18 +20,38 @@ const tickOf = (event: RuntimeTraceEvent) => {
   return typeof p?.tick === 'number' ? p.tick : undefined;
 };
 
+/** The file tabs: the Simfile, and the map file it references. Arrow keys move between them. */
+function fileTabs(root: HTMLElement): void {
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+  const show = (index: number, focus = false) => tabs.forEach((tab, i) => {
+    const on = i === index;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    root.querySelector<HTMLElement>(`[data-pane="${i}"]`)!.hidden = !on;
+    root.querySelector<HTMLElement>(`[data-file-link="${i}"]`)!.hidden = !on;
+    if (on && focus) tab.focus();
+  });
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => show(i));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') show((i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length, true);
+    });
+  });
+}
+
 export function livePanel(): void {
   const root = document.querySelector<HTMLElement>('[data-live]');
   if (!root) return;
+  fileTabs(root);
   const status = el(root, 'status');
-  const geometry = readGeometry(source);
+  const geometry = readGeometry(example.source, example.files);
   let started = false;
   const observer = new IntersectionObserver((entries) => {
     if (!entries.some((e) => e.isIntersecting) || started) return;
     started = true;
     observer.disconnect();
     import('simfile/browser')
-      .then(({ createBrowserWorld }) => run(root, geometry, new LiveWorld(createBrowserWorld, source, geometry, TICKS)))
+      .then(({ createBrowserWorld }) => run(root, geometry, new LiveWorld(createBrowserWorld, example.source, geometry, TICKS, example.files)))
       .catch((error: unknown) => { status.textContent = `the engine did not load: ${error instanceof Error ? error.message : String(error)}`; });
   }, { rootMargin: '200px' });
   observer.observe(root);
@@ -47,7 +68,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   const why = el(root, 'why');
   const yaml = el(root, 'yaml');
   const barsRoot = el(root, 'bars');
-  const lines = source.split('\n');
+  const lines = example.source.split('\n');
   el(root, 'status').innerHTML = '<span class="dot live"></span>live in this page';
   el(root, 'dot').classList.add('live');
   el(root, 'end').textContent = `tick ${TICKS - 1}`;
@@ -81,6 +102,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
   let playing = !reduced;
   let picked: Picked;
   let view: View = fitView(geometry, 1, 1);
+  const surface: Canvas = { base: new PlanMapBase(), dpr: 1, height: 1, layout: layoutFor(geometry), width: 1 };
   let placed: Placed = { walkers: {}, bodies: {} };
   let shownTick = -1, shownPick = '', restartAt = 0, last = performance.now();
 
@@ -93,6 +115,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Object.assign(surface, { dpr, height, width });
     view = fitView(geometry, width, height);
     shownTick = -1;
   };
@@ -187,7 +210,7 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
       fillBars();
     }
     placed = place(view, frame, f);
-    drawWorld(ctx, geometry, view, frame, placed, picked?.kind === 'event' ? undefined : picked);
+    drawWorld(ctx, surface, geometry, view, frame, placed, picked?.kind === 'event' ? undefined : picked);
     const pickKey = JSON.stringify(picked);
     if (k !== shownTick || pickKey !== shownPick) {
       bars[shownTick]?.classList.remove('now');

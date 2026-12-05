@@ -38,8 +38,14 @@ const tickOf = (event: RuntimeTraceEvent): number | undefined => {
   return typeof p?.tick === 'number' ? p.tick : undefined;
 };
 
-const runSeed = (create: CreateWorld, source: string, seed: string) => {
-  const world = create(source, { runId: 'landing', ticks: TICKS, seed });
+/** The example's text: the Simfile and the files it references, keyed as it writes them. */
+export interface ExampleSource {
+  source: string;
+  files: Record<string, string>;
+}
+
+const runSeed = (create: CreateWorld, { source, files }: ExampleSource, seed: string) => {
+  const world = create(source, { runId: 'landing', ticks: TICKS, seed, files });
   const events: RuntimeTraceEvent[] = [];
   const perTick: number[] = [];
   let tick = 0;
@@ -54,7 +60,7 @@ const runSeed = (create: CreateWorld, source: string, seed: string) => {
 };
 
 /** Runs the example with its own seed twice and with other seeds until one fills the market at another tick. */
-export const landingFacts = (create: CreateWorld, source: string, names: Names): LandingFacts => {
+export const landingFacts = (create: CreateWorld, source: ExampleSource, names: Names): LandingFacts => {
   const first = runSeed(create, source, 'tram-street-1');
   const again = runSeed(create, source, 'tram-street-1');
   const fills = (run: { events: RuntimeTraceEvent[] }) => {

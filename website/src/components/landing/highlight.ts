@@ -19,3 +19,9 @@ export const shell = (src: string): string =>
     .split('\n')
     .map((line) => (line.startsWith('$ ') ? `<span class="p">$</span>${line.slice(1)}` : `<span class="out">${line}</span>`))
     .join('\n');
+
+// One line of a JSON map file: keys muted, punctuation dim, values as they are.
+export const jsonLine = (src: string): string =>
+  escape(src)
+    .replace(/("[^"]*")(\s*:)|([{}\[\],:])/g, (m, key: string | undefined, colon: string | undefined, punct: string | undefined) =>
+      key ? `<span class="k">${key}</span><span class="p">${colon}</span>` : `<span class="p">${punct}</span>`);

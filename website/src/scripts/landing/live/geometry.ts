@@ -1,6 +1,9 @@
 // What the drawing needs from the Simfile, read with the engine's own parser (which
-// lowers its map): the walkable network, the service lines, the bodies and where each place is.
-import { parseSimfileSource } from '../../../../../src/schema/parse.ts';
+// lowers its map): the walkable network, the service lines, the bodies and where each place
+// is, plus the city plan the console draws, built by the same code the console uses.
+import { parseSimfileSource, readSimfileStreetNames } from '../../../../../src/schema/parse.ts';
+import { buildViewerPlan } from '../../../../../src/runtime/viewer-plan.ts';
+import type { PlanMapInput } from '../../../../../src/plan-map/index.ts';
 
 export type Pose = [number, number, number, number];
 
@@ -14,6 +17,7 @@ export interface Geometry {
   starts: Record<string, Pose>;
   rules: Record<string, string>;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  plan: PlanMapInput;
 }
 
 type Gates = [number, number][] | undefined;
@@ -29,8 +33,8 @@ const describeCondition = (when: unknown): string => {
   return 'its condition held';
 };
 
-export const readGeometry = (source: string): Geometry => {
-  const { simfile } = parseSimfileSource(source);
+export const readGeometry = (source: string, files: Record<string, string> = {}): Geometry => {
+  const { simfile } = parseSimfileSource(source, { files });
   const nodes = (simfile.navigation?.nodes ?? []) as Pose[];
   // Links a service course runs along are track, drawn with the lines; the rest is walkable.
   const track = new Set(Object.values(simfile.services ?? {}).flatMap((service) => service.stops.flatMap((stop) =>
@@ -73,8 +77,10 @@ export const readGeometry = (source: string): Geometry => {
 
   const xs = [...nodes.map((n) => n[0]), ...lines.flatMap((l) => l.stops.flatMap((s) => s.path.map((p) => p[0])))];
   const zs = [...nodes.map((n) => n[2]), ...lines.flatMap((l) => l.stops.flatMap((s) => s.path.map((p) => p[2])))];
+  const plan: PlanMapInput = buildViewerPlan(simfile, readSimfileStreetNames(source, { files }))
+    ?? { links: [], lines: [], nodes: [], places: [] };
   return {
-    nodes, links, lines, bodies, places, starts, rules,
+    nodes, links, lines, bodies, places, starts, rules, plan,
     agents: Object.keys(simfile.presence).sort(),
     bounds: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) },
   };
