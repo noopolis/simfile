@@ -19,53 +19,87 @@ places:
 
 presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: canal, gus: canal, eli: mill, hal: library }
 
-# Walkable network in metres: [x, y, z, heading]. Links are one-way, so streets list both directions.
+# The street in metres. Points are [x, z]; a way joins them with "-" (two-way) or ">" (one-way).
+map:
+  points:
+    # Doors and the market stalls.
+    oak-1: [25, 12]
+    oak-2: [35, 12]
+    elm-1: [85, 12]
+    elm-2: [95, 12]
+    canal-1: [25, 48]
+    canal-2: [35, 48]
+    mill-1: [95, 48]
+    library-door: [6, 10]
+    works-1: [108, 10]
+    works-2: [120, 10]
+    works-3: [114, 16]
+    stall-1: [54, 50]
+    stall-2: [66, 50]
+    stall-3: [57, 56]
+    stall-4: [63, 56]
+    # Lanes, corners and the two sidewalks either side of the tram.
+    oak-lane: [30, 12]
+    elm-lane: [90, 12]
+    canal-row: [30, 48]
+    mill-row: [90, 48]
+    library-corner: [6, 27]
+    oak-corner: [30, 27]
+    south-middle: [60, 27]
+    elm-corner: [90, 27]
+    works-corner: [114, 27]
+    canal-corner: [30, 33]
+    market-gate: [60, 33]
+    mill-corner: [90, 33]
+    square: [60, 44]
+    # The tram track: east along z 29, a loop at each end, west along z 31.
+    west-platform: [6, 29]
+    market-platform-east: [60, 29]
+    east-platform: [114, 29]
+    east-loop: [118, 30]
+    east-return: [114, 31]
+    market-platform-west: [60, 31]
+    west-return: [6, 31]
+    west-loop: [2, 30]
+  ways:
+    - library-door - library-corner - oak-corner - south-middle - elm-corner - works-corner
+    - canal-corner - market-gate - mill-corner
+    - oak-1 - oak-lane - oak-2
+    - elm-1 - elm-lane - elm-2
+    - canal-1 - canal-row - canal-2
+    - oak-lane - oak-corner - canal-corner - canal-row
+    - elm-lane - elm-corner - mill-corner - mill-row - mill-1
+    - south-middle - market-gate - square
+    - stall-1 - square - stall-2
+    - stall-3 - square - stall-4
+    - works-1 - works-corner - works-2
+    - works-corner - works-3
+    - west-platform > market-platform-east > east-platform > east-loop > east-return > market-platform-west > west-return > west-loop > west-platform
+
 navigation:
   foot_spacing: 0.65
-  nodes: [
-      [6, 0, 27, 0], [30, 0, 27, 0], [60, 0, 27, 0], [90, 0, 27, 0],
-      [114, 0, 27, 0], [30, 0, 33, 0], [60, 0, 33, 0], [90, 0, 33, 0],
-      [30, 0, 12, 0], [90, 0, 12, 0], [30, 0, 48, 0], [90, 0, 48, 0],
-      [25, 0, 12, 0], [35, 0, 12, 0], [85, 0, 12, 0], [95, 0, 12, 0],
-      [25, 0, 48, 0], [35, 0, 48, 0], [95, 0, 48, 0], [60, 0, 44, 0],
-      [54, 0, 50, 0], [66, 0, 50, 0], [57, 0, 56, 0], [63, 0, 56, 0],
-      [6, 0, 10, 0], [108, 0, 10, 0], [120, 0, 10, 0], [114, 0, 16, 0]
-    ]
-  links: [
-      [0, 1], [1, 0], [1, 2], [2, 1], [2, 3], [3, 2], [3, 4], [4, 3], [5, 6], [6, 5],
-      [6, 7], [7, 6], [1, 5], [5, 1], [2, 6], [6, 2], [3, 7], [7, 3], [1, 8], [8, 1],
-      [3, 9], [9, 3], [5, 10], [10, 5], [7, 11], [11, 7], [8, 12], [12, 8], [8, 13], [13, 8],
-      [9, 14], [14, 9], [9, 15], [15, 9], [10, 16], [16, 10], [10, 17], [17, 10], [11, 18], [18, 11],
-      [6, 19], [19, 6], [19, 20], [20, 19], [19, 21], [21, 19], [19, 22], [22, 19], [19, 23], [23, 19],
-      [0, 24], [24, 0], [4, 25], [25, 4], [4, 26], [26, 4], [4, 27], [27, 4]
-    ]
-  foot_starts: { ana: 12, dee: 13, bo: 14, fox: 15, cy: 16, gus: 17, eli: 18, hal: 24 }
+  foot_starts: { ana: oak-1, dee: oak-2, bo: elm-1, fox: elm-2, cy: canal-1, gus: canal-2, eli: mill-1, hal: library-door }
 
+# The tram's course comes from the track: each stop's leg runs along the ways to the next stop.
 services:
   line-1:
     mode: tram
     terminal: west
     stops:
-      - { id: west, dwell_ticks: 2, travel_ticks: 3, path: [[0, 6, 0, 29, 0], [1, 60, 0, 29, 0]] }
-      - { id: market-east, dwell_ticks: 1, travel_ticks: 3, path: [[0, 60, 0, 29, 0], [1, 114, 0, 29, 0]] }
-      - id: east
-        dwell_ticks: 2
-        travel_ticks: 3
-        path: [[0, 114, 0, 29, 0], [0.1, 118, 0, 30, 1.5708], [0.2, 114, 0, 31, 3.1416], [1, 60, 0, 31, 3.1416]]
-      - id: market-west
-        dwell_ticks: 1
-        travel_ticks: 3
-        path: [[0, 60, 0, 31, 3.1416], [0.8, 6, 0, 31, 3.1416], [0.9, 2, 0, 30, 4.7124], [1, 6, 0, 29, 6.2832]]
+      - { id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3 }
+      - { id: market-east, at: market-platform-east, dwell_ticks: 1, travel_ticks: 3 }
+      - { id: east, at: east-platform, dwell_ticks: 2, travel_ticks: 3 }
+      - { id: market-west, at: market-platform-west, dwell_ticks: 1, travel_ticks: 3 }
 
 bodies:
-  tram-1: { at: [6, 0, 29, 0], size: [18, 3, 2.4], service: { line: line-1, start: west } }
+  tram-1: { at: west-platform, size: [18, 3, 2.4], service: { line: line-1, start: west } }
 
 routes:
-  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { via: [[0, 12], [0.07, 8], [0.26, 1], [0.34, 5], [0.74, 6], [0.89, 19], [1, 20]] } }
-  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { via: [[0, 14], [0.07, 9], [0.26, 3], [0.34, 7], [0.74, 6], [0.89, 19], [1, 21]] } }
-  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { via: [[0, 17], [0.07, 10], [0.27, 5], [0.68, 6], [0.83, 19], [1, 22]] } }
-  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { via: [[0, 18], [0.07, 11], [0.27, 7], [0.68, 6], [0.83, 19], [1, 23]] } }
-  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { via: [[0, 15], [0.08, 9], [0.32, 3], [0.71, 4], [1, 26]] } }
+  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { via: [oak-1, oak-lane, oak-corner, canal-corner, market-gate, square, stall-1] } }
+  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { via: [elm-1, elm-lane, elm-corner, mill-corner, market-gate, square, stall-2] } }
+  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { via: [canal-2, canal-row, canal-corner, market-gate, square, stall-3] } }
+  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { via: [mill-1, mill-row, mill-corner, market-gate, square, stall-4] } }
+  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { via: [elm-2, elm-lane, elm-corner, works-corner, works-2] } }
   oak-works:
     from: oak
     to: works
@@ -77,8 +111,8 @@ routes:
       alight: east
       access_ticks: 6
       exit_ticks: 3
-      access: { via: [[0, 13], [0.1, 8], [0.4, 1], [1, 2]] }
-      exit: { via: [[0, 4], [1, 25]] }
+      access: { via: [oak-2, oak-lane, oak-corner, south-middle] }
+      exit: { via: [works-corner, works-1] }
   canal-library:
     from: canal
     to: library
@@ -90,8 +124,8 @@ routes:
       alight: west
       access_ticks: 6
       exit_ticks: 3
-      access: { via: [[0, 16], [0.1, 10], [0.4, 5], [1, 6]] }
-      exit: { via: [[0, 0], [1, 24]] }
+      access: { via: [canal-1, canal-row, canal-corner, market-gate] }
+      exit: { via: [library-corner, library-door] }
   library-works:
     from: library
     to: works
@@ -103,8 +137,8 @@ routes:
       alight: east
       access_ticks: 3
       exit_ticks: 2
-      access: { via: [[0, 24], [1, 0]] }
-      exit: { via: [[0, 4], [1, 27]] }
+      access: { via: [library-door, library-corner] }
+      exit: { via: [works-corner, works-3] }
 
 variables:
   minutes: { scope: global, initial: 0, range: 0..100 }
