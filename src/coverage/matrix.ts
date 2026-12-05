@@ -307,7 +307,7 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "route-planner" },
-    claim: "Ride legs come from the declared timetable (access, wait, ride, exit) and match the boarding and arrival of a rider who follows them; journeys change at places; expired and unknown lookups move without their cause.",
+    claim: "Ride legs come from the declared timetable (access, wait, ride, exit) and match the boarding and arrival of a rider who follows them; journeys change at places; an agent cites a lookup with its query, recomputed from its snapshot and bound to its asker and go; expired lookups move without their cause.",
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
     status: "implemented",
     evidence: "src/runtime/route-planner.test.ts"

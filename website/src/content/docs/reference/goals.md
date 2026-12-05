@@ -130,7 +130,10 @@ It works toward the open or coming goal with the earliest deadline that is
 somewhere else. For each way the map offers (declared routes in id order,
 then the derived walk, way id `walk`) its estimate is its habit for that way,
 which starts from the goal's `takes` (with its drawn error), else from the
-way's free-flow time. It picks the way whose estimate divided by
+way's free-flow time. `takes` is a belief about the trip as the actor
+usually makes it, by the way the map makes best for it; other ways are
+believed in proportion to the map, so a rule of thumb never makes every way
+look alike. It picks the way whose estimate divided by
 its mode preference is least, so a preferred tram can beat a quicker walk.
 It leaves when now is at least `by - estimate - margin`, never before the
 goal opens, and never more than `early` ahead. On arrival its habit moves
@@ -188,10 +191,10 @@ it `lost`.
 ## The go act
 
 `affordance:go` moves the actor along the one movement path rule moves use.
-Its input is `{to, route?, mode?, lookup?}` and nothing else. `route` is a way id: a
+Its input is `{to, route?, mode?, lookup?, query?}` and nothing else. `route` is a way id: a
 declared route's id, or `walk` for the walk derived from the map (so, in a world with
 policies, no route may be called `walk`). Without it, `mode` takes the first way of that
-mode, else the first way the map offers. `lookup` cites a [planner
+mode, else the first way the map offers. `lookup` and `query` cite a [planner
 answer](#recorded-lookups) the go follows. A policy returns it; an agent
 sends it. `through` is reserved for later and refused until then.
 
@@ -215,7 +218,8 @@ The act is ledgered as an agentic `world.act`, and the departure names it as
 its cause. Refused when queued: `not_authorized` (not an agent granted
 `affordance:go`), `invalid_input` (another key), `unknown_place`, and
 `unknown_route` (a route that does not reach the place); a `lookup` that is
-not a lookup id of a planner the agent is granted is `invalid_input`. Refused at its
+not a lookup id of a planner the agent is granted, or a `lookup` without its
+`query` (or the reverse), is `invalid_input`. Refused at its
 tick, with no event: `already_travelling`, `already_there`, `unknown_mode`
 and `no_way`. Simfile never wakes an agent and has no fallback for one: a
 silent agent stays where it is and its goal ends `goal.missed`.
@@ -271,7 +275,8 @@ is a notice to every actor granted the planner.
 **Queries.** A query is `{from?, to, arrive_by?, depart_at?, mode?}`: places,
 and times in simulated seconds. `from` defaults to where the asker stands;
 without `arrive_by` the journey leaves at `depart_at`, else now. `mode` keeps
-the journey to ways of that mode and walks. Other keys, unknown places, both
+the journey to ways of that mode and walks, and must be a mode of this
+world. Other keys, unknown places, both
 times, or a negative time are `invalid_input`.
 
 **Answers.** An answer is the journey that leaves last and still arrives by
@@ -288,8 +293,8 @@ draws from `SHA-256(run_seed:<instrument>:<snapshot>:<query hash>:0)`, so
 who else asked, and how often, changes nothing.
 
 An agent queries through `observe(actor, "sense:instrument/planner", since,
-input)`; the reading carries the snapshot and its `answer`, or `null` when no
-journey gets there.
+input)`; the reading carries the snapshot, its `answer` (or `null` when no
+journey gets there) and the canonical `query` to cite it with.
 
 ### Recorded lookups
 
@@ -297,8 +302,16 @@ A lookup that leads nowhere is never recorded. When a departure follows one
 (a `goal_seeker`'s act, or an agent's go naming it in `lookup`), the world
 first ledgers `instrument.answered` with the `query`, the `answer` and the
 `lookup`, caused by the snapshot's `instrument.published`, and the departure
-cites it as a cause and carries the `lookup`. A lookup id
-(`<instrument>:<snapshot>:<hash>`) holds until two snapshots later; a go
-citing an older one, or one the planner never answered, still moves, without
-the cause, and its result says `lookup_expired` or `unknown_lookup`. A planner
-keeps the answers of its last two snapshots only.
+cites it as a cause and carries the `lookup`.
+
+An agent cites an answer with its `lookup` id
+(`<instrument>:<snapshot>:<hash>`) and the canonical `query` its reading
+returned beside the answer. The world recomputes the answer from that query
+and the snapshot at the act's tick, never from what anyone else asked, so
+the same seed and acts always give the same ledger. The citation is the
+agent's own and must describe its go: a query with another actor's walking
+speed or spots, one that does not match its id, or an answer whose first leg
+does not go where the go goes by the way it names, is refused at its tick
+`lookup_mismatch`. A lookup holds until two snapshots later; a go citing an
+older one still moves, without the cause, and its result says
+`lookup_expired`.

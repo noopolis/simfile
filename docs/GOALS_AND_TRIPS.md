@@ -223,8 +223,11 @@ Connection Scan Algorithm for timetabled legs.
 ## Built (slice 3)
 
 **Rule of thumb.** A goal's `takes` is a duration or `{about, error}`; the
-`goal_seeker` (default `estimate: habit`) seeds the habit of every way to the
-goal from it, off by a uniform draw of up to `error` either way, keyed
+`goal_seeker` (default `estimate: habit`) takes it as its belief about the
+trip as it usually makes it (the way the map makes best for it, by free-flow
+time over mode preference) and believes every other way in proportion to the
+map's free-flow times, so a rule of thumb never makes all ways look alike.
+The belief is off by a uniform draw of up to `error` either way, keyed
 `run_seed:goal:<actor>:<goal>:thumb` (once per actor and goal, no day:
 a belief, not a daily mood). The agenda shows `takes` (in seconds) to agents
 too. Without `takes` the habit starts from the map's free-flow time, as in
@@ -281,15 +284,24 @@ Decisions the design left open:
   `instrument.published`. The departure cites it (after the agent's
   `world.act`, or the tick's `clock.sync`) and carries `lookup`.
 - **Lookup ids** are `<instrument>:<snapshot>:<first 16 hex of the query
-  hash>`. A planner keeps the answers of its current and previous snapshots,
-  at most 4,096 each. A go citing one it no longer holds still moves, without
-  the cause, and its act result carries `warning: lookup_expired`, or
-  `unknown_lookup` for one it never answered. A lookup id naming a planner
-  the agent is not granted is refused `invalid_input`. Mechanical acts carry
-  their answer, so retention never touches them.
+  hash>`. An agent cites one with the canonical `query` its observation
+  returned (`go` input `{lookup, query}`, both or neither); the world
+  recomputes the answer from that query and the lookup's snapshot at the
+  act's tick and never reads what anyone else asked, so the same seed and
+  acts give the same bytes. A citation is bound to its asker and its go: a
+  query whose walking speed or spots are not the actor's, a query that does
+  not hash to the id, or an answer whose first leg does not go where the go
+  goes by the way it names is refused at its tick `lookup_mismatch`. A
+  planner keeps its current and previous snapshots; a citation of an older
+  one still moves, without the cause, and its act result carries `warning:
+  lookup_expired`. A lookup id naming a planner the agent is not granted is
+  refused `invalid_input`. Answers are cached per snapshot, at most 256 per
+  asker; the cache only saves work. Mechanical acts carry their answer.
+- **Late planner users** ask for a journey leaving at the tick their act
+  lands, so they leave at the tick their answer departs.
+- **Queries** naming a mode no way in the world has are `invalid_input`.
 - **Agents** query through `observe(actor, sense, since?, input?)`, whose
-  "now" is the next tick, where an act would land. Replaying an agent's cited
-  lookup pins it from its `instrument.answered` (slice 6).
+  "now" is the next tick, where an act would land.
 
 ## On the way: delays and replanning
 
