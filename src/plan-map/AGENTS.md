@@ -1,0 +1,38 @@
+# Plan Map
+
+The city-plan renderer shared by the console's light map (`web/src/viewer/lightMap/`)
+and the live panel on simfile.org (`website/src/scripts/landing/live/`). Both
+import it by relative path; it is not a package entry. It draws a street network
+the way a dark web map does, after studying CARTO Dark Matter, OpenFreeMap dark
+and the Apple and Google night styles.
+
+## Structure
+
+- `geometry.ts`: pure. Points, segments, oriented boxes, distances, the
+  separating-axis overlap test and a seeded generator.
+- `faces.ts`: pure. A planar graph from street segments (crossings split) and
+  its bounded faces; `deriveBlocks` adds the map frame so outer land is a block.
+- `projection.ts`: pure. Plan metres (x right, y down) to CSS pixels, fit,
+  pixel snapping, the scale bar step and zoom-scaled label sizes.
+- `labels.ts`: pure. Greedy, priority-ordered, collision-avoiding label
+  placement over rotated outlines; upright text; stop names.
+- `sites.ts`: pure. Where buildings may stand (a uniform grid of keep-outs)
+  and the seeded generic buildings lining each street.
+- `layout.ts`: pure. `buildPlanMap` turns a `ViewerPlan`-shaped input into
+  roads, door and plaza paths, blocks, place footprints, plazas, generic
+  buildings, track legs, shared platforms and street-name runs.
+- `style.ts`: the dark palette. The family accent is the transit line only.
+- `draw.ts`: Canvas 2D. Land, blocks, sidewalks, plazas, buildings, track bed,
+  cased streets, dashed paths, rails with sleepers, platforms and names.
+- `marks.ts`: Canvas 2D. Vehicles at true size, walker dots with halos,
+  selection rings, scale bar, north arrow, and `PlanMapBase`, which caches the
+  still map per view so playback draws one image plus the moving marks.
+
+## Rules
+
+- Browser-safe: no Node builtins, no DOM beyond the canvas handed in.
+- Draw only what the plan records; generic buildings are decoration, seeded
+  from the network so the same map always draws the same city, and never
+  hit-tested.
+- Keep the pure modules tested beside them. Named exports only, files under
+  400 lines.

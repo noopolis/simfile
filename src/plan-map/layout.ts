@@ -1,0 +1,225 @@
+import { deriveBlocks, type Bounds } from "./faces.js";
+import { boxCorners, distance, type Box, type Point, type Segment } from "./geometry.js";
+import { sharedName, titleCase } from "./labels.js";
+import { BuildingSites, lineStreets, SIDEWALK } from "./sites.js";
+
+/** What a city plan needs, in plan metres (x right, y down): a `ViewerPlan` fits as is. */
+export interface PlanMapInput {
+  readonly lines: ReadonlyArray<{
+    readonly id: string;
+    readonly stops: ReadonlyArray<{ readonly at: Point; readonly id: string }>;
+    readonly track: ReadonlyArray<ReadonlyArray<Point>>;
+  }>;
+  readonly links: ReadonlyArray<{ readonly from: number; readonly to: number; readonly width: number }>;
+  readonly nodes: readonly Point[];
+  readonly places: ReadonlyArray<{ readonly at: Point; readonly id: string; readonly kind: "room" | "square"; readonly label: string }>;
+  /** Street names, when the map source gives them: each a named line through its points. */
+  readonly streets?: ReadonlyArray<{ readonly name: string; readonly points: readonly Point[] }>;
+}
+
+export interface MapStreet extends Segment {
+  readonly width: number;
+}
+
+export interface MapPlace {
+  readonly box: Box;
+  readonly id: string;
+  readonly label: string;
+  readonly square: boolean;
+}
+
+export interface MapStop {
+  readonly ids: readonly string[];
+  readonly label: string;
+  readonly platform: Box;
+}
+
+export interface MapStreetName {
+  readonly name: string;
+  /** Straight pieces between junctions, longest first: where the name may go. */
+  readonly pieces: readonly Segment[];
+}
+
+export interface PlanMapLayout {
+  readonly blocks: readonly Point[][];
+  readonly buildings: readonly Box[];
+  readonly frame: Bounds;
+  readonly paths: readonly MapStreet[];
+  readonly places: readonly MapPlace[];
+  readonly roads: readonly MapStreet[];
+  readonly stops: readonly MapStop[];
+  readonly streetNames: readonly MapStreetName[];
+  readonly tracks: ReadonlyArray<readonly Point[]>;
+}
+
+/** A dead-end spur this short is a footpath to a door, not a street. */
+const doorPath = 6;
+/** Half the width of the bed one track runs on, in metres. */
+export const trackBed = 1.7;
+const plazaReach = 12;
+const placeFrontage = 14;
+const placeDepth = 9;
+
+const plazaFor = (at: Point, nodes: readonly Point[]): Box => {
+  const near = nodes.filter((node) => distance(node, at) <= plazaReach);
+  const xs = [at[0], ...near.map((n) => n[0])];
+  const ys = [at[1], ...near.map((n) => n[1])];
+  const halfW = Math.max(7, (Math.max(...xs) - Math.min(...xs)) / 2 + 3);
+  const halfH = Math.max(7, (Math.max(...ys) - Math.min(...ys)) / 2 + 3);
+  return { angle: 0, cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, halfH, halfW };
+};
+
+const insideBox = (p: Point, box: Box): boolean => {
+  const dx = p[0] - box.cx;
+  const dy = p[1] - box.cy;
+  const c = Math.cos(box.angle);
+  const s = Math.sin(box.angle);
+  return Math.abs(dx * c + dy * s) <= box.halfW + 1e-9 && Math.abs(-dx * s + dy * c) <= box.halfH + 1e-9;
+};
+
+/**
+ * A building for a place: the spot nearest its door, searched on a one metre
+ * grid in both street orientations, that stands clear of every street, path
+ * and track. A place with no clear spot keeps a footprint on its door.
+ */
+const footprintFor = (at: Point, nearestAngle: number, sites: BuildingSites): Box => {
+  let best: Box | undefined;
+  let bestScore = Infinity;
+  for (let ring = 0; ring <= 18; ring += 1) {
+    for (let dx = -ring; dx <= ring; dx += 1) {
+      for (let dy = -ring; dy <= ring; dy += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+        for (const turn of [0, Math.PI / 2]) {
+          const box: Box = { angle: nearestAngle + turn, cx: at[0] + dx, cy: at[1] + dy, halfH: placeDepth / 2, halfW: placeFrontage / 2 };
+          const score = Math.hypot(dx, dy) + turn * 0.3;
+          if (score < bestScore && sites.fits(box, 1)) {
+            best = box;
+            bestScore = score;
+          }
+        }
+      }
+    }
+    if (best && bestScore <= ring) break;
+  }
+  return best ?? { angle: nearestAngle, cx: at[0], cy: at[1], halfH: placeDepth / 2, halfW: placeFrontage / 2 };
+};
+
+const nameRuns = (points: readonly Point[], junctions: ReadonlySet<string>): Segment[] => {
+  const pieces: Segment[] = [];
+  let start = points[0]!;
+  for (let i = 1; i < points.length; i += 1) {
+    const here = points[i]!;
+    const next = points[i + 1];
+    const turns = next !== undefined && Math.abs(Math.atan2(
+      (here[0] - start[0]) * (next[1] - here[1]) - (here[1] - start[1]) * (next[0] - here[0]),
+      (here[0] - start[0]) * (next[0] - here[0]) + (here[1] - start[1]) * (next[1] - here[1]),
+    )) > 0.2;
+    if (next === undefined || turns || junctions.has(`${here[0]},${here[1]}`)) {
+      pieces.push({ a: start, b: here });
+      start = here;
+    }
+  }
+  return pieces;
+};
+
+/** Lays out a city plan from a street network: blocks, streets, paths, tracks, stops and buildings. */
+export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
+  const { nodes } = input;
+  const degree = nodes.map(() => 0);
+  const seen = new Set<string>();
+  const links = input.links.filter((link) => {
+    const key = link.from < link.to ? `${link.from}:${link.to}` : `${link.to}:${link.from}`;
+    if (seen.has(key) || !nodes[link.from] || !nodes[link.to] || link.from === link.to) return false;
+    seen.add(key);
+    degree[link.from]! += 1;
+    degree[link.to]! += 1;
+    return true;
+  });
+  const plazas = input.places.filter((place) => place.kind === "square").map((place) => ({ box: plazaFor(place.at, nodes), place }));
+  const roads: MapStreet[] = [];
+  const paths: MapStreet[] = [];
+  for (const link of links) {
+    const a = nodes[link.from]!;
+    const b = nodes[link.to]!;
+    const inPlaza = (p: Point) => plazas.some(({ box }) => insideBox(p, box));
+    const deadEnd = degree[link.from] === 1 ? a : degree[link.to] === 1 ? b : undefined;
+    const path = (deadEnd !== undefined && (distance(a, b) <= doorPath || inPlaza(deadEnd))) || (inPlaza(a) && inPlaza(b));
+    (path ? paths : roads).push({ a, b, width: link.width });
+  }
+  const tracks = input.lines.flatMap((line) => line.track.filter((leg) => leg.length > 1).map((leg) => [...leg]));
+
+  const everything = [...nodes, ...tracks.flat()];
+  const xs = everything.map((p) => p[0]);
+  const ys = everything.map((p) => p[1]);
+  const [minX, maxX, minY, maxY] = everything.length
+    ? [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    : [-10, 10, -10, 10];
+  // A wide frame, so the land reaches past the screen edge at a fitted view.
+  const pad = Math.max(30, Math.max(maxX - minX, maxY - minY) * 0.35);
+  const frame: Bounds = { maxX: maxX + pad, maxY: maxY + pad, minX: minX - pad, minY: minY - pad };
+  const blocks = deriveBlocks(roads, frame);
+
+  const sites = new BuildingSites(frame);
+  for (const road of roads) sites.keepClear(road, road.width / 2 + SIDEWALK);
+  for (const path of paths) sites.keepClear(path, 0.7);
+  for (const leg of tracks) for (let i = 1; i < leg.length; i += 1) sites.keepClear({ a: leg[i - 1]!, b: leg[i]! }, trackBed + 0.9);
+  for (const { box } of plazas) sites.keepPlaza(boxCorners(box));
+
+  const streetsNear = (at: Point): number => {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (const road of [...roads, ...paths]) {
+      const d = Math.min(distance(road.a, at), distance(road.b, at), distance([(road.a[0] + road.b[0]) / 2, (road.a[1] + road.b[1]) / 2], at));
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = Math.atan2(road.b[1] - road.a[1], road.b[0] - road.a[0]);
+      }
+    }
+    return best;
+  };
+  const places: MapPlace[] = [];
+  for (const place of input.places) {
+    const plaza = plazas.find((candidate) => candidate.place === place);
+    if (plaza) {
+      places.push({ box: plaza.box, id: place.id, label: place.label, square: true });
+      continue;
+    }
+    const box = footprintFor(place.at, streetsNear(place.at), sites);
+    sites.add(box);
+    places.push({ box, id: place.id, label: place.label, square: false });
+  }
+  const buildings = lineStreets(roads, sites, nodes.flat());
+
+  const stops: MapStop[] = [];
+  for (const line of input.lines) {
+    line.stops.forEach((stop, index) => {
+      const incoming = line.track[(index - 1 + line.track.length) % line.track.length] ?? [];
+      const behind = [...incoming].reverse().find((p) => distance(p, stop.at) > 0.5);
+      const ahead = (line.track[index] ?? []).find((p) => distance(p, stop.at) > 0.5) ?? [stop.at[0] + 1, stop.at[1]];
+      // A stop sits on the straight side of a turn: take whichever track segment at it is longer.
+      const useBehind = behind !== undefined && distance(behind, stop.at) >= distance(ahead, stop.at);
+      const angle = useBehind ? Math.atan2(stop.at[1] - behind[1], stop.at[0] - behind[0]) : Math.atan2(ahead[1] - stop.at[1], ahead[0] - stop.at[0]);
+      // Platforms stand on the right of the direction of travel.
+      const platform: Box = { angle, cx: stop.at[0] - Math.sin(angle) * 1, cy: stop.at[1] + Math.cos(angle) * 1, halfH: 0.55, halfW: 4.5 };
+      const shared = stops.find((other) => distance([other.platform.cx, other.platform.cy], [platform.cx, platform.cy]) < 3);
+      if (shared) {
+        const ids = [...shared.ids, stop.id];
+        stops[stops.indexOf(shared)] = { ...shared, ids, label: sharedName(ids.map(titleCase)) };
+      } else {
+        stops.push({ ids: [stop.id], label: titleCase(stop.id), platform });
+      }
+    });
+  }
+
+  const junctions = new Set(nodes.filter((_, i) => degree[i]! >= 3).map((n) => `${n[0]},${n[1]}`));
+  const byName = new Map<string, Segment[]>();
+  for (const street of input.streets ?? []) {
+    if (street.points.length < 2) continue;
+    byName.set(street.name, [...byName.get(street.name) ?? [], ...nameRuns(street.points, junctions)]);
+  }
+  const streetNames = [...byName].map(([name, pieces]) => ({
+    name,
+    pieces: pieces.sort((p, q) => distance(q.a, q.b) - distance(p.a, p.b)),
+  }));
+  return { blocks, buildings, frame, paths, places, roads, stops, streetNames, tracks };
+};
