@@ -13,11 +13,13 @@ local metres, with named Points for doors, stalls, benches, waiting spots and
 platforms, and LineStrings for the ways between them. The streets are two-way;
 the tram ring is one way (`"oneway": true`), with enough points on each corner
 to curve. Ways may carry a `name`; the maps on simfile.org print it along the
-street. A walk names where it starts and ends and takes the shortest way
-between them, and each tram stop names its platform; Simfile derives the
-tram's course along the track, curves included. The
-[movement reference](https://simfile.org/reference/navigation/#maps) has the
-grammar.
+street. Places stand at points (`market` at `stall-1`), and walks need no
+route: each takes the shortest way from where the walker stands to where it
+is going, at `movement.walk_speed` or the walker's own speed under `actors`.
+Only the three tram rides are routes. Each tram stop names its platform;
+Simfile derives the tram's course along the track, curves included. The
+[movement reference](https://simfile.org/reference/navigation/#walks-without-routes)
+has the rules.
 
 The world is pure YAML with no `dynamics` module, so the same file runs in a
 web page through `simfile/browser`. It is the live world on

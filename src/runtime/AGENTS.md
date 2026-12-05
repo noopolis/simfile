@@ -51,6 +51,12 @@ the equivalence and opt-in scaling tests.
 - `expression.ts` evaluates the closed arithmetic `eq` subset.
 - `numeric.ts` is the shared `RangeSpec`/`clampAndRound` primitive used by both
   `trace-run.ts` and `rule-actions.ts`.
+- `derived-walk.ts` derives walks for moves no declared route serves: the
+  map's shortest way between where each rider stands at the two places, its
+  time the length over the rider's `walk_speed` rounded up to whole ticks, a
+  party at its slowest member's pace. `trace-compile.ts` exposes it through the
+  `travel` resolver: a named route, else a declared route for the pair, else
+  a derived walk. A world with no walking speed derives nothing.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and
   `variableScopes` (declared scope per variable) — both consumed by

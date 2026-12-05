@@ -41,11 +41,13 @@ services:
       - { id: library, at: library-platform, dwell_ticks: 1, travel_ticks: 2 }
       # ...
 
-routes:
-  oak-market: { from: oak, to: market, travel_ticks: 12, walk: { from: oak-1, to: stall-1 } }
+places:
+  market: { label: Market, kind: square, at: stall-1 }
+
+movement: { walk_speed: 1.55 }   # metres per second
 ```
 
-A walk names its ends and takes the shortest way between them. Simfile derives the tram's course along its track, curves included, and lowers the map to the navigation network the engine runs. A small map can also be written inline. See [maps](https://simfile.org/reference/navigation/#maps).
+A walk needs no route: it takes the shortest way from where a walker stands to the place's point, at the walker's speed. Simfile derives the tram's course along its track, curves included, and lowers the map to the navigation network the engine runs. A small map can also be written inline. See [maps](https://simfile.org/reference/navigation/#maps).
 
 Run it again and the ledger is byte for byte the same. Add `--seed another-seed` and the market fills at a different tick. The same file runs live on [simfile.org](https://simfile.org), in the browser, through `simfile/browser`.
 

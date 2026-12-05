@@ -33,7 +33,7 @@ export type CoverageStatus =
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
   | { kind: "primitive"; primitive: CoveragePrimitive }
-  | { kind: "authoring"; form: "map" };
+  | { kind: "authoring"; form: "map" | "derived-walking" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -213,5 +213,26 @@ export const matrix: CoverageRow[] = [
     specRef: "docs/DESIGN.md#authoring-surface",
     status: "implemented",
     evidence: "src/browser/browserMap.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "derived-walking" },
+    claim: "A walk derived from place points and a walking speed takes the way and travel time of the hand-written route it replaces and runs byte for byte like it; a declared route for the pair still wins.",
+    specRef: "docs/GOALS_AND_TRIPS.md#derived-routing-and-travel-time",
+    status: "implemented",
+    evidence: "src/runtime/derived-walk.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "derived-walking" },
+    claim: "Worlds that declare no walking speed run byte-identical to the engine before derived walking.",
+    specRef: "docs/GOALS_AND_TRIPS.md#derived-routing-and-travel-time",
+    status: "implemented",
+    evidence: "src/runtime/derived-walk.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "derived-walking" },
+    claim: "`examples/small-town` and `fixtures/maps/tram-street` drop their walk-only routes and keep every event and sample but the route name.",
+    specRef: "docs/GOALS_AND_TRIPS.md#build-order",
+    status: "implemented",
+    evidence: "src/browser/smallTownExample.test.ts"
   }
 ];
