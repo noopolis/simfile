@@ -56,7 +56,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 });
 
 export const simfileEventKinds = [
-  "clock.sync", "presence.arrived", "presence.left", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
+  "clock.sync", "presence.arrived", "presence.left", "presence.rerouted", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
   "world.message", "world.dm", "world.act", "marker.seen", "goal.met", "goal.late", "goal.missed",
   "instrument.published", "instrument.answered",
 ] as const;

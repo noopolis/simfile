@@ -1,0 +1,46 @@
+simfile_version: "0.1"
+name: reroute
+# The bridge on the only footpath to work closes just after two neighbours set off on foot, and
+# nobody can sense it before reaching it. Both are held at the bridge, turn back, and take the
+# cart instead: they arrive late. One leaves by a fixed rule, the other draws its margin.
+
+clock: { seed: reroute-1, tick: 1s, sim_per_tick: 1m }
+
+places:
+  home: { label: Home, at: door }
+  work: { label: Work, at: desk }
+
+presence: { det: home, sto: home }
+
+movement: { walk_speed: 1 }
+
+map:
+  points:
+    door: [0, 0]
+    bank: [300, 0]
+    desk: [600, 0]
+  ways:
+    - door - bank
+    - chain: bank - desk
+      name: Bridge
+      section: bridge
+
+navigation:
+  changes: [{ tick: 532, section: bridge, closed: true }]
+
+routes:
+  cart: { from: home, to: work, mode: cart, travel_ticks: 25 }
+
+policies:
+  fixed: { kind: goal_seeker }
+  drawn: { kind: goal_seeker, margin: { uniform: [0s, 0s] } }
+
+actors:
+  det:
+    policy: fixed
+    grants: &walker { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    goals: [{ at: work, by: "09:00", late: 5m }]
+  sto:
+    policy: drawn
+    grants: *walker
+    goals: [{ at: work, by: "09:00", late: 5m }]

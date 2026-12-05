@@ -138,7 +138,7 @@ function yieldingBodies(active: readonly Body[], slice: number): { held: Set<Bod
 
 export class ClearanceWorld {
   private readonly exiting = new Set<Journey>();
-  private readonly walks = new Map<FootJourney, readonly string[]>();
+  readonly walks = new Map<FootJourney, readonly string[]>();
   private readonly bodies = new Map<string, Body>();
   private readonly reversed = new WeakMap<ClearanceCourse, ClearanceCourse>();
 

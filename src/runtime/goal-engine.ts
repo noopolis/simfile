@@ -3,11 +3,13 @@ import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCI
 import { ACTOR_SENSES, INSTRUMENT_SENSE_PREFIX, type ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
 import { ActorAgenda, type GoalOutcome } from "./goal-agenda.js";
-import { compileGoalSeeker, decideGoalSeeker, habitKey, learnHabit, type CompiledGoalSeeker, type HabitStore, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
+import { compileGoalSeeker, decideGoalSeeker, habitKey, habitWay, learnHabit, type CompiledGoalSeeker, type HabitStore, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
 import { deriveNotices, NoticeLog, observeHere } from "./goal-senses.js";
 import { compileGoal, dayOf } from "./goal-time.js";
-import type { ActorObservations, GoAct, GoInput, GoRefusal, Situation } from "./goal-types.js";
+import { DERIVED_WALK, type ActorObservations, type GoAct, type GoInput, type GoRefusal, type Situation } from "./goal-types.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
+import type { DerivedWalking } from "./derived-walk.js";
+import { rerouteOnFoot } from "./replan.js";
 import type { PlannerLookup, RoutePlanner } from "./route-planner.js";
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
@@ -70,7 +72,8 @@ export class GoalEngine {
   private readonly modes: readonly string[];
 
   constructor(simfile: Simfile, private readonly travelOptions: TravelOptions, private readonly seed: string,
-    private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map()) {
+    private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
+    private readonly derived?: DerivedWalking) {
     this.modes = [...new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
     for (const id of Object.keys(simfile.actors ?? {}).sort()) {
@@ -129,9 +132,9 @@ export class GoalEngine {
   go(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>,
     cited?: PlannerLookup): GoAttempt {
     const from = ctx.spatial.presence[actorId];
-    if (from === undefined) return { code: ctx.spatial.transit.has(actorId) ? "already_travelling" : "no_way" };
-    if (from === input.to) return { code: "already_there" };
-    const options = this.travelOptions([actorId], from, input.to);
+    if (from === undefined) return this.goOnFoot(ctx, seq, actorId, input, causes, extra);
+    if (from === input.to && !input.through) return { code: "already_there" };
+    const options = this.travelOptions([actorId], from, input.to, input.through);
     const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
       : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
     if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
@@ -149,8 +152,23 @@ export class GoalEngine {
       answered ? [...causes, answered.event_id] : causes, ctx.spatial, (event) => events.push(event));
     if (!result.departed) return { code: "no_way" };
     const actor = this.actors.get(actorId);
-    if (actor) actor.trip = { from, to: input.to, key: picked.option.key, departed: ctx.tick, prior: picked.option.ticks };
+    if (actor) actor.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks };
     return { seq: result.seq, events, ...(typeof lookup === "string" && { warning: lookup }) };
+  }
+
+  /**
+   * A go from an actor already travelling: on foot (walking, or at or on its way to a stop) it
+   * walks on from where it stands; otherwise it is refused. Only a walk can start mid-way.
+   */
+  private goOnFoot(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): GoAttempt {
+    if (!ctx.spatial.transit.has(actorId)) return { code: "no_way" };
+    if ((input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
+    const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
+      { runId: ctx.runId, seq, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra });
+    if (!event) return { code: "already_travelling" };
+    // A trip changed on the way teaches no habit.
+    delete this.actors.get(actorId)?.trip;
+    return { seq: seq + 1, events: [event] };
   }
 
   /** The lookup an agent's go cites, from the planner it names, if the agent is granted that planner. */
@@ -202,7 +220,7 @@ export class GoalEngine {
       }
       const due = actor.due !== undefined && actor.due <= tick;
       if (actor.decided && !due && notices.length === 0) continue;
-      const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to) => this.travelOptions([actor.id], from, to).map((entry) => entry.option) };
+      const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option) };
       const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.id}:${key}`);
       const refused = actor.refused.splice(0);
       actor.asked.clear();
