@@ -26,3 +26,9 @@ export const refusesWith = (source: string, path: (string | number)[], message: 
     return true;
   });
 };
+
+export const MAP_REFERENCE = "./street.geojson";
+
+/** The tram-street example with its inline map swapped for a reference to fixtures/maps/tram-street.geojson. */
+export const sidecarSource = (inline: string): string =>
+  inline.replace(/^map:\n(?:[ #].*\n|\n)*?(?=^navigation:)/mu, `map: ${MAP_REFERENCE}\n\n`);
