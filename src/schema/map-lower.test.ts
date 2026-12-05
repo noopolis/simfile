@@ -7,11 +7,13 @@ import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 
 import { stableStringify } from "../ledger/stable.js";
+import { navigationWalkGraph, walkBetweenNodes, walkTicks } from "../runtime/derived-walk.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
 import { lowerSimfileMap, mapStreetNames } from "./map-lower.js";
 import { loadTramStreet } from "./map.test-helper.js";
 import type { Simfile } from "./model.js";
 import { parseSimfileSource, readSimfileStreetNames } from "./parse.js";
+import { actorWalkSpeed, standingNode } from "./walking.js";
 
 // Golden equivalence for the short form. fixtures/maps/tram-street is written with a map file;
 // fixtures/maps/tram-street-raw is the same world as it was written before, in the
@@ -62,10 +64,19 @@ describe("tram-street golden: short form against the raw form", async () => {
     assert.deepEqual(Object.fromEntries(Object.entries(rawNav.foot_starts!).map(([id, node]) => [id, toShort(node)])), shortNav.foot_starts);
   });
 
+  // The raw world's walk-only routes are gone from the short form; its walkers walk derived ways.
+  const rawWalkers = new Map(Object.values(raw.rules).flatMap((rule) => rule.do.flatMap((action) =>
+    action.action === "move" && action.route && raw.routes[action.route]?.walk ? [[action.route, action.agent] as const] : [])));
+  const derivedWalk = (id: string) => {
+    const route = raw.routes[id]!, actor = rawWalkers.get(id)!;
+    const leg = walkBetweenNodes(navigationWalkGraph(shortNav), standingNode(short, actor, route.from)!, standingNode(short, actor, route.to)!)!;
+    return { via: leg.via, ticks: walkTicks(leg.length, actorWalkSpeed(short, actor)!, 6) };
+  };
+
   it("walks the same points, with progress the raw world rounded to two decimals", () => {
     const shortWalks = new Map(walks(short));
     for (const [id, gates] of walks(raw)) {
-      const derived = shortWalks.get(id)!;
+      const derived = shortWalks.get(id) ?? derivedWalk(id.replace(/\/walk$/u, "")).via;
       assert.deepEqual(derived.map(([, node]) => node), gates.map(([, node]) => toShort(node)), id);
       gates.forEach(([progress], i) => assert.ok(Math.abs(progress - derived[i]![0]) <= 0.005, `${id} gate ${i}`));
     }
@@ -85,8 +96,21 @@ describe("tram-street golden: short form against the raw form", async () => {
     assert.ok(sameHeading(rawAt[3], shortAt[3]));
   });
 
+  it("derives every walk-only route it dropped, with the raw route's travel time", () => {
+    assert.deepEqual([...rawWalkers.keys()].sort(), ["canal-market", "elm-market", "elm-works", "mill-market", "oak-market"]);
+    for (const id of rawWalkers.keys()) {
+      assert.equal(short.routes[id], undefined, id);
+      assert.equal(derivedWalk(id).ticks, raw.routes[id]!.travel_ticks, id);
+    }
+  });
+
   it("runs every event and every tick the same, apart from positions along the courses", () => {
-    const a = run(short), b = run(raw);
+    // A move on a named route records the route; a derived walk has none to record.
+    const unnamed = (value: unknown): unknown => Array.isArray(value) ? value.map(unnamed)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).filter(([k, v]) => !(k === "route" && rawWalkers.has(v as string))).map(([k, v]) => [k, unnamed(v)]))
+        : value;
+    const a = run(short), b = unnamed(run(raw)) as ReturnType<typeof run>;
     assert.equal(a.events.length, b.events.length);
     assert.deepEqual(a.events.map((event) => stableStringify(withoutPositions(event))),
       b.events.map((event) => stableStringify(withoutPositions(event))));
@@ -112,7 +136,7 @@ describe("tram-street golden: lowering", async () => {
 
   it("lowers to the recorded low-level form", async () => {
     const golden = JSON.parse(await read("fixtures/maps/tram-street.lowered.json")) as Record<string, unknown>;
-    for (const section of ["navigation", "services", "bodies", "routes"])
+    for (const section of ["places", "navigation", "services", "bodies", "routes"])
       assert.deepEqual(lowered[section], golden[section], section);
   });
 
