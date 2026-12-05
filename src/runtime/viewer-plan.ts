@@ -1,6 +1,7 @@
 import type { BodyPose } from "../schema/movement.js";
 import type { Simfile } from "../schema/model.js";
 import type { RuntimeTrace, RuntimeTraceEvent } from "./types.js";
+import { placeSpotNodes } from "./place-spots.js";
 import { spatialRoomId } from "./viewer-spatial.js";
 
 /**
@@ -61,28 +62,7 @@ export const thinTrail = <T>(points: readonly T[], limit = maxTrailPoints): T[] 
 
 const placePositions = (simfile: Simfile): Map<string, [number, number]> => {
   const nodes = simfile.navigation?.nodes ?? [];
-  const ends = new Map<string, Array<[number, number]>>();
-  const mark = (place: string | undefined, node: number | undefined): void => {
-    if (place === undefined || node === undefined || !nodes[node]) return;
-    const list = ends.get(place) ?? [];
-    list.push(toPoint(nodes[node]!));
-    ends.set(place, list);
-  };
-  for (const route of Object.values(simfile.routes)) {
-    const ride = route.ride && !("blocked" in route.ride) ? route.ride : undefined;
-    const walk = route.walk && !("blocked" in route.walk) ? route.walk : undefined;
-    const first = walk?.via ?? ride?.access?.via;
-    const last = walk?.via ?? ride?.exit?.via;
-    mark(route.from, first?.[0]?.[1]);
-    mark(route.to, last?.at(-1)?.[1]);
-  }
-  for (const [agent, node] of Object.entries(simfile.navigation?.foot_starts ?? {})) {
-    mark(simfile.presence[agent], node);
-  }
-  for (const spots of Object.values(simfile.navigation?.foot_places ?? {})) {
-    for (const [place, node] of Object.entries(spots)) mark(place, node);
-  }
-  for (const [place, spec] of Object.entries(simfile.places)) mark(place, spec.at);
+  const ends = new Map([...placeSpotNodes(simfile)].map(([place, spots]) => [place, spots.map((node) => toPoint(nodes[node]!))]));
   const result = new Map<string, [number, number]>();
   for (const [place, points] of ends) {
     result.set(place, [

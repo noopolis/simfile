@@ -299,6 +299,6 @@ clock:
 actors:
   - id: eleanor
     agent: eleanor
-`), /"kind"[\s\S]*"actors"/u);
+`), /"actors"[\s\S]*"kind"/u);
   });
 });

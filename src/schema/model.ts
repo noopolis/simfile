@@ -7,6 +7,8 @@ import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
 import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
 import { simfileActorsSchema, simfileMovementSchema } from "./actors.js";
+// Named here so declaration output refers to these types directly, not through the package barrel.
+import type { LocalResourceReference, WorldId } from "../world/addresses.js";
 import { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
 import { navigationSchema, simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 

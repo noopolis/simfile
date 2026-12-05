@@ -134,10 +134,11 @@ test("creates receipt directly from prepared TypeScript build with package-root 
     assert.equal(typeSurface.files.every((file) => file.path.startsWith("./src/")), true);
     assert.deepEqual(typeSurface.files.filter((file) => !file.path.startsWith("./src/dynamics/"))
       .map((file) => file.path), [
-      "./src/kernel/duration.ts", "./src/runtime/clock.ts", "./src/schema/identifier.ts",
+      "./src/kernel/duration.ts", "./src/runtime/clock.ts", "./src/schema/actors.ts", "./src/schema/identifier.ts",
       "./src/schema/meta.ts",
       "./src/schema/model.ts",
       "./src/schema/movement.ts",
+      "./src/schema/world-grants.ts",
       ...["authority", "definition", "index", "invoke", "observation", "own-data",
         "recommendation", "rejection", "schema-value", "schema", "synchrony", "types"]
         .map((file) => `./src/world-surface/${file}.ts`),
