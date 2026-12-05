@@ -26,8 +26,8 @@ export class FootTraffic {
   private coarse: Walker[] = [];
   private readonly empty: Slice = { space: new EmptySpace(), gates: new Map() };
   private tick = -1;
-  // Walker-ticks simulated in full and in coarse detail so far.
-  readonly census = { full: 0, coarse: 0 };
+  // Walker-ticks simulated in full and in coarse detail so far, and coarse ticks replayed for mid-tick bodies.
+  readonly census = { full: 0, coarse: 0, replayed: 0 };
 
   constructor(
     readonly spacing: number,
@@ -121,7 +121,7 @@ export class FootTraffic {
   private walker(token: FootAccount): Walker {
     const { trip, lane } = token.course(),
       step = trip.progressSteps;
-    return { token, trip, lane, step, at: token.at, done: step >= trip.totalSteps - eps, knots: [] };
+    return { token, trip, lane, step, at: token.at, done: step >= trip.totalSteps - eps, knots: [], coarse: false, revealed: false };
   }
 
   begin(tick: number): void {
@@ -184,6 +184,7 @@ export class FootTraffic {
     for (const c of this.coarse) {
       if (c.revealed || !overlaps(reach, c.interest!)) continue;
       c.revealed = true;
+      this.census.replayed++;
       const token = c.token,
         end = { diameter: token.diameter, here: token.here };
       Object.assign(token, c.start);
