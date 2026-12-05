@@ -288,8 +288,8 @@ habit and `affordance:go` run in `src/runtime/goal-*.ts`; the reference is
   mechanical policy whose act is refused is asked again at the end of that
   tick and told which way was refused, so it tries another.
 - **Way ids.** `route` names one way exactly: a declared route by its id, or
-  `walk` for the walk derived from the map (so no route may be called
-  `walk`). A `goal_seeker` acts with the way id it chose, so the way
+  `walk` for the walk derived from the map (so, in a world with policies,
+  no route may be called `walk`). A `goal_seeker` acts with the way id it chose, so the way
   travelled is the way chosen and the habit it learns. `mode` takes the first
   way of that mode, declared routes first.
 - **Notices** are the closed kinds `goal.added`, `goal.opened`, `goal.met`,

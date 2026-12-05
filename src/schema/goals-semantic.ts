@@ -16,7 +16,10 @@ const worldModes = (simfile: Simfile): Set<string> => new Set(["walk",
 /** Cross-record checks for actors, policies and goals; returns warnings. */
 export const validateGoals = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
-  if (Object.hasOwn(simfile.routes, "walk")) throw new Error("route id walk is reserved for the walk derived from the map; give the route another id");
+  // In a world whose actors act by go, `walk` is the derived walk's way id. Older worlds keep their routes.
+  const going = Object.values(simfile.actors ?? {}).some((actor) => actor.policy !== undefined);
+  if (going && Object.hasOwn(simfile.routes, "walk"))
+    throw new Error("route id walk is reserved for the walk derived from the map in a world with policies; give the route another id");
   const modes = worldModes(simfile);
   for (const [id, policy] of Object.entries(simfile.policies ?? {})) {
     const listed = Object.entries(policy.modes ?? {});

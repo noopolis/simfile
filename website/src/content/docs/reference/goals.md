@@ -145,8 +145,8 @@ it `lost`.
 
 `affordance:go` moves the actor along the one movement path rule moves use.
 Its input is `{to, route?, mode?}` and nothing else. `route` is a way id: a
-declared route's id, or `walk` for the walk derived from the map (so no
-route may be called `walk`). Without it, `mode` takes the first way of that
+declared route's id, or `walk` for the walk derived from the map (so, in a world with
+policies, no route may be called `walk`). Without it, `mode` takes the first way of that
 mode, else the first way the map offers. A policy returns it; an agent sends
 it. `through` and `lookup` are reserved for later and refused until then.
 
