@@ -12,8 +12,11 @@ import { DERIVED_WALK } from "./goal-types.js";
 import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
 
-/** Answers kept per snapshot for lookups; more are still answered, but cannot be cited. */
-const RETAINED_PER_SNAPSHOT = 4096;
+/**
+ * Answers one asker may leave cached per snapshot. The cache only saves work: every answer is a
+ * pure function of its snapshot and query, so what is cached never changes what anyone is told.
+ */
+export const CACHED_PER_ASKER = 256;
 const QUERY_KEYS: ReadonlySet<string> = new Set(["from", "to", "arrive_by", "depart_at", "mode"]);
 
 /** A journey query: from a place (default: where the asker is) to a place, arriving by or leaving at a time (simulated seconds). */
@@ -59,6 +62,8 @@ export interface PlannerObservation {
   closed: string[];
   /** With a query input: its answer, or null when no journey gets there. */
   answer?: PlannerAnswer | null;
+  /** With a query input: the canonical query answered, which a go citing the answer carries. */
+  query?: Record<string, unknown>;
 }
 
 /** An answer with the query it answered: what `instrument.answered` records. */
@@ -76,6 +81,8 @@ interface Snapshot {
   closed: string[];
   eventId: string;
   answers: Map<string, PlannerLookup | null>;
+  /** How many answers each asker has left in `answers`. */
+  cachedBy: Map<string, number>;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -127,7 +134,7 @@ export class RoutePlanner {
 
   /** Makes a snapshot current once its `instrument.published` event is minted. Two are kept. */
   publish(view: Omit<PlannerObservation, "answer">, eventId: string): void {
-    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: view.closed, eventId, answers: new Map() });
+    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: view.closed, eventId, answers: new Map(), cachedBy: new Map() });
     if (this.snapshots.length > 2) this.snapshots.shift();
   }
 
@@ -136,33 +143,64 @@ export class RoutePlanner {
     return current && { instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: [...current.closed] };
   }
 
-  /** Answers `input` for `actor` standing at `here` at tick `now`; undefined when the input is malformed. */
-  ask(actor: string, here: string | undefined, now: number, input: unknown): { lookup: PlannerLookup | null } | undefined {
-    const current = this.snapshots.at(-1);
-    if (!current || !isPlainObject(input) || Object.keys(input).some((key) => !QUERY_KEYS.has(key))) return undefined;
+  /** The modes ways in this world can have: `walk`, and every service's and route's. */
+  private get modes(): ReadonlySet<string> {
+    return new Set(["walk", ...Object.values(this.simfile.services ?? {}).map((service) => service.mode),
+      ...Object.values(this.simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])]);
+  }
+
+  /** The canonical query `actor` asks with `input` from `here` at tick `now`, and its hash; undefined when the input is malformed. */
+  private normalize(actor: string, here: string | undefined, now: number, input: unknown) {
+    if (!isPlainObject(input) || Object.keys(input).some((key) => !QUERY_KEYS.has(key))) return undefined;
     const { to, arrive_by: arriveBy, depart_at: departAt, mode } = input;
     const from = input.from ?? here;
     if (typeof from !== "string" || typeof to !== "string" || !Object.hasOwn(this.simfile.places, from) || !Object.hasOwn(this.simfile.places, to)) return undefined;
     if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
-      || (mode !== undefined && (typeof mode !== "string" || mode.length === 0))) return undefined;
+      || (mode !== undefined && (typeof mode !== "string" || !this.modes.has(mode)))) return undefined;
     const profile = this.profile(actor);
     const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
       ...(mode !== undefined && { mode }), ...profile.public };
-    const hash = sha256Hex(stableStringify(query));
-    if (current.answers.has(hash)) return { lookup: current.answers.get(hash)! };
-    const lookup = this.answer(current, query, hash, profile);
-    if (current.answers.size < RETAINED_PER_SNAPSHOT) current.answers.set(hash, lookup);
-    return { lookup };
+    return { query, hash: sha256Hex(stableStringify(query)), profile };
   }
 
-  /** A lookup a `go` cites: its answer while its snapshot or the next is current, else why not. */
-  resolve(lookup: string): PlannerLookup | "lookup_expired" | "unknown_lookup" {
+  /** The answer to a canonical query against a snapshot: from the cache, else computed and, within the asker's share, cached. */
+  private answerFor(snapshot: Snapshot, actor: string, asked: NonNullable<ReturnType<RoutePlanner["normalize"]>>): PlannerLookup | null {
+    if (snapshot.answers.has(asked.hash)) return snapshot.answers.get(asked.hash)!;
+    const lookup = this.answer(snapshot, asked.query, asked.hash, asked.profile);
+    const cached = snapshot.cachedBy.get(actor) ?? 0;
+    if (cached < CACHED_PER_ASKER) {
+      snapshot.answers.set(asked.hash, lookup);
+      snapshot.cachedBy.set(actor, cached + 1);
+    }
+    return lookup;
+  }
+
+  /** Answers `input` for `actor` standing at `here` at tick `now`; undefined when the input is malformed. */
+  ask(actor: string, here: string | undefined, now: number, input: unknown): { lookup: PlannerLookup | null } | undefined {
+    const current = this.snapshots.at(-1);
+    const asked = current && this.normalize(actor, here, now, input);
+    return asked && { lookup: this.answerFor(current!, actor, asked) };
+  }
+
+  /** How many answers `actor` has left cached for the current snapshot. */
+  cachedFor(actor: string): number {
+    return this.snapshots.at(-1)?.cachedBy.get(actor) ?? 0;
+  }
+
+  /**
+   * A lookup a `go` cites, with the canonical `query` it answered. The answer is recomputed from
+   * the query and the lookup's snapshot, never read from what others asked: it holds while that
+   * snapshot or the next is current, and only for the actor whose query it is.
+   */
+  cite(actor: string, lookup: string, query: unknown): PlannerLookup | "lookup_expired" | "lookup_mismatch" {
     const match = /^(.+):([1-9][0-9]*):([0-9a-f]{16})$/u.exec(lookup);
-    if (!match || match[1] !== this.id) return "unknown_lookup";
+    if (!match || match[1] !== this.id || !isPlainObject(query)) return "lookup_mismatch";
     const snapshot = this.snapshots.find((entry) => entry.seq === Number(match[2]));
-    if (!snapshot) return Number(match[2]) < (this.snapshots[0]?.seq ?? 0) ? "lookup_expired" : "unknown_lookup";
-    for (const [hash, answer] of snapshot.answers) if (hash.startsWith(match[3]!) && answer) return answer;
-    return "unknown_lookup";
+    if (!snapshot) return Number(match[2]) < (this.snapshots[0]?.seq ?? 0) ? "lookup_expired" : "lookup_mismatch";
+    const { walk_speed: _speed, spots: _spots, ...input } = query;
+    const asked = this.normalize(actor, undefined, 0, input);
+    if (!asked || asked.hash.slice(0, 16) !== match[3] || stableStringify(asked.query) !== stableStringify(query)) return "lookup_mismatch";
+    return this.answerFor(snapshot, actor, asked) ?? "lookup_mismatch";
   }
 
   /** The asker's own walking speed and where it stands at places, where that differs from the map: part of every query. */
@@ -233,7 +271,7 @@ export class RoutePlanner {
         ways.push({ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick) });
       }
     }
-    if (this.ways.size >= 16) this.ways.clear();
+    if (this.ways.size >= 256) this.ways.clear();
     this.ways.set(key, ways);
     return ways;
   }

@@ -64,7 +64,7 @@ export interface GoActAuthority {
 }
 
 /** The keys a `go` input takes now. `through` is reserved for a later slice and refused until then. */
-const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup"]);
+const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query"]);
 
 export interface WorldActValidationContext {
   ticks: number;
@@ -104,7 +104,10 @@ export const validateWorldAct = (
     if (Object.keys(act.input).some((key) => !GO_INPUT_KEYS.has(key))) return "invalid_input";
     if (!ctx.go.places.has(act.input.to)) return "unknown_place";
     if (act.input.route !== undefined && !ctx.go.routeReaches(act.input.route, act.input.to)) return "unknown_route";
-    if (act.input.lookup !== undefined && !ctx.go.mayCite(act.actor, act.input.lookup)) return "invalid_input";
+    // A lookup is cited with the canonical query it answered, and only from a planner the agent is granted.
+    const { lookup, query } = act.input;
+    if ((lookup === undefined) !== (query === undefined) || (query !== undefined && (typeof query !== "object" || query === null || Array.isArray(query)))
+      || (lookup !== undefined && !ctx.go.mayCite(act.actor, lookup))) return "invalid_input";
     return undefined;
   }
 

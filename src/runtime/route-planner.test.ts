@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 import { stableStringify } from "../ledger/stable.js";
 import { parseSimfileSource } from "../schema/parse.js";
-import type { PlannerAnswer, PlannerObservation } from "./route-planner.js";
+import { CACHED_PER_ASKER, RoutePlanner, type PlannerAnswer, type PlannerObservation } from "./route-planner.js";
 import { createSimfileTraceSession, type SimfileTraceSession } from "./trace-session.js";
 import { runSimfileTrace } from "./trace-run.js";
 import type { QueuedGoAct, RuntimeTraceEvent } from "./types.js";
@@ -21,8 +21,8 @@ const ask = (world: SimfileTraceSession, input: Record<string, unknown>, actor =
   return result.observation as PlannerObservation;
 };
 const tickOf = (event: RuntimeTraceEvent) => (event.payload as { tick: number }).tick;
-const go = (at_tick: number, input: QueuedGoAct["input"], act_id = `ag-${at_tick}`): QueuedGoAct =>
-  ({ at_tick, act_id, action: "affordance:go", input, actor: "ag", principal_id: "agent:ag" });
+const go = (at_tick: number, input: QueuedGoAct["input"], act_id = `ag-${at_tick}`, actor = "ag"): QueuedGoAct =>
+  ({ at_tick, act_id, action: "affordance:go", input, actor, principal_id: `agent:${actor}` });
 
 describe("the route planner on a closure day", () => {
   it("sends the planner user off earlier and on time while the habit user arrives late", () => {
@@ -49,6 +49,18 @@ describe("the route planner on a closure day", () => {
     assert.deepEqual(query, { from: "home", to: "work", arrive_by: 32_400, mode: "walk", walk_speed: 1 });
     assert.equal((left.payload as { lookup: string }).lookup, answer.lookup);
     assert.equal(events.some((event) => event.kind === "presence.left" && event.actor === "hab" && "lookup" in (event.payload as object)), false);
+  });
+});
+
+describe("a planner user already late", () => {
+  it("leaves at the tick its answer departs, the tick its act lands", () => {
+    const goal = 'goals: [{ at: work, by: "09:00", late: 2m }]', i = CLOSURE_DAY.lastIndexOf(goal);
+    const late = `${CLOSURE_DAY.slice(0, i)}goals: [{ at: work, by: "00:05" }]${CLOSURE_DAY.slice(i + goal.length)}`;
+    const { events } = runSimfileTrace(parseSimfileSource(late).simfile, { runId: "plan", seed: "closure-day-1", ticks: 30 });
+    const answered = events.find((event) => event.kind === "instrument.answered")!;
+    const left = events.find((event) => event.kind === "presence.left" && event.actor === "pla")!;
+    assert.equal((answered.payload as { answer: PlannerAnswer }).answer.depart / 60, tickOf(left));
+    assert.equal(tickOf(left), 1);
   });
 });
 
@@ -79,6 +91,8 @@ describe("what a planner knows", () => {
       assert.ok(Math.abs(first!.error!) <= 180);
     }
     assert.ok(durations.size > 1, "each snapshot draws its own noise");
+    const errors = new Set([0, 1, 2, 3, 4, 5].map((minute) => ask(world, { to: "work", arrive_by: 32_400 - minute * 60 }).answer!.error));
+    assert.ok(errors.size > 1, "and each query in a snapshot its own");
     const other = session(noisy, 200);
     while (other.nextTick < other.ticks) other.step();
     assert.deepEqual(ask(other, { to: "work", arrive_by: 32_400 }).answer, ask(world, { to: "work", arrive_by: 32_400 }).answer,
@@ -104,7 +118,7 @@ describe("what a planner knows", () => {
   it("refuses malformed queries", () => {
     const world = session(withAgent(CLOSURE_DAY), 2);
     world.step();
-    for (const input of [{ to: "moon" }, { to: "work", by: 1 }, { to: "work", arrive_by: -1 }, { to: "work", arrive_by: 1, depart_at: 1 }])
+    for (const input of [{ to: "moon" }, { to: "work", by: 1 }, { to: "work", arrive_by: -1 }, { to: "work", arrive_by: 1, depart_at: 1 }, { to: "work", mode: "tram" }])
       assert.deepEqual(world.observe("ag", "sense:instrument/planner", undefined, input), { ok: false, code: "invalid_input" });
     assert.deepEqual(world.observe("hab", "sense:instrument/planner"), { ok: false, code: "not_granted" });
     assert.deepEqual(world.observe("ag", "sense:instrument/other"), { ok: false, code: "unknown_sense" });
@@ -113,11 +127,16 @@ describe("what a planner knows", () => {
 });
 
 describe("an agent's lookups", () => {
-  it("records a lookup the agent's go cites, and moves without it once expired", () => {
+  // A second agent, ab, with another walking speed, and ax, an agent not granted the planner.
+  const others = (source: string) => `${source}  ab:\n    policy: agent\n    walk_speed: 0.8\n    grants: { senses: [sense:here, sense:instrument/planner], affordances: [affordance:go] }\n`
+    + "  ax:\n    policy: agent\n    grants: { senses: [sense:here], affordances: [affordance:go] }\n";
+  const crowd = others(withAgent(CLOSURE_DAY)).replace("presence: { hab: home, pla: home, ag: home }", "presence: { hab: home, pla: home, ag: home, ab: home, ax: home }");
+
+  it("records a lookup the agent's go cites with its query, and the departure cites it", () => {
     const world = session(withAgent(CLOSURE_DAY), 40);
     while (world.nextTick < 12) world.step();
-    const { lookup } = ask(world, { to: "work" }).answer!;
-    world.ingestWorldActs([go(12, { to: "work", route: "walk", lookup })]);
+    const { answer, query } = ask(world, { to: "work" });
+    world.ingestWorldActs([go(12, { to: "work", route: "walk", lookup: answer!.lookup, query })]);
     const events: RuntimeTraceEvent[] = [];
     while (world.nextTick < 14) events.push(...world.step().events);
     const [act, answered, left] = events.filter((event) => event.actor === "ag");
@@ -126,20 +145,62 @@ describe("an agent's lookups", () => {
     assert.equal(world.actResults[0]!.warning, undefined);
   });
 
-  it("says a go's lookup expired two snapshots on, or was never answered, and refuses one for an ungranted planner", () => {
+  it("recomputes a cited lookup from its query and snapshot, so the same seed and acts give the same bytes whoever asked what", () => {
+    const from12 = (world: SimfileTraceSession, curious: boolean) => {
+      while (world.nextTick < 12) world.step();
+      const events: string[] = [];
+      while (world.nextTick < world.ticks) {
+        events.push(...world.step().events.map(stableStringify));
+        if (curious) ask(world, { from: "home", to: "work", depart_at: world.nextTick * 60 });
+      }
+      return events;
+    };
+    const first = session(withAgent(CLOSURE_DAY), 30);
+    while (first.nextTick < 12) first.step();
+    const { answer, query } = ask(first, { to: "work" });
+    const act = go(12, { to: "work", route: "walk", lookup: answer!.lookup, query });
+    first.ingestWorldActs([act]);
+    const replay = session(withAgent(CLOSURE_DAY), 30);
+    replay.ingestWorldActs([act]);
+    const replayed = from12(replay, false);
+    assert.ok(replayed.some((line) => line.includes("instrument.answered")), "the replay never asked, yet records the answer");
+    assert.deepEqual(from12(first, true), replayed);
+  });
+
+  it("binds a citation to its asker and its go, and refuses one from an ungranted agent", () => {
+    const world = session(crowd, 20);
+    world.step();
+    const { answer, query } = ask(world, { to: "work" });
+    const results = world.ingestWorldActs([
+      go(1, { to: "work", lookup: answer!.lookup, query }, "ab-1", "ab"),
+      go(1, { to: "work", lookup: answer!.lookup, query: { ...query, walk_speed: 0.8 } }, "ab-2", "ab"),
+      go(1, { to: "work", lookup: answer!.lookup, query }, "ax-1", "ax"),
+      go(1, { to: "work", lookup: answer!.lookup }, "ag-2"),
+      go(1, { to: "work", lookup: "nowhere:1:0123456789abcdef", query }, "ag-3")]);
+    assert.deepEqual(results.slice(2).map((result) => result.code), ["invalid_input", "invalid_input", "invalid_input"]);
+    world.step();
+    assert.deepEqual(world.actResults.slice(0, 2).map((result) => result.code), ["lookup_mismatch", "lookup_mismatch"],
+      "another's query, and a query altered to fit");
+  });
+
+  it("says a go's lookup expired two snapshots on, and still moves", () => {
     const late = session(withAgent(CLOSURE_DAY), 20);
     late.step();
-    const { lookup } = ask(late, { to: "work" }).answer!;
-    late.ingestWorldActs([go(11, { to: "work", lookup })]);
+    const { answer, query } = ask(late, { to: "work" });
+    late.ingestWorldActs([go(11, { to: "work", lookup: answer!.lookup, query })]);
     while (late.nextTick < 12) late.step();
     assert.deepEqual([late.actResults[0]!.accepted, late.actResults[0]!.warning], [true, "lookup_expired"]);
-    const made = session(withAgent(CLOSURE_DAY), 20);
-    made.step();
-    const results = made.ingestWorldActs([go(2, { to: "work", lookup: "planner:1:0123456789abcdef" }),
-      go(3, { to: "work", lookup: "nowhere:1:0123456789abcdef" }, "ag-y"), go(3, { to: "work", lookup: "planner-1" }, "ag-z")]);
-    assert.deepEqual(results.slice(1).map((result) => result.code), ["invalid_input", "invalid_input"]);
-    while (made.nextTick < 4) made.step();
-    assert.deepEqual([made.actResults[0]!.accepted, made.actResults[0]!.warning], [true, "unknown_lookup"]);
+  });
+
+  it("caches a bounded share of answers per asker, and another asker's citation never depends on it", () => {
+    const { simfile } = parseSimfileSource(crowd);
+    const planner = new RoutePlanner("planner", simfile.instruments!.planner!, simfile, 60, "closure-day-1");
+    planner.publish(planner.observe(0, new Set())!, "simfile:plan:1");
+    for (let minute = 0; minute < 300; minute += 1) planner.ask("ag", "home", 0, { to: "work", arrive_by: 30_000 + minute * 60 });
+    assert.equal(planner.cachedFor("ag"), CACHED_PER_ASKER);
+    const asked = planner.ask("ab", "home", 0, { to: "work", arrive_by: 30_000 })!.lookup!;
+    assert.equal(planner.cachedFor("ab"), 1);
+    assert.deepEqual(planner.cite("ab", asked.answer.lookup, asked.query), asked);
   });
 });
 
@@ -175,14 +236,17 @@ describe("ride legs", () => {
   it("answers a ride from the timetable: access, wait, ride and exit, and the rider meets them", () => {
     const world = session(TRAM, 60);
     while (world.nextTick < 3) world.step();
-    const answer = ask(world, { to: "work", mode: "tram" }).answer!;
+    const { answer: asked, query } = ask(world, { to: "work", mode: "tram" });
+    const answer = asked!;
     assert.deepEqual(answer.legs.map((leg) => [leg.from, leg.to, leg.way, leg.depart / 60, leg.arrive / 60, leg.ride && [leg.ride.boards / 60, leg.ride.wait / 60]]),
       [["hub", "work", "tram", 3, 41, [24, 20]]], "ready at 4, the shuttle is back at 24, at work at 36 plus five");
-    world.ingestWorldActs([go(3, { to: "work", route: "tram", lookup: answer.lookup })]);
+    // A citation must describe its go: the answer rides the tram, so a walk citing it is refused.
+    world.ingestWorldActs([go(3, { to: "work", route: "walk", lookup: answer.lookup, query }, "ag-walk"), go(3, { to: "work", route: "tram", lookup: answer.lookup, query })]);
     const events: RuntimeTraceEvent[] = [];
     while (world.nextTick < world.ticks) events.push(...world.step().events);
     const mine = (kind: string) => events.filter((event) => event.kind === kind && event.actor === "ag").map(tickOf);
     assert.deepEqual([mine("service.boarded"), mine("presence.arrived")], [[24], [41]]);
+    assert.deepEqual(world.actResults.map((result) => result.code ?? "accepted"), ["lookup_mismatch", "accepted"]);
   });
 
   it("finds a journey with a transfer, and a planner user follows it leg by leg", () => {

@@ -49,7 +49,7 @@ export interface GoalStepContext {
 }
 
 /** Why a lookup a `go` cites was not recorded; the go still moves, without the cause. */
-export type LookupWarning = "lookup_expired" | "unknown_lookup";
+export type LookupWarning = "lookup_expired";
 
 /** A `go` that set off (its events, not yet emitted) or why it could not. */
 export type GoAttempt = { seq: number; events: RuntimeTraceEvent[]; code?: undefined; warning?: LookupWarning } | { code: GoRefusal };
@@ -135,8 +135,12 @@ export class GoalEngine {
     const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
       : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
     if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
-    // A cited lookup is ledgered first, and the departure names it as a cause.
-    const lookup = input.lookup === undefined ? undefined : cited ?? this.lookupOf(actorId, input.lookup);
+    // A cited lookup is ledgered first, and the departure names it as a cause. An agent's must be its
+    // own and describe this go: its first leg goes where the go goes, by the way the go names.
+    const lookup = input.lookup === undefined ? undefined : cited ?? this.lookupOf(actorId, input.lookup, input.query);
+    if (lookup === "lookup_mismatch") return { code: "lookup_mismatch" };
+    const first = typeof lookup === "object" ? lookup.answer.legs[0] : undefined;
+    if (!cited && first && (first.to !== input.to || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
     const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered] : [];
     const result = departParty(ctx.runId, answered ? seq + 1 : seq, ctx.tick, ctx.simTime,
@@ -150,11 +154,11 @@ export class GoalEngine {
   }
 
   /** The lookup an agent's go cites, from the planner it names, if the agent is granted that planner. */
-  private lookupOf(actorId: string, lookup: string): PlannerLookup | LookupWarning {
+  private lookupOf(actorId: string, lookup: string, query: unknown): PlannerLookup | LookupWarning | "lookup_mismatch" {
     const instrument = lookup.replace(/:[^:]*:[^:]*$/u, "");
     const planner = this.planners.get(instrument);
-    if (!planner || !this.actors.get(actorId)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${instrument}`)) return "unknown_lookup";
-    return planner.resolve(lookup);
+    if (!planner || !this.actors.get(actorId)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${instrument}`)) return "lookup_mismatch";
+    return planner.cite(actorId, lookup, query);
   }
 
   private answeredEvent(ctx: GoalStepContext, seq: number, actor: string, from: string, lookup: PlannerLookup): RuntimeTraceEvent {
@@ -232,7 +236,7 @@ export class GoalEngine {
     if (input !== undefined) {
       const asked = planner?.ask(actorId, presence[actorId], tick, input);
       if (!asked) return { ok: false, code: "invalid_input" };
-      return { ok: true, observation: { ...planner!.view()!, answer: asked.lookup?.answer ?? null } };
+      return { ok: true, observation: { ...planner!.view()!, answer: asked.lookup?.answer ?? null, ...(asked.lookup && { query: asked.lookup.query }) } };
     }
     const observation = this.read(actor, sense as ActorSense, presence, transit);
     if (sense === "sense:agenda" && actor.agent) return { ok: true, observation: { ...observation as object, ...actor.log.read(since) } as NonNullable<ActorObservations[ActorSense]> };

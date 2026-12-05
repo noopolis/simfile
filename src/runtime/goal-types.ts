@@ -83,10 +83,12 @@ export interface GoInput {
   mode?: string;
   /** A planner answer this go follows: recorded and cited as the departure's cause. */
   lookup?: string;
+  /** An agent's citation carries the canonical query its lookup answered, so the world can recompute it. */
+  query?: Record<string, unknown>;
 }
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */
-export type GoRefusal = "already_travelling" | "already_there" | "unknown_mode" | "no_way";
+export type GoRefusal = "already_travelling" | "already_there" | "unknown_mode" | "no_way" | "lookup_mismatch";
 
 /** An act a policy returns: the same envelope an agent sends through `world_act`. */
 export interface GoAct {

@@ -73,8 +73,9 @@ const follow = (answer: PlannerAnswer): GoAct =>
  * first ridden mode wins. Journeys that still arrive in time beat late ones.
  */
 const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situation: Situation, target: AgendaEntry,
-  ahead: number, refused: ReadonlySet<string>): { answer: PlannerAnswer; leaveAt: number } | undefined => {
-  const now = situation.now.sim_time, earliest = Math.max(now, target.opens!);
+  ahead: number, refused: ReadonlySet<string>, secondsPerTick: number): { answer: PlannerAnswer; leaveAt: number } | undefined => {
+  // Its act lands at the next tick: the earliest it can leave, and so when a late journey is asked to leave.
+  const earliest = Math.max((situation.now.tick + 1) * secondsPerTick, target.opens!);
   const arriveBy = target.by === undefined ? undefined : target.by - ahead;
   let best: { answer: PlannerAnswer; leaveAt: number; late: boolean; cost: number } | undefined;
   for (const mode of [...planner.modes].sort()) {
@@ -120,7 +121,7 @@ export const decideGoalSeeker = (
   const refused = new Set(situation.refused.map((entry) => `${entry.input.to}>${entry.input.route}`));
   const margin = policy.margin(draw, `${target.goal}:${target.day}:margin`);
   const ahead = target.early === undefined ? margin : Math.min(margin, target.early);
-  const planned = planner && planJourney(policy, planner, situation, target, ahead, refused);
+  const planned = planner && planJourney(policy, planner, situation, target, ahead, refused, spt);
   if (planned) {
     const leaveTick = Math.ceil(planned.leaveAt / spt - 1e-9);
     return leaveTick > situation.now.tick + 1 ? { acts: [], next: leaveTick - 1 } : { acts: [follow(planned.answer)] };
