@@ -4,6 +4,7 @@ import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
 import { WalkableGround } from "./foot-ground.js";
 import { backOff, footStride, resolveJams, startRetreat, stepAside, type Retreat } from "./foot-jams.js";
+import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
 import { FootSpace } from "./foot-space.js";
 import type { GuidedTrip } from "./navigation-trip.js";
@@ -286,7 +287,9 @@ export class FootTraffic {
         side = original;
       // A person can pass on either side of an occupied spot on a broad link.
       // All alternatives coincide on a single-file section and at exact destinations.
-      const alternatives = w.token.yieldsTo ? [original, 1, 0, -1, 1.85, -1.85] : [original];
+      const lanes = [1, 0, -1, 1.85, -1.85];
+      const shift = (w.token.stuck ?? 0) >= 3 ? seededHash(this.tick, w.token.actor, Math.floor(time)) % lanes.length : 0;
+      const alternatives = w.token.yieldsTo ? [original, ...lanes.slice(shift), ...lanes.slice(0, shift)] : [original];
       for (const lane of new Set(alternatives)) {
         if (lane !== original && this.allowed(w, before, wanted, slice, start, false, lane)) {
           best = wanted;
@@ -317,10 +320,12 @@ export class FootTraffic {
         other?.here &&
         Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5
       ) {
+        const epoch = Math.floor(this.tick / 4);
+        const onSingleFile = w.lane.gates.some((g) => !g.exclusive);
         const yielding = !!(
-          !other.resting &&
-          other.actor &&
-          (other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))
+          !other.resting && other.actor && (!onSingleFile && (w.token.stuck ?? 0) > 3
+            ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
+            : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))
         );
         const avoid = steerFoot(
           w.lane,
@@ -332,7 +337,8 @@ export class FootTraffic {
           w.token.diameter,
           yielding,
           w.token,
-          slice.space
+          slice.space,
+          seededUnit(this.tick, w.token.actor, 17)
         );
         if (
           avoid &&
@@ -377,7 +383,7 @@ export class FootTraffic {
     } else if (!steered) slice.space.occupy(w.token, start, start, w.token.diameter);
     if (!steered && next <= before + eps && w.token.crowded) {
       const other = (w.token.yieldsTo ?? w.token.waitsFor) as FootAccount | undefined;
-      if (other?.here) w.retry = { other, pose: other.here, after: time + 3 };
+      if (other?.here) w.retry = { other, pose: other.here, after: time + 2 + (seededHash(this.tick, w.token.actor, Math.floor(time)) % 3) };
     }
     if (Math.abs(next - before) > eps)
       w.token.held = claimFootGates(w.token, w.lane.gates, slice.gates, before / w.trip.totalSteps, next / w.trip.totalSteps);

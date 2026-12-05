@@ -23,7 +23,8 @@ export function steerFoot(
   diameter: number,
   yieldWay: boolean,
   owner: object,
-  space: FootSpace
+  space: FootSpace,
+  seed = 0
 ): { p: number; at: BodyPose } | undefined {
   const line = lane.side(0),
     right = lane.side(1);
@@ -92,10 +93,14 @@ export function steerFoot(
   if (yieldWay) {
     for (const back of behind) if (length(start, back.at) <= diameter * 0.7) consider(back.at);
   }
-  for (const radius of [0.45, 0.19])
+  const radii = yieldWay ? [0.72, 0.45, 0.19] : [0.45, 0.19];
+  const angleJitter = origin.width > 1e-6 ? seed * (Math.PI / 8) : 0;
+  const radiusScale = seed && origin.width > 1e-6 ? 0.94 + ((seed * 13) % 1) * 0.12 : 1;
+  for (const radius of radii)
     for (let i = 0; i < 16; i++) {
-      const angle = (Math.PI * i) / 8;
-      consider([start[0] + diameter * radius * Math.cos(angle), start[1], start[2] + diameter * radius * Math.sin(angle), start[3]]);
+      const angle = (Math.PI * i) / 8 + angleJitter;
+      const r = diameter * radius * radiusScale;
+      consider([start[0] + r * Math.cos(angle), start[1], start[2] + r * Math.sin(angle), start[3]]);
     }
   return best;
 }

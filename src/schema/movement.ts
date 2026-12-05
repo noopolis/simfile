@@ -28,10 +28,21 @@ const key = z.string().min(1);
 const gate = z.tuple([finite.min(0).max(1), node]);
 const via = z.array(gate).min(2).refine(points => points.every((p, i) => !i || p[0] > points[i - 1][0]),
   { message: "navigation gate progress must increase" });
+const linkOptions = z.object({
+  lanes: z.number().int().min(1).optional(),
+  width: size.optional()
+}).strict();
+export type NavigationLinkOptions = z.infer<typeof linkOptions>;
+const navigationLink = z.union([
+  z.tuple([node, node]),
+  z.tuple([node, node, key]),
+  z.tuple([node, node, linkOptions]),
+  z.tuple([node, node, key, linkOptions])
+]);
 export const navigationChangeSchema = z.object({ tick: node, section: key, closed: z.boolean() }).strict();
 export const navigationSchema = z.object({
   nodes: z.array(bodyPoseSchema).min(2),
-  links: z.array(z.union([z.tuple([node, node]), z.tuple([node, node, key])])).min(1),
+  links: z.array(navigationLink).min(1),
   foot_spacing: size.optional(),
   foot_starts: z.record(key, node).optional(),
   foot_places: z.record(key, z.record(key, node)).optional(),

@@ -7,7 +7,7 @@ export function segmentLength(a: BodyPose, b: BodyPose): number {
   return Math.max(1e-7, Math.sqrt(x * x + y * y + z * z));
 }
 
-interface Link { from: number; length: number; section?: string }
+interface Link { from: number; length: number; section?: string; lanes?: number; width?: number }
 type Entry = [distance: number, node: number];
 const earlier = (a: Entry, b: Entry) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 const changeBatch = navigationChangeSchema.array();
@@ -59,8 +59,16 @@ export class NavigationWorld {
     if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance);
     this.outgoing = this.nodes.map(() => new Map());
     this.incoming = this.nodes.map(() => []);
-    for (const [from, to, section] of spec.links) {
-      const link = { from, section, length: segmentLength(this.nodes[from], this.nodes[to]) };
+    for (const [from, to, third, fourth] of spec.links) {
+      const section = typeof third === "string" ? third : undefined;
+      const options = typeof third === "object" ? third : fourth;
+      const link: Link = {
+        from,
+        section,
+        lanes: options?.lanes,
+        width: options?.width,
+        length: segmentLength(this.nodes[from], this.nodes[to])
+      };
       this.outgoing[from].set(to, link);
       this.incoming[to].push(link);
       if (section) this.sections.add(section);
@@ -137,6 +145,12 @@ export class NavigationWorld {
   singleFile(from: number, to: number): string | undefined {
     const section = this.outgoing[from].get(to)?.section;
     return section && this.narrow.has(section) ? section : undefined;
+  }
+
+  walkwayProfile(from: number, to: number): { lanes?: number; width?: number } | undefined {
+    const link = this.outgoing[from]?.get(to);
+    if (!link || (link.lanes === undefined && link.width === undefined)) return undefined;
+    return { lanes: link.lanes, width: link.width };
   }
 
   // Every trip to the same goal shares a reverse shortest-path tree until a section changes.

@@ -6,7 +6,8 @@ import { guidance, refreshNavigation, reported, type GuidedTrip } from "./naviga
 import type { NavigationGates } from "../schema/movement.js";
 import { ScheduledServices } from "./scheduled-services.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
-import { courseHorizon, courseSweep, overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
+import { courseHorizon, courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
+import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
 import type { BodySample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;
@@ -27,7 +28,7 @@ interface Journey extends GuidedTrip {
   forecast?: Forecast;
 }
 interface Passage { space: Envelope; heading: number }
-interface Forecast { step: number; segments: Passage[]; next?: Envelope }
+interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
 interface Body {
   id: string;
   size: BodySpec["size"];
@@ -41,6 +42,8 @@ interface Body {
   heldAtStop?: boolean;
   skipped?: number;
   stall?: BodyPose;
+  stalledTicks?: number;
+  deadlock?: RoadDeadlockState;
 }
 
 // A body parked in its stall first pulls into the start of the path, over one tick.
@@ -80,7 +83,7 @@ function approaching(body: Body): Forecast {
     previousProgress = progress;
   }
   const end = Math.min(trip.stopAt ?? trip.totalSteps, trip.progressSteps + 1) / trip.totalSteps;
-  const next = segments.length ? sweptEnvelope(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
+  const next = segments.length ? sweptEnvelopes(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
   trip.forecast = { step: trip.progressSteps, segments, next };
   return trip.forecast;
 }
@@ -93,9 +96,16 @@ function inLaneAhead(from: Body, other: Body): boolean {
   return dx * x + dz * z > 0 && Math.abs(dz * x - dx * z) < (from.size[1] + across) / 2;
 }
 
-function yieldingBodies(active: readonly Body[], slice: number): Set<Body> {
+function yieldingBodies(active: readonly Body[], slice: number): { held: Set<Body>; waiters: Map<string, Set<string>> } {
   const held = new Set<Body>();
-  if (active.length < 2) return held;
+  const waiters = new Map<string, Set<string>>();
+  const addWait = (waiter: Body, blocker: Body) => {
+    let set = waiters.get(waiter.id);
+    if (!set) { set = new Set(); waiters.set(waiter.id, set); }
+    set.add(blocker.id);
+  };
+  if (active.length < 2) return { held, waiters };
+  for (const body of active) if (body.deadlock?.role === "loser") held.add(body);
   const passages = active.map(body => body.journey!.foot?.drivingBudget(slice) === 0
     ? { step: body.journey!.progressSteps, segments: [], next: undefined } : approaching(body));
   for (let i = 0; i < active.length; i++) {
@@ -107,26 +117,23 @@ function yieldingBodies(active: readonly Body[], slice: number): Set<Body> {
       // Following bodies use ordinary occupied space. Reserve only a conflicting crossing or turn.
       const crossing = a.some(p => b.some(q => Math.cos(p.heading - q.heading) < .92 && overlaps(p.space, q.space)));
       if (!crossing) continue;
+      if (first.deadlock?.role === "winner" && first.deadlock.partners.has(second.id)) { held.add(second); addWait(second, first); continue; }
+      if (second.deadlock?.role === "winner" && second.deadlock.partners.has(first.id)) { held.add(first); addWait(first, second); break; }
       const secondInside = a.some(p => overlaps(p.space, second.footprint));
       const firstInside = b.some(q => overlaps(q.space, first.footprint));
       if (secondInside && firstInside) {
         // A follower must leave the turning space open until the leading body clears its lane.
         const followsSecond = inLaneAhead(first, second), followsFirst = inLaneAhead(second, first);
-        if (followsSecond && !followsFirst) { held.add(first); break; }
-        if (followsFirst && !followsSecond) { held.add(second); continue; }
+        if (followsSecond && !followsFirst) { held.add(first); addWait(first, second); break; }
+        if (followsFirst && !followsSecond) { held.add(second); addWait(second, first); continue; }
       }
       // Give a body already in the crossing room to exit. Otherwise keep the stable departure order.
       if (secondInside && !firstInside) {
-        if (b.some(q => overlaps(q.space, passages[i].next!))) {
-          held.add(first);
-          break;
-        }
-      } else if (a.some(p => overlaps(p.space, passages[j].next!))) {
-        held.add(second);
-      }
+        if (b.some(q => passages[i].next!.some(s => overlaps(q.space, s)))) { held.add(first); addWait(first, second); break; }
+      } else if (a.some(p => passages[j].next!.some(s => overlaps(p.space, s)))) { held.add(second); addWait(second, first); }
     }
   }
-  return held;
+  return { held, waiters };
 }
 
 export class ClearanceWorld {
@@ -278,11 +285,20 @@ export class ClearanceWorld {
       body.journey.motion = [previous];
     }
     if (!active.length) return;
+    const startSteps = new Map(active.map(b => [b.id, b.journey!.progressSteps]));
     active.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
-    const occupied = new Map<string, Envelope>();
+    const deadlockNodes: RoadBodyNode[] = active.map(b => {
+      const trip = b.journey!, canDrive = !trip.foot?.approaching && !trip.foot?.docked && (trip.stopAt === undefined || trip.progressSteps < trip.stopAt);
+      return { id: b.id, footprint: b.footprint, stalledTicks: b.stalledTicks, deadlock: b.deadlock, canDrive, nextSwept: canDrive ? approaching(b).next : undefined };
+    });
+    resolveRoadDeadlocks(deadlockNodes, yieldingBodies(active, 0).waiters, tick);
+    for (let i = 0; i < active.length; i++) active[i].deadlock = deadlockNodes[i].deadlock;
+    const rank = (b: Body) => b.deadlock?.role === "winner" ? 0 : b.deadlock?.role === "loser" ? 2 : 1;
+    active.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
+    const occupied = new Map<string, readonly Envelope[]>();
     for (let slice = 0; slice < slicesPerTick; slice++) {
-      for (const body of this.bodies.values()) occupied.set(body.id, body.footprint);
-      const yieldToTraffic = yieldingBodies(active, slice);
+      for (const body of this.bodies.values()) occupied.set(body.id, [body.footprint]);
+      const { held: yieldToTraffic } = yieldingBodies(active, slice);
       for (const body of active) {
         const trip = body.journey!;
         const budget = trip.foot?.drivingBudget(slice) ?? 1;
@@ -292,6 +308,16 @@ export class ClearanceWorld {
           continue;
         }
         const before = trip.progressSteps;
+        if (body.deadlock?.role === "loser") {
+          body.waiting = true;
+          const backed = stepRoadBackOff(body.id, body.size, body.at, trip.path, before, trip.totalSteps, budget, occupied);
+          if (backed) {
+            body.at = backed.at; body.footprint = backed.footprint; trip.progressSteps = backed.progressSteps; delete trip.forecast;
+          }
+          trip.motion.push(trip.foot?.progress(trip, (slice + 1) / slicesPerTick) ?? reported(trip));
+          body.trail!.push(body.at);
+          continue;
+        }
         const progress = before / trip.totalSteps;
         const limit = trip.foot?.drivingLimit(trip) ?? trip.totalSteps;
         const boundary = Math.min(trip.stopAt ?? trip.totalSteps, limit);
@@ -304,9 +330,14 @@ export class ClearanceWorld {
         body.waiting = yieldToTraffic.has(body) || (trip.stopAt !== undefined && step <= trip.progressSteps);
         const exactDock = docking && to.some((value, axis) => value !== body.at[axis]);
         if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
-          const swept = sweptEnvelope(body.size, poses);
+          const swept = sweptEnvelopes(body.size, poses);
+          const squeezePartners = body.deadlock?.role === "winner" && body.deadlock.squeeze ? body.deadlock.partners : undefined;
           for (const [other, space] of occupied) {
-            if (other !== body.id && overlaps(swept, space)) { body.waiting = true; break; }
+            if (other === body.id || squeezePartners?.has(other) || !overlapsAny(swept, space)) continue;
+            const otherBody = this.bodies.get(other);
+            if (otherBody && overlapsAny([body.footprint], space) &&
+              Math.hypot(to[0] - otherBody.at[0], to[2] - otherBody.at[2]) > Math.hypot(body.at[0] - otherBody.at[0], body.at[2] - otherBody.at[2]) + 1e-6) continue;
+            body.waiting = true; break;
           }
           if (!body.waiting) {
             delete body.place;
@@ -339,7 +370,15 @@ export class ClearanceWorld {
         body.place = trip.goals?.[trip.skipped ?? 0] ?? trip.destination;
         if (trip.skipped) body.skipped = trip.skipped;
         delete body.journey;
+        delete body.stalledTicks;
+        delete body.deadlock;
         if (trip.foot?.docked && !trip.foot.finished) this.exiting.add(trip);
+      } else {
+        const moved = trip.progressSteps > startSteps.get(body.id)!;
+        const closureBlocked = trip.stopAt !== undefined && trip.progressSteps >= trip.stopAt;
+        const driving = !trip.foot?.approaching && !trip.foot?.docked && !closureBlocked;
+        if (moved) body.stalledTicks = 0;
+        else if (driving) body.stalledTicks = (body.stalledTicks ?? 0) + 1;
       }
       if (body.trail!.every(at => at === body.trail![0])) delete body.trail;
     }
