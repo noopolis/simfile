@@ -48,6 +48,21 @@ describe("examples/small-town", () => {
     assert.deepEqual(stepAll().samples.map(stableStringify), browser.samples.map(stableStringify));
   });
 
+  it("walks without routes exactly as it did with hand-written walking routes", async () => {
+    // fixtures/maps/small-town-routes is this town before its walks were derived from the map.
+    const before = await readFile(path.join(root, "fixtures/maps/small-town-routes/Simfile"), "utf8");
+    const walkOnly = new Set(["cafe-park", "elm-market", "elm-works", "mill-cafe", "mill-market", "oak-market", "rose-market"]);
+    const unnamed = (value: unknown): unknown => Array.isArray(value) ? value.map(unnamed)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).filter(([k, v]) => !(k === "route" && walkOnly.has(v as string))).map(([k, v]) => [k, unnamed(v)]))
+        : value;
+    const trace = (text: string) => runSimfileTrace(parseSimfileSource(text, { files }).simfile, { runId: "small-town", seed: "small-town-1", ticks: TICKS });
+    const [now, then] = [trace(source), unnamed(trace(before)) as ReturnType<typeof trace>];
+    assert.deepEqual(Object.keys(parseSimfileSource(source, { files }).simfile.routes).sort(), ["library-works", "oak-works", "rose-library"]);
+    assert.deepEqual(now.events.map(stableStringify), then.events.map(stableStringify));
+    assert.deepEqual(now.samples.map(stableStringify), then.samples.map(stableStringify));
+  });
+
   it("boards and sets down tram riders, and every resident who sets out arrives", () => {
     const { events } = stepAll();
     const of = (kind: string) => events.filter((event) => event.kind === kind).map((event) => event.actor).sort();

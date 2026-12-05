@@ -1,7 +1,8 @@
 # Goals, Trips and One Behavior Contract
 
-Status: design, not built. Only "What exists today" describes current code;
-everything else is planned. It extends the movement reference
+Status: design. Slice 1 of the build order (derived walking) is built; see
+"Derived routing and travel time". "What exists today" describes the code
+before it; everything else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
 Noopolis decisions 6 to 8 (`noopolis/docs/population.md`) and the weather
@@ -227,6 +228,16 @@ ride. A named route must pass the waypoints, or the act is rejected. Speed:
 the member's drawn `walk_speed`, else the cohort's, else `movement`'s; it
 applies only to derived walks. The planner uses the asking actor's own speed
 (passed in the query, not truth) and each declared route's `travel_ticks`.
+
+**Built (slice 1).** `places.<id>.at`, top-level `movement.walk_speed` and
+`actors.<id>.walk_speed` (an actor holds only its speed until slice 2). With
+no route named and none declared for the pair, a `move` walks the shortest
+way from where the actor stands at its place to where it will stand at the
+other: its `foot_places` spot there, else its `foot_starts` spot at its
+starting place, else the place's point. A party takes its slowest member's
+time, each on its own way. A world with no walking speed derives nothing and
+runs byte-identical to before. Reference:
+`website/src/content/docs/reference/navigation.md#walks-without-routes`.
 
 ## Cohorts
 

@@ -4,61 +4,17 @@ import { cloneDynamicsJsonObject } from "../dynamics/canonicalJson.js";
 import { DYNAMICS_BUILD_CONTRACT } from "../dynamics/buildInput.js";
 import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
-import { parseLocalResourceReference, parseWorldId, type LocalResourceReference, type WorldId } from "../world/addresses.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
 import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
+import { simfileActorsSchema, simfileMovementSchema } from "./actors.js";
+// Named here so declaration output refers to these types directly, not through the package barrel.
+import type { LocalResourceReference, WorldId } from "../world/addresses.js";
+import { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
 import { navigationSchema, simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
+export { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
 export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
-
-const parsedWorldIdSchema = z.unknown().transform((value, context): WorldId => {
-  try {
-    return parseWorldId(value);
-  } catch (error) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : String(error) });
-    return z.NEVER;
-  }
-});
-
-const parsedLocalReferenceSchema = z.unknown().transform((value, context): LocalResourceReference => {
-  try {
-    return parseLocalResourceReference(value);
-  } catch (error) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : String(error) });
-    return z.NEVER;
-  }
-});
-
-const localReferenceOfKind = (kind: "entity" | "sense" | "affordance") =>
-  parsedLocalReferenceSchema.superRefine((reference, context) => {
-    if (!reference.startsWith(`${kind}:`)) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: `expected local ${kind}: reference` });
-    }
-  });
-
-const uniqueLocalReferences = (kind: "sense" | "affordance") =>
-  (references: readonly LocalResourceReference[], context: z.RefinementCtx): void => {
-    if (new Set(references).size !== references.length) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: `${kind} grants must be unique` });
-    }
-  };
-
-export const simfileWorldGrantSchema = z.object({
-  entity: localReferenceOfKind("entity"),
-  senses: z.array(localReferenceOfKind("sense")).default([])
-    .superRefine(uniqueLocalReferences("sense"))
-    .transform((references) => Object.freeze([...references])),
-  affordances: z.array(localReferenceOfKind("affordance")).default([])
-    .superRefine(uniqueLocalReferences("affordance"))
-    .transform((references) => Object.freeze([...references]))
-}).strict().transform((grant) => Object.freeze(grant));
-
-export const simfileWorldSchema = z.object({
-  id: parsedWorldIdSchema,
-  grants: z.record(simfileIdentifierSchema, simfileWorldGrantSchema)
-    .transform((grants) => Object.freeze({ ...grants }))
-}).strict().transform((world) => Object.freeze(world));
 
 const simfileDurationSchema = z.string().regex(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:ms|s|m|h|d|w)$/u, {
   message: "expected duration string (e.g. 20s, 1.5m, 2h)"
@@ -374,6 +330,8 @@ export const simfileSchema = z.object({
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
+  movement: simfileMovementSchema.optional(),
+  actors: simfileActorsSchema.optional(),
   navigation: navigationSchema.optional(),
   services: z.record(z.string().min(1), simfileServiceSchema).optional(),
   bodies: z.record(z.string().min(1), simfileBodySchema).optional(),

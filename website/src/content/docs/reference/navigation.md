@@ -135,6 +135,7 @@ In a world with a map, every place that used a node number takes a point id:
 | a walk | `{from: oak-1, to: stall-1}` or `{via: [oak-1, oak-lane, market]}` |
 | `via` beside an authored `path` | `[corner, bridge-end]` |
 | `bodies.*.at` and `bodies.*.stall` | `west-platform` |
+| `places.*.at` | `stall-1` |
 | a service stop | `{id: west, at: west-platform, dwell_ticks: 2, travel_ticks: 3}` |
 
 `navigation` keeps its other keys (`foot_spacing`, `single_file`, `changes`
@@ -227,7 +228,7 @@ flowchart TB
 2. Every pair in a chain becomes a directed link, two for `-` and one for `>`.
    Links are sorted by their node numbers and carry the way's section and
    `lanes`/`width` options.
-3. Point ids in `navigation`, routes, bodies and stops become node numbers,
+3. Point ids in `navigation`, places, routes, bodies and stops become node numbers,
    walks become `via` markers with progress by distance, and each `at` stop
    gets its derived `path` and `via`.
 
@@ -298,6 +299,53 @@ the file, for example `map.features.3: a Point feature needs an id property`.
 | A walk with one end | `a walk takes both from and to` |
 | A walk to where it starts | `a walk from oak to itself goes nowhere` |
 | A walking pair with no way | `no way leads from oak to works` |
+
+## Walks without routes
+
+A place can stand at a point of the map:
+
+```yaml
+places:
+  market:
+    label: Market
+    kind: square
+    at: stall-1
+movement:
+  walk_speed: 1.4   # metres per second
+actors:
+  eli:
+    walk_speed: 1.2 # this actor's own pace
+```
+
+With a walking speed, a move between two places needs no route:
+`{action: move, agent: ana, to: market}` takes the [shortest way](#shortest-ways)
+from where the actor stands at its place to where it will stand at the other.
+Where an actor stands at a place is, in order:
+
+1. its `navigation.foot_places` spot there,
+2. its `navigation.foot_starts` spot, at the place it starts in,
+3. the place's own `at` point.
+
+The walk takes the way's length divided by the speed, rounded up to whole
+ticks of simulated time (`sim_per_tick`), and at least one tick. Speeds run
+from 0.3 to 3 metres per second. An actor's own `walk_speed` comes before
+`movement.walk_speed`. A party walks together, each member on its own way, and
+takes as long as its slowest member.
+
+A move travels by, in order:
+
+1. the route it names with `route:`, which never falls back to a walk;
+2. a declared route between the two places, with its own `travel_ticks`;
+3. a walk derived from the map.
+
+Declared routes stay as overrides, so rides, private journeys and walks that
+should go some other way keep their own entries. A derived walk is the walk
+a route written as `walk: {from, to}` with the same ends would take, closures
+and foot traffic included; its `presence.left` event names no route. A world
+that declares no walking speed derives nothing and runs exactly as before.
+
+In the [low-level form](#low-level-form) `at` is a node number. A place
+point needs a map or a navigation network, and so does a walking speed.
 
 ## Named routes
 

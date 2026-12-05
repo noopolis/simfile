@@ -4,7 +4,10 @@ import { simfileIdentifierSchema } from "./identifier.js";
 
 export const simfilePlaceSchema = z.object({
   label: z.string().min(1).optional(),
-  kind: z.enum(["room", "square"]).default("room")
+  kind: z.enum(["room", "square"]).default("room"),
+  // The navigation node the place stands at (a point name before a map lowers). Walks to and
+  // from it are derived from the network and a walking speed.
+  at: z.number().int().nonnegative().optional()
 }).strict();
 
 const finite = z.number().finite();

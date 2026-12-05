@@ -13,11 +13,14 @@ places:
   elm: { label: Elm Lane }
   canal: { label: Canal Row }
   mill: { label: Mill Row }
-  market: { label: Market, kind: square }
+  market: { label: Market, kind: square, at: stall-1 }
   library: { label: Library }
-  works: { label: Works }
+  works: { label: Works, at: works-2 }
 
 presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: canal, gus: canal, eli: mill, hal: library }
+
+# Walks between places come from the map at this speed, in metres per second.
+movement: { walk_speed: 1.4 }
 
 # The street in metres. Points are [x, z]; a way joins them with "-" (two-way) or ">" (one-way).
 map:
@@ -79,6 +82,7 @@ map:
 navigation:
   foot_spacing: 0.65
   foot_starts: { ana: oak-1, dee: oak-2, bo: elm-1, fox: elm-2, cy: canal-1, gus: canal-2, eli: mill-1, hal: library-door }
+  foot_places: { bo: { market: stall-2 }, gus: { market: stall-3 }, eli: { market: stall-4 } }
 
 # The tram's course comes from the track: each stop's leg runs along the ways to the next stop.
 services:
@@ -94,13 +98,9 @@ services:
 bodies:
   tram-1: { at: west-platform, size: [18, 3, 2.4], service: { line: line-1, start: west } }
 
-# A walk names its first and last point and takes the shortest way between them.
+# Walks need no route: each takes the shortest way from where the walker stands to the
+# place's point (or its foot_places spot). Routes remain for the tram rides.
 routes:
-  oak-market: { from: oak, to: market, travel_ticks: 9, walk: { from: oak-1, to: stall-1 } }
-  elm-market: { from: elm, to: market, travel_ticks: 9, walk: { from: elm-1, to: stall-2 } }
-  canal-market: { from: canal, to: market, travel_ticks: 9, walk: { from: canal-2, to: stall-3 } }
-  mill-market: { from: mill, to: market, travel_ticks: 9, walk: { from: mill-1, to: stall-4 } }
-  elm-works: { from: elm, to: works, travel_ticks: 8, walk: { from: elm-2, to: works-2 } }
   oak-works:
     from: oak
     to: works
@@ -161,7 +161,7 @@ rules:
   fox-commutes:
     fire: once
     when: { variable: minutes, above: 0.5 }
-    do: [{ action: move, agent: fox, route: elm-works, to: works }]
+    do: [{ action: move, agent: fox, to: works }]
   cy-reads:
     fire: once
     when: { variable: minutes, above: 0.8 }
@@ -170,14 +170,14 @@ rules:
     fire: once
     when: { variable: minutes, above: 1.5 }
     do:
-      - { action: move, agent: ana, route: oak-market, to: market }
-      - { action: move, agent: bo, route: elm-market, to: market }
+      - { action: move, agent: ana, to: market }
+      - { action: move, agent: bo, to: market }
   market-fills:
     fire: once
     when: { variable: bustle, above: 0.7 }
     do:
-      - { action: move, agent: gus, route: canal-market, to: market }
-      - { action: move, agent: eli, route: mill-market, to: market }
+      - { action: move, agent: gus, to: market }
+      - { action: move, agent: eli, to: market }
 
 probes:
   market-fills:

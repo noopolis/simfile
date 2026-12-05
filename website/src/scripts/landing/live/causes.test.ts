@@ -27,6 +27,7 @@ test('stops at a cause id it has not seen, and never repeats an event', () => {
 
 test('describes events in plain words', () => {
   assert.equal(describeEvent(left, names), 'ana left Oak Lane on foot by oak-market');
+  assert.equal(describeEvent({ ...left, payload: { place: 'oak' } }, names), 'ana left Oak Lane on foot');
   assert.equal(describeEvent(fired, names), 'rule market-opens fired: minutes above 1.5');
   assert.equal(describeEvent(tick, names), 'tick 15 began at 01:30');
   assert.deepEqual(ruleInputs(fired, { minutes: 1.6 }), ['minutes = 1.6']);

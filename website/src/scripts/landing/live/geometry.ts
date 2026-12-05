@@ -3,6 +3,7 @@
 // is, plus the city plan the console draws, built by the same code the console uses.
 import { parseSimfileSource, readSimfileStreetNames } from '../../../../../src/schema/parse.ts';
 import { buildViewerPlan } from '../../../../../src/runtime/viewer-plan.ts';
+import { placeSpotNodes } from '../../../../../src/runtime/place-spots.ts';
 import { trackPath, type PlanMapInput, type TrackPath } from '../../../../../src/plan-map/index.ts';
 
 export type Pose = [number, number, number, number];
@@ -22,7 +23,6 @@ export interface Geometry {
   tracks: Record<string, TrackPath>;
 }
 
-type Gates = [number, number][] | undefined;
 
 const describeCondition = (when: unknown): string => {
   const w = when as Record<string, unknown>;
@@ -51,23 +51,9 @@ export const readGeometry = (source: string, files: Record<string, string> = {})
 
   // A place sits where the walks that start or end there do.
   const ends: Record<string, [number, number][]> = {};
-  const mark = (place: string, node: number | undefined) => {
-    if (node === undefined || !nodes[node]) return;
-    (ends[place] ??= []).push([nodes[node][0], nodes[node][2]]);
-  };
-  for (const route of Object.values(simfile.routes)) {
-    const ride = route.ride && !('blocked' in route.ride) ? route.ride : undefined;
-    const walk = route.walk && !('blocked' in route.walk) ? route.walk : undefined;
-    const first: Gates = (walk?.via ?? ride?.access?.via) as Gates;
-    const last: Gates = (walk?.via ?? ride?.exit?.via) as Gates;
-    mark(route.from, first?.[0]?.[1]);
-    mark(route.to, last?.at(-1)?.[1]);
-  }
+  for (const [place, spots] of placeSpotNodes(simfile)) ends[place] = spots.map((node) => [nodes[node]![0], nodes[node]![2]]);
   const starts: Record<string, Pose> = {};
-  for (const [agent, node] of Object.entries(simfile.navigation?.foot_starts ?? {})) {
-    if (nodes[node]) starts[agent] = nodes[node];
-    mark(simfile.presence[agent] ?? '', node);
-  }
+  for (const [agent, node] of Object.entries(simfile.navigation?.foot_starts ?? {})) if (nodes[node]) starts[agent] = nodes[node];
   const places = Object.fromEntries(Object.entries(simfile.places).map(([id, place]) => {
     const points = ends[id] ?? [];
     const at = points.length

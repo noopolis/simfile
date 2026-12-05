@@ -80,7 +80,7 @@ const pop = (heap: Label[]): Label => {
  * that keeps straight on longer, then through the lower node number. The search runs over
  * the links arrived by, since a turn depends on where a way came from.
  */
-export const shortestWay = (graph: MapGraph, from: number, to: number): number[] | undefined => {
+export const shortestWay = (graph: Pick<MapGraph, "positions" | "outgoing">, from: number, to: number): number[] | undefined => {
   const p = graph.positions, count = p.length;
   const best = new Map<number, Label>(), settled = new Set<number>();
   const state = (label: Label) => (label.back ? label.back.node : count) * (count + 1) + label.node;

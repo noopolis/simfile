@@ -2,7 +2,7 @@ import { transitFootFields } from "./foot-journey.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { SimfileRuleAction } from "../schema/model.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
-import { routeKey, type TravelRoute } from "./trace-compile.js";
+import type { TravelResolver } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 
@@ -86,7 +86,7 @@ export interface SpatialActionContext {
   clearance?: ClearanceWorld;
   presence: Record<string, string>;
   transit: Map<string, TransitState>;
-  travelRoutes: ReadonlyMap<string, TravelRoute>;
+  travel: TravelResolver;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -117,7 +117,7 @@ const emitRuleActionEvents = (
     if (from === undefined || riders.some(id => spatial.transit.has(id) || spatial.presence[id] !== from)) {
       return seq;
     }
-    const travel = spatial.travelRoutes.get(routeKey(from, action.to, action.route));
+    const travel = spatial.travel(riders, from, action.to, action.route);
     if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) {
       return seq;
     }

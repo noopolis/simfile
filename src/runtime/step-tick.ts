@@ -7,7 +7,7 @@ import type { ConditionEventMatch } from "./condition.js";
 import { clampAndRound, type RangeSpec } from "./numeric.js";
 import { applyGeneratorDraw } from "./generator-draws.js";
 import { runRuleActions } from "./rule-actions.js";
-import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelRoute } from "./trace-compile.js";
+import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelResolver } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
@@ -112,7 +112,7 @@ const runRule = (
   clockSyncEventId: string,
   presence: Record<string, string>,
   transit: Map<string, TransitState>,
-  travelRoutes: ReadonlyMap<string, TravelRoute>,
+  travel: TravelResolver,
   clearance?: ClearanceWorld
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, {
@@ -161,7 +161,7 @@ const runRule = (
     {
       presence,
       transit,
-      travelRoutes, clearance
+      travel, clearance
     },
     emitTickEvent
   );
@@ -344,7 +344,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travelRoutes, ctx.runtime.clearance
+      ctx.runtime.travel, ctx.runtime.clearance
     );
     if (transitions?.length) emitServiceTransitions();
   }
