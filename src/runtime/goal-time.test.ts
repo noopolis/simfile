@@ -74,4 +74,16 @@ describe("an actor's agenda", () => {
     agenda.advance(2 * DAY + 11 * H, "home");
     assert.deepEqual(agenda.observe().goals.map((entry) => [entry.day, entry.state]), [[1, "missed"], [2, "missed"], [3, "upcoming"]]);
   });
+
+  it("requires ordered visits of required waypoints before meeting a goal, while soft waypoints stay optional", () => {
+    const agenda = new ActorAgenda([compileGoal({ at: "work", by: "09:00", through: ["market", { at: "cafe", detour: "5m" }, "park"] }, 0)]);
+    agenda.advance(0, "work");
+    assert.equal(agenda.observe().goals[0]!.state, "open", "standing at destination does not satisfy required waypoints");
+    assert.equal(agenda.arrive("work", 8 * H), undefined, "direct arrival without waypoints does not meet the goal");
+    agenda.visit("park");
+    agenda.visit("market");
+    assert.equal(agenda.arrive("work", 8.2 * H), undefined, "visiting required waypoints out of order does not meet the goal");
+    agenda.visit("park");
+    assert.equal(agenda.arrive("work", 8.5 * H)?.kind, "goal.met", "visiting market then park meets the goal without the soft waypoint");
+  });
 });

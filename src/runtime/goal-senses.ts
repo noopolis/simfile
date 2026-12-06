@@ -92,7 +92,7 @@ export class NoticeLog {
     const from = Math.max(since + 1, this.first);
     const lost = this.first - (since + 1);
     return {
-      notices: this.kept.slice(from - this.first),
+      notices: this.kept.slice(from - this.first).map((notice) => ({ ...notice })),
       cursor: this.first + this.kept.length - 1,
       ...(lost > 0 && { lost })
     };

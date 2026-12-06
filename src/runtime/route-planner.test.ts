@@ -200,7 +200,48 @@ describe("an agent's lookups", () => {
     assert.equal(planner.cachedFor("ag"), CACHED_PER_ASKER);
     const asked = planner.ask("ab", "home", 0, { to: "work", arrive_by: 30_000 })!.lookup!;
     assert.equal(planner.cachedFor("ab"), 1);
-    assert.deepEqual(planner.cite("ab", asked.answer.lookup, asked.query), asked);
+    const cited = planner.cite("ab", asked.answer.lookup, asked.query);
+    assert.deepEqual(cited, asked);
+    assert.notEqual(cited, asked, "lookups return independent copies");
+    assert.ok(Object.isFrozen(asked) && Object.isFrozen(asked.answer) && Object.isFrozen(asked.answer.legs[0]));
+  });
+
+  it("returns independent frozen observations so mutating one leaves later answers and replay bytes unchanged", () => {
+    const mutate = (fn: () => void) => {
+      assert.throws(fn, TypeError);
+    };
+    const run = (tamper: boolean) => {
+      const world = session(withAgent(CLOSURE_DAY), 560);
+      const events: string[] = [];
+      let firstAnswer: PlannerAnswer | null | undefined;
+      while (world.nextTick < world.ticks) {
+        events.push(...world.step().events.map(stableStringify));
+        if (world.nextTick === 1) {
+          const read1 = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" });
+          const read2 = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" });
+          assert.notEqual(read1, read2);
+          assert.notEqual(read1.answer, read2.answer);
+          assert.notEqual(read1.query, read2.query);
+          assert.equal(read1.answer!.duration, 600);
+          if (tamper) {
+            mutate(() => { (read1.answer as { duration: number }).duration = 98_765; });
+            mutate(() => { (read1.answer!.legs[0] as { arrive: number }).arrive = 98_765; });
+            mutate(() => { (read1.query as Record<string, unknown>).to = "home"; });
+            mutate(() => { read1.closed.push("bridge"); });
+            const here = world.observe("ag", "sense:here");
+            assert.ok(here.ok);
+            mutate(() => { (here.observation as { place: string }).place = "work"; });
+            const agenda = world.observe("pla", "sense:agenda");
+            assert.ok(agenda.ok);
+            mutate(() => { (agenda.observation as { goals: { state: string }[] }).goals[0]!.state = "met"; });
+          }
+          firstAnswer = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" }).answer;
+          assert.equal(firstAnswer!.duration, 600);
+        }
+      }
+      return events;
+    };
+    assert.deepEqual(run(true), run(false));
   });
 });
 
@@ -259,5 +300,101 @@ describe("ride legs", () => {
     const story = events.filter((event) => event.actor === "pla" && /^(presence\.(left|arrived)|goal\.)/u.test(event.kind) && tickOf(event) > 0)
       .map((event) => `${event.kind} ${(event.payload as { place: string }).place}`);
     assert.deepEqual(story, ["presence.left home", "presence.arrived hub", "presence.left hub", "presence.arrived work", "goal.met work"]);
+  });
+});
+
+describe("closures on declared routes and services", () => {
+  it("filters declared walk routes by the snapshot's closed sections", () => {
+    const source = `${withAgent(CLOSURE_DAY)}routes:
+  footpath: { from: home, to: work, travel_ticks: 10, walk: { from: door, to: desk } }
+`;
+    const world = session(source, 315);
+    world.step();
+    assert.equal(ask(world, { to: "work", arrive_by: 32_400 }).answer!.legs[0]!.way, "footpath", "before closure the declared walk is available");
+    while (world.nextTick < 311) world.step();
+    const after = ask(world, { to: "work", arrive_by: 32_400 }).answer!;
+    assert.equal(after.legs[0]!.way, "walk", "once bridge closes, the declared walk over bridge is excluded");
+    assert.equal(after.duration / 60, 24, "planner uses the open detour walk instead of the closed declared walk");
+  });
+
+  it("filters declared ride routes when the service line or access/exit walks are closed", () => {
+    const withSections = (changes: string) => `simfile_version: "0.1"
+name: closed-ride
+clock: { seed: closed-ride-1, tick: 1s, sim_per_tick: 1m }
+places: { home: { at: door }, hub: { at: hub-door }, work: { at: desk } }
+presence: { ag: hub }
+movement: { walk_speed: 1 }
+map:
+  points: { door: [0, 0], hub-door: [0, 280], pa: [0, 300], pb: [3000, 300], desk: [3000, 0] }
+  ways:
+    - door - hub-door
+    - { chain: hub-door - pa, section: access-walk }
+    - { chain: pa - pb, section: track }
+    - { chain: pb - desk, section: exit-walk }
+    - door - desk
+navigation:
+  changes: [${changes}]
+services:
+  line: { mode: tram, stops: [{ id: a, at: pa, dwell_ticks: 2, travel_ticks: 10 }, { id: b, at: pb, dwell_ticks: 2, travel_ticks: 10 }] }
+bodies: { t1: { at: pa, size: [10, 2, 2], service: { line: line, start: a } } }
+routes:
+  tram: { from: hub, to: work, travel_ticks: 14, ride: { line: line, board: a, alight: b, access_ticks: 1, exit_ticks: 5, access: { from: hub-door, to: pa }, exit: { from: pb, to: desk } } }
+instruments:
+  planner: { kind: route_planner, refresh: 5m }
+actors:
+  ag: { policy: agent, grants: { senses: [sense:here, sense:instrument/planner], affordances: [affordance:go] } }
+`;
+    for (const section of ["track", "access-walk", "exit-walk"]) {
+      const world = session(withSections(`{ tick: 5, section: ${section}, closed: true }, { tick: 10, section: ${section}, closed: false }`), 12);
+      world.step();
+      assert.equal(ask(world, { to: "work", mode: "tram" }).answer!.legs[0]!.way, "tram", `open before ${section} closes`);
+      while (world.nextTick < 6) world.step();
+      const closed = ask(world, { to: "work", mode: "tram" }).answer;
+      assert.equal(closed?.legs.some((leg) => leg.way === "tram") ?? false, false, `tram excluded while ${section} is closed`);
+      while (world.nextTick < 11) world.step();
+      assert.equal(ask(world, { to: "work", mode: "tram" }).answer!.legs[0]!.way, "tram", `tram restored once ${section} reopens`);
+    }
+  });
+
+  it("filters declared clearance routes by closed sections and actor clearance bindings", () => {
+    const source = `simfile_version: "0.1"
+name: closed-car
+clock: { seed: closed-car-1, tick: 1s, sim_per_tick: 1m }
+places: { home: {}, work: {} }
+presence: { driver: home, guest: home }
+navigation:
+  nodes: [[0, 0, 0, 0], [300, 0, 0, 0], [600, 0, 0, 0]]
+  links: [[0, 1, road-a], [1, 2, bridge], [2, 1, bridge], [1, 0, road-a]]
+  changes: [{ tick: 5, section: bridge, closed: true }, { tick: 10, section: bridge, closed: false }]
+bodies:
+  car: { place: home, at: [0, 0, 0, 0], size: [4, 2, 1.5] }
+routes:
+  drive:
+    from: home
+    to: work
+    travel_ticks: 4
+    mode: car
+    clearance:
+      driver:
+        body: car
+        path: [[0, 0, 0, 0, 0], [0.5, 300, 0, 0, 0], [1, 600, 0, 0, 0]]
+        via: [[0, 0], [0.5, 1], [1, 2]]
+      guest: { blocked: true }
+  shuttle-cart: { from: home, to: work, travel_ticks: 20, mode: cart }
+instruments:
+  planner: { kind: route_planner, refresh: 5m }
+actors:
+  driver: { policy: agent, grants: { senses: [sense:here, sense:instrument/planner], affordances: [affordance:go] } }
+  guest: { policy: agent, grants: { senses: [sense:here, sense:instrument/planner], affordances: [affordance:go] } }
+`;
+    const world = session(source, 12);
+    world.step();
+    assert.equal(ask(world, { to: "work" }, "driver").answer!.legs[0]!.way, "drive", "driver can use open clearance route");
+    assert.equal(ask(world, { to: "work" }, "guest").answer!.legs[0]!.way, "shuttle-cart", "blocked clearance route excluded for guest without polluting driver cache");
+    while (world.nextTick < 6) world.step();
+    assert.equal(ask(world, { to: "work" }, "driver").answer!.legs[0]!.way, "shuttle-cart", "closed bridge excludes clearance route and falls back to open cart");
+    assert.equal(ask(world, { to: "work", mode: "car" }, "driver").answer, null, "car mode has no open route while bridge is closed");
+    while (world.nextTick < 11) world.step();
+    assert.equal(ask(world, { to: "work" }, "driver").answer!.legs[0]!.way, "drive", "reopened bridge restores clearance route");
   });
 });

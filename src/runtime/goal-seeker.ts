@@ -136,7 +136,8 @@ export const decideGoalSeeker = (
   if (!here || !agenda || !situation.affordances.includes("affordance:go")) return { acts: [] };
   const at = "place" in here ? here.place : undefined;
   const target = agenda.goals
-    .filter((entry) => (entry.state === "open" || entry.state === "upcoming") && entry.opens !== undefined && entry.at !== at)
+    .filter((entry) => (entry.state === "open" || entry.state === "upcoming") && entry.opens !== undefined
+      && (entry.at !== at || (entry.through?.some((waypoint) => typeof waypoint === "string") ?? false)))
     .sort((a, b) => deadline(a) - deadline(b) || a.opens! - b.opens! || a.day - b.day || a.goal - b.goal)[0];
   if (!target) return { acts: [] };
   if (at === undefined) return policy.replan ? replan(map, situation, store, target) : { acts: [] };

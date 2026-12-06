@@ -8,9 +8,25 @@ interface Instance {
   opens?: number;
   by?: number;
   state: GoalState;
+  /** Required waypoints of this goal, in order. */
+  required: readonly string[];
+  /** How many required waypoints have been visited in order while this instance was open. */
+  visited: number;
   /** When the day's next goal may open: arrival plus stay, or the moment it was missed. */
   endsAt?: number;
 }
+
+const requiredWaypoints = (goal: CompiledGoal): readonly string[] =>
+  (goal.through ?? []).filter((entry): entry is string => typeof entry === "string");
+
+const coversInOrder = (required: readonly string[], visited: readonly string[]): boolean => {
+  let matched = 0;
+  for (const place of visited) {
+    if (matched === required.length) return true;
+    if (required[matched] === place) matched += 1;
+  }
+  return matched === required.length;
+};
 
 export interface GoalOutcome {
   kind: "goal.met" | "goal.late" | "goal.missed";
@@ -42,21 +58,21 @@ export class ActorAgenda {
     private readonly lead = 0) {}
 
   /** Opens and gives up instances at `simTime`; `here` is the place the actor stands at, if any. */
-  advance(simTime: number, here: string | undefined): GoalOutcome[] {
+  advance(simTime: number, here: string | undefined, arrivedThrough?: readonly string[]): GoalOutcome[] {
     const today = dayOf(simTime);
     for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
       for (const goal of this.goals) {
         if (!activeOn(goal, this.nextDay)) continue;
         const held = this.resolve(goal, this.nextDay);
         const by = deadlineOn(held, this.nextDay);
-        this.instances.push({ goal: held, day: this.nextDay, state: "upcoming", ...(by !== undefined && { by }) });
+        this.instances.push({ goal: held, day: this.nextDay, state: "upcoming", required: requiredWaypoints(held), visited: 0, ...(by !== undefined && { by }) });
       }
     const outcomes: GoalOutcome[] = [];
     this.instances.forEach((instance, i) => {
       if (instance.state === "upcoming" && instance.opens === undefined) instance.opens = this.openingOf(instance, i);
       if (instance.state === "upcoming" && instance.opens !== undefined && simTime >= instance.opens) {
         instance.state = "open";
-        if (here === instance.goal.at) outcomes.push(this.close(instance, "met", simTime, simTime));
+        if (here === instance.goal.at && this.waypointsMet(instance, arrivedThrough)) outcomes.push(this.close(instance, "met", simTime, simTime));
       }
       if (instance.state === "open" && simTime >= givesUpAt(instance.goal, instance.opens!, instance.by))
         outcomes.push(this.close(instance, "missed", simTime));
@@ -69,15 +85,30 @@ export class ActorAgenda {
     return outcomes;
   }
 
+  /** Records a waypoint pass or place visit from recorded movement against open goals. */
+  visit(place: string): void {
+    for (const instance of this.instances)
+      if (instance.state === "open" && instance.visited < instance.required.length && instance.required[instance.visited] === place)
+        instance.visited += 1;
+  }
+
   /**
-   * The actor arrived at `place`: the open goal there with the earliest deadline is met or
-   * late. One whose give-up time has come is not: it ends missed.
+   * The actor arrived at `place`: the open goal there with the earliest deadline whose required
+   * waypoints have been visited in order is met or late. One whose give-up time has come is not:
+   * it ends missed.
    */
-  arrive(place: string, simTime: number): GoalOutcome | undefined {
+  arrive(place: string, simTime: number, passed?: readonly string[]): GoalOutcome | undefined {
     const open = this.instances.filter((instance) => instance.state === "open" && instance.goal.at === place
-      && simTime < givesUpAt(instance.goal, instance.opens!, instance.by))
+      && simTime < givesUpAt(instance.goal, instance.opens!, instance.by)
+      && this.waypointsMet(instance, passed))
       .sort((a, b) => (a.by ?? a.opens!) - (b.by ?? b.opens!))[0];
-    return open && this.close(open, arrivalOutcome(open.goal, open.by, simTime), simTime, simTime);
+    const outcome = open && this.close(open, arrivalOutcome(open.goal, open.by, simTime), simTime, simTime);
+    this.visit(place);
+    return outcome;
+  }
+
+  private waypointsMet(instance: Instance, passed?: readonly string[]): boolean {
+    return instance.visited >= instance.required.length || (passed !== undefined && coversInOrder(instance.required, passed));
   }
 
   observe(): AgendaObservation {

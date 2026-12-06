@@ -35,6 +35,8 @@ export interface EngineActor {
   /** An agent's notices, read by cursor. */
   log?: NoticeLog;
   trip?: { from: string; to: string; key: string; departed: number; prior: number };
+  /** How many waypoints of the current walk have already been scored against the agenda. */
+  passed: number;
   /** Its part of every goal draw key: its id, or a member's `<cohort seed>:<index>`. */
   drawKey: string;
   member?: MemberSetup;
@@ -46,7 +48,7 @@ export interface EngineActor {
 
 const base = (id: string, ordinal: number, agenda: ActorAgenda) => ({
   id, ordinal, agenda, asked: new Map<string, PlannerLookup>(), store: { habit: new Map() }, last: {}, decided: false,
-  pending: [], refused: [], drawKey: id, wake: Number.POSITIVE_INFINITY
+  pending: [], refused: [], passed: 0, drawKey: id, wake: Number.POSITIVE_INFINITY
 });
 
 /** Every named actor the engine runs (a mechanical policy, or an agent with a body), in id order. */

@@ -9,8 +9,9 @@ import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
 import { joinWalk, resolveThrough, walksWithoutRoutes, walkTicks } from "./derived-walk.js";
-import { DERIVED_WALK } from "./goal-types.js";
+import { DERIVED_WALK, freezeClone } from "./goal-types.js";
 import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
+import { actorBoundSet, declaredRouteClosed, linkSections, type LinkSections } from "./planner-closures.js";
 import { Timetable } from "./planner-timetable.js";
 
 /**
@@ -111,6 +112,8 @@ export class RoutePlanner {
   private readonly ways = new Map<string, PlannerWay[]>();
   private readonly lengths = new Map<string, { from: string; to: string; length: number }[]>();
   private readonly links: { from: number; to: number; section?: string }[];
+  private readonly sections: LinkSections;
+  private readonly actorBound: ReadonlySet<string>;
   private readonly positions: Position[];
 
   constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
@@ -123,6 +126,8 @@ export class RoutePlanner {
     this.places = Object.keys(simfile.places).sort();
     this.positions = (simfile.navigation?.nodes ?? []).map(([x, y, z]) => [x, y, z] as const);
     this.links = (simfile.navigation?.links ?? []).map(([from, to, third]) => ({ from, to, ...(typeof third === "string" && { section: third }) }));
+    this.sections = linkSections(simfile);
+    this.actorBound = actorBoundSet(simfile);
   }
 
   /** Notes the closures in force at `tick`; returns the snapshot to publish when the tick is a refresh. */
@@ -141,13 +146,13 @@ export class RoutePlanner {
 
   /** Makes a snapshot current once its `instrument.published` event is minted. Two are kept. */
   publish(view: Omit<PlannerObservation, "answer">, eventId: string): void {
-    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: view.closed, eventId, answers: new Map(), cachedBy: new Map() });
+    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: [...view.closed], eventId, answers: new Map(), cachedBy: new Map() });
     if (this.snapshots.length > 2) this.snapshots.shift();
   }
 
   view(): Omit<PlannerObservation, "answer"> | undefined {
     const current = this.snapshots.at(-1);
-    return current && { instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: [...current.closed] };
+    return current && freezeClone({ instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: current.closed });
   }
 
   /** The modes ways in this world can have: `walk`, and every service's and route's. */
@@ -167,21 +172,26 @@ export class RoutePlanner {
     if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
       || (mode !== undefined && (typeof mode !== "string" || !this.modes.has(mode)))) return undefined;
     const profile = this.profile(actor);
+    const copiedThrough = through?.map((entry) => typeof entry === "string" ? entry : { ...entry });
     const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
-      ...(mode !== undefined && { mode }), ...(through !== undefined && { through }), ...profile.public };
+      ...(mode !== undefined && { mode }), ...(copiedThrough !== undefined && { through: copiedThrough }), ...profile.public };
     return { query, hash: sha256Hex(stableStringify(query)), profile };
   }
 
   /** The answer to a canonical query against a snapshot: from the cache, else computed and, within the asker's share, cached. */
   private answerFor(snapshot: Snapshot, actor: string, asked: NonNullable<ReturnType<RoutePlanner["normalize"]>>): PlannerLookup | null {
-    if (snapshot.answers.has(asked.hash)) return snapshot.answers.get(asked.hash)!;
-    const lookup = this.answer(snapshot, asked.query, asked.hash, asked.profile);
+    const cacheKey = this.actorBound.has(actor) ? `${asked.hash}\u0000${actor}` : asked.hash;
+    if (snapshot.answers.has(cacheKey)) {
+      const cached = snapshot.answers.get(cacheKey)!;
+      return cached && freezeClone(cached);
+    }
+    const lookup = this.answer(snapshot, actor, asked.query, asked.hash, asked.profile);
     const cached = snapshot.cachedBy.get(actor) ?? 0;
     if (cached < CACHED_PER_ASKER) {
-      snapshot.answers.set(asked.hash, lookup);
+      snapshot.answers.set(cacheKey, lookup);
       snapshot.cachedBy.set(actor, cached + 1);
     }
-    return lookup;
+    return lookup && freezeClone(lookup);
   }
 
   /** Answers `input` for `actor` standing at `here` at tick `now`; undefined when the input is malformed. */
@@ -225,9 +235,9 @@ export class RoutePlanner {
     return { public: { ...(speed !== undefined && { walk_speed: speed }), ...(Object.keys(own).length > 0 && { spots: own }) }, ...(speed !== undefined && { speed }), spots };
   }
 
-  private answer(snapshot: Snapshot, query: Record<string, unknown>, hash: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerLookup | null {
+  private answer(snapshot: Snapshot, actor: string, query: Record<string, unknown>, hash: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerLookup | null {
     const mode = query.mode as string | undefined;
-    const ways = query.through ? this.walkThrough(snapshot.closed, profile, query) : this.waysFor(snapshot.closed, profile)
+    const ways = query.through ? this.walkThrough(snapshot.closed, profile, query) : this.waysFor(snapshot.closed, actor, profile)
       .filter((way) => mode === undefined || way.mode === "walk" || way.mode === mode);
     const spt = this.secondsPerTick, from = query.from as string, to = query.to as string;
     const legs = query.arrive_by !== undefined
@@ -253,15 +263,19 @@ export class RoutePlanner {
   }
 
   /** Every way the planner knows for one asker under one set of closures: declared routes, then walks derived from the map. */
-  private waysFor(closed: readonly string[], profile: ReturnType<RoutePlanner["profile"]>): PlannerWay[] {
-    const key = stableStringify([closed, profile.public]);
+  private waysFor(closed: readonly string[], actor: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerWay[] {
+    const boundActor = this.actorBound.has(actor) ? actor : "";
+    const key = stableStringify([closed, boundActor, profile.public]);
     const cached = this.ways.get(key);
     if (cached) return cached;
+    const closedSet = new Set(closed);
+    let graph: ReturnType<RoutePlanner["openGraph"]> | undefined;
+    const openGraph = () => graph ??= this.openGraph(closedSet);
     const ways: PlannerWay[] = [];
     for (const id of Object.keys(this.simfile.routes).sort()) {
       const route = this.simfile.routes[id]!;
       const add = (from: string, to: string, reverse: boolean): void => {
-        if ((route.walk && "blocked" in route.walk) || (route.ride && "blocked" in route.ride)) return;
+        if (declaredRouteClosed(this.sections, this.simfile, route, actor, reverse, closedSet, openGraph)) return;
         const ride = route.ride && !("blocked" in route.ride) ? route.ride : undefined;
         const mode = route.mode ?? (ride ? this.simfile.services?.[ride.line]?.mode : undefined) ?? (route.walk ? "walk" : "route");
         ways.push({ from, to, way: id, mode, ticks: route.travel_ticks, ...(ride && { ride: reverse
