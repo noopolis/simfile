@@ -41,6 +41,8 @@ function dequeue(heap: Entry[]): Entry {
 
 export class NavigationWorld {
   readonly closed = new Set<string>();
+  /** The event that last closed or opened each section, which a walker it holds can cite. */
+  readonly closedBy = new Map<string, string>();
   readonly nodes: BodyPose[];
   readonly feet?: FootTraffic;
   private readonly narrow: Set<string>;

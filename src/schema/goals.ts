@@ -52,6 +52,14 @@ const goalDaysSchema = z.object({
 const takesSchema = z.union([goalDurationSchema, z.object({ about: goalDurationSchema, error: goalDurationSchema }).strict()])
   .refine((takes) => parseDurationSeconds(typeof takes === "string" ? takes : takes.about) > 0, { message: "a trip takes more than 0s" });
 
+/**
+ * A waypoint: a place passed on the way (required), or `{at, detour}`, passed unless that costs
+ * more than `detour` (soft).
+ */
+export const throughEntrySchema = z.union([simfileIdentifierSchema, z.object({ at: simfileIdentifierSchema, detour: goalDurationSchema }).strict()]);
+export type ThroughEntry = z.infer<typeof throughEntrySchema>;
+export const throughPlace = (entry: ThroughEntry): string => typeof entry === "string" ? entry : entry.at;
+
 /** A place and a time the actor holds: never a departure order. */
 export const simfileGoalSchema = z.object({
   at: simfileIdentifierSchema,
@@ -62,7 +70,8 @@ export const simfileGoalSchema = z.object({
   not_before: clockTimeSchema.optional(),
   days: goalDaysSchema.optional(),
   stay: goalDurationSchema.optional(),
-  takes: takesSchema.optional()
+  takes: takesSchema.optional(),
+  through: z.array(throughEntrySchema).min(1).optional()
 }).strict();
 
 const marginSchema = z.union([
@@ -86,7 +95,9 @@ export const goalSeekerPolicySchema = z.object({
   planner: simfileIdentifierSchema.optional(),
   margin: marginSchema.optional(),
   learn: z.number().min(0).max(1).optional(),
-  modes: z.record(z.string().trim().min(1), z.number().finite().nonnegative()).optional()
+  modes: z.record(z.string().trim().min(1), z.number().finite().nonnegative()).optional(),
+  // Opt in to changing course on the way when a sensed hold stops it; off, it sits every hold out.
+  replan: z.boolean().optional()
 }).strict().superRefine((policy, context) => {
   if (policy.estimate === "planner" && policy.planner === undefined)
     context.addIssue({ code: "custom", message: "estimate planner names the instrument it asks in planner", path: ["planner"] });

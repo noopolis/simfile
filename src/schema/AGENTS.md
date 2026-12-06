@@ -14,6 +14,8 @@ This folder owns the public Simfile v0.1 validation surface.
   `sense:here`, `sense:instrument/<id>`) and affordances (`affordance:go`), and
   `policies` with the one built-in kind, `goal_seeker`, and its closed
   parameters (`estimate: planner` names its `planner`).
+- Goals take `takes` (the actor's rule of thumb) and `through` (waypoints, each
+  a place or a soft `{at, detour}`, `throughEntrySchema`, shared with the go act).
 - `instruments.ts` holds top-level `instruments`: the one kind,
   `route_planner`, with `latency`, `refresh` and `error`.
 - `goals-semantic.ts` checks actors against policies, places, instruments and
@@ -35,7 +37,7 @@ A bidirectional route can supply a separate `reverse_path`. A binding of
 Optional `services` declare circulating bodies. A line has a `mode` and an
 ordered list of stops. Each stop names its `id`, `dwell_ticks`, `travel_ticks`
 and a physical `path` to the next stop. The final path returns to the first.
-A line can name a stop as its `terminal`. Its dwell determines the layover
+A line can name a stop as its `terminal`, and a `capacity` of riders per body. Its dwell determines the layover
 and a return visit marks a completed lap.
 A body with `service: {line, start}` starts at that stop's pose. A route
 can bind a `ride: {line, board, alight, access_ticks, exit_ticks}` to this

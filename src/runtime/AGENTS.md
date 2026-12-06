@@ -77,6 +77,11 @@ the equivalence and opt-in scaling tests.
   each line. `step-tick.ts` publishes snapshots after the tick's closures
   change; `goal-engine.ts` records a cited lookup as `instrument.answered`
   just before the departure that cites it.
+- `replan.ts` is the go of an actor already on foot: it leaves its way where
+  it stands, walks on from there (`derived-walk.ts` `fromHere`) and records
+  `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints
+  (`joinWalk`) and settles soft ones (`resolveThrough`), shared with the
+  planner. `scheduled-services.ts` holds a rider whose vehicle is full.
 - `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and

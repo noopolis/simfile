@@ -1,5 +1,5 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
-import { INSTRUMENT_SENSE_PREFIX, type GoalSeekerPolicy } from "./goals.js";
+import { INSTRUMENT_SENSE_PREFIX, throughPlace, type GoalSeekerPolicy } from "./goals.js";
 import type { Simfile } from "./model.js";
 
 /** Senses and affordances a built-in policy reads and acts through: a planner's estimate also reads its planner. */
@@ -44,6 +44,8 @@ export const validateGoals = (simfile: Simfile): string[] => {
         throw new Error(`actor ${id} is granted ${sense}, but no instrument ${sense.slice(INSTRUMENT_SENSE_PREFIX.length)} is declared`);
     for (const [index, goal] of (actor.goals ?? []).entries()) {
       if (!Object.hasOwn(simfile.places, goal.at)) throw new Error(`actor ${id} goal ${index} names unknown place ${goal.at}`);
+      for (const place of (goal.through ?? []).map(throughPlace))
+        if (!Object.hasOwn(simfile.places, place)) throw new Error(`actor ${id} goal ${index} passes unknown place ${place}`);
       const late = goal.late === undefined ? 0 : parseDurationSeconds(goal.late);
       const giveUp = goal.give_up === undefined ? DEFAULT_GIVE_UP_SECONDS : parseDurationSeconds(goal.give_up);
       if (giveUp < late) throw new Error(`actor ${id} goal ${index} gives up before it counts as late; give_up must be at least late`);

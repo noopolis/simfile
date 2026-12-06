@@ -56,7 +56,7 @@ describe("go acts that cannot start", () => {
 
   it("refuses unknown and reserved input keys, and actors without affordance:go", () => {
     const session = createSimfileTraceSession(parseSimfileSource(world(agents)).simfile, { runId: "w", seed: "ways-1", ticks: 10 });
-    const results = session.ingestWorldActs([go("ana", 1, { to: "work", through: ["shed"] }), go("bo", 1, { to: "work", lookup: "l-1" }),
+    const results = session.ingestWorldActs([go("ana", 1, { to: "work", through: [{ at: "shed" }] }), go("bo", 1, { to: "work", lookup: "l-1" }),
       go("cy", 1, { to: "work", speed: 3 }), go("eve", 1, { to: "work" })]);
     assert.deepEqual(results.map((result) => result.code), ["invalid_input", "invalid_input", "invalid_input", "not_authorized"]);
   });

@@ -73,6 +73,8 @@ export const simfileServiceSchema = z.object({
   // The service runs from `from` until `to` each day. Outside them, every body finishes
   // its way to the depot stop, sets down its riders, and parks in its stall.
   hours: z.object({ from: clockTime, to: clockTime, depot: stopKey }).strict().optional(),
+  // How many riders one body carries; a rider finding it full waits for the next.
+  capacity: z.number().int().positive().optional(),
   stops: z.array(z.object({ id: stopKey, dwell_ticks: ticks, travel_ticks: ticks, path: course, via: via.optional() }).strict()).min(2)
 }).strict();
 const ride = z.union([unavailable, z.object({

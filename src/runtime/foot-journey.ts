@@ -54,11 +54,13 @@ export class FootJourney {
   private readonly world: NavigationWorld;
   private account?: FootAccount;
   private lane?: { source: ClearanceCourse; lane: FootLane };
-  constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release") {
+  // `origin` starts the walk where a walker already on its way stands, before its first gate.
+  constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release",
+    origin?: BodyPose) {
     binding = binding.by_agent?.[actor] ?? binding;
     const via: NavigationGates = reverse ? binding.reverse_via ?? reverseGates(binding.via)! : binding.via;
     const path: ClearanceCourse = via.map(([p, node]) => [p, ...world.nodes[node]]);
-    if (path[0][0] > 0) path.unshift([0, ...fromStation(path[0])]);
+    if (path[0][0] > 0) path.unshift([0, ...(origin ?? fromStation(path[0]))]);
     if (path.at(-1)![0] < 1) path.push([1, ...fromStation(path.at(-1)!)]);
     const totalSteps = duration * footSlices;
     this.world = world;

@@ -1,3 +1,4 @@
+import type { ThroughEntry } from "../schema/goals.js";
 import type { LedgerEventEnvelope } from "../ledger/stable.js";
 import type { BodyPose } from "../schema/movement.js";
 
@@ -24,7 +25,7 @@ export interface QueuedGoAct {
   at_tick: number;
   act_id: string;
   action: "affordance:go";
-  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown> };
+  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown>; through?: ThroughEntry[]; replan?: true };
   actor: string;
   principal_id: string;
   cause_event_ids?: string[];
@@ -148,6 +149,10 @@ export interface TransitSample extends Partial<FootPose> {
   alight?: string;
   stage?: "access" | "waiting" | "riding" | "egress";
   stageProgress?: number;
+  /** A rider at its stop whose vehicle came full. */
+  full?: true;
+  /** The waypoints a walk passes, with the progress at which it passes each. */
+  through?: { place: string; progress: number }[];
   ticksRemaining: number;
 }
 

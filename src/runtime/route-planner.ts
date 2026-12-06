@@ -4,10 +4,11 @@ import { drawUnitForKey } from "../kernel/stochastic.js";
 import { stableStringify } from "../ledger/stable.js";
 import { shortestWay } from "../schema/map-shortest.js";
 import { distance, type Position } from "../schema/map-graph.js";
+import { throughEntrySchema, type ThroughEntry } from "../schema/goals.js";
 import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
-import { walkTicks } from "./derived-walk.js";
+import { joinWalk, resolveThrough, walkTicks } from "./derived-walk.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
@@ -17,7 +18,7 @@ import { Timetable } from "./planner-timetable.js";
  * pure function of its snapshot and query, so what is cached never changes what anyone is told.
  */
 export const CACHED_PER_ASKER = 256;
-const QUERY_KEYS: ReadonlySet<string> = new Set(["from", "to", "arrive_by", "depart_at", "mode"]);
+const QUERY_KEYS: ReadonlySet<string> = new Set(["from", "to", "arrive_by", "depart_at", "mode", "through"]);
 
 /** A journey query: from a place (default: where the asker is) to a place, arriving by or leaving at a time (simulated seconds). */
 export interface PlannerQueryInput {
@@ -27,6 +28,8 @@ export interface PlannerQueryInput {
   depart_at?: number;
   /** Only ways of this mode, and walks. */
   mode?: string;
+  /** Waypoints: the journey is then one walk through them. */
+  through?: ThroughEntry[];
 }
 
 export interface PlannerLeg {
@@ -37,6 +40,8 @@ export interface PlannerLeg {
   depart: number;
   arrive: number;
   ride?: { line: string; board: string; alight: string; boards: number; wait: number };
+  /** The waypoints a walk passes, soft ones kept only when worth their detour. */
+  through?: string[];
 }
 
 /** A planner's answer, in simulated seconds: a pure function of one snapshot and one query. */
@@ -152,14 +157,16 @@ export class RoutePlanner {
   /** The canonical query `actor` asks with `input` from `here` at tick `now`, and its hash; undefined when the input is malformed. */
   private normalize(actor: string, here: string | undefined, now: number, input: unknown) {
     if (!isPlainObject(input) || Object.keys(input).some((key) => !QUERY_KEYS.has(key))) return undefined;
-    const { to, arrive_by: arriveBy, depart_at: departAt, mode } = input;
+    const { to, arrive_by: arriveBy, depart_at: departAt, mode, through } = input;
+    if (through !== undefined && (!Array.isArray(through) || through.length === 0 || through.some((entry) => !throughEntrySchema.safeParse(entry).success
+      || !Object.hasOwn(this.simfile.places, typeof entry === "string" ? entry : entry.at)))) return undefined;
     const from = input.from ?? here;
     if (typeof from !== "string" || typeof to !== "string" || !Object.hasOwn(this.simfile.places, from) || !Object.hasOwn(this.simfile.places, to)) return undefined;
     if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
       || (mode !== undefined && (typeof mode !== "string" || !this.modes.has(mode)))) return undefined;
     const profile = this.profile(actor);
     const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
-      ...(mode !== undefined && { mode }), ...profile.public };
+      ...(mode !== undefined && { mode }), ...(through !== undefined && { through }), ...profile.public };
     return { query, hash: sha256Hex(stableStringify(query)), profile };
   }
 
@@ -218,7 +225,8 @@ export class RoutePlanner {
 
   private answer(snapshot: Snapshot, query: Record<string, unknown>, hash: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerLookup | null {
     const mode = query.mode as string | undefined;
-    const ways = this.waysFor(snapshot.closed, profile).filter((way) => mode === undefined || way.mode === "walk" || way.mode === mode);
+    const ways = query.through ? this.walkThrough(snapshot.closed, profile, query) : this.waysFor(snapshot.closed, profile)
+      .filter((way) => mode === undefined || way.mode === "walk" || way.mode === mode);
     const spt = this.secondsPerTick, from = query.from as string, to = query.to as string;
     const legs = query.arrive_by !== undefined
       ? latestDepartureBy(ways, from, to, Math.floor((query.arrive_by as number) / spt + 1e-9), this.timetable)
@@ -235,7 +243,8 @@ export class RoutePlanner {
       else arrive = depart + duration;
     }
     const seconds = (leg: JourneyLeg): PlannerLeg => ({ from: leg.from, to: leg.to, way: leg.way, mode: leg.mode, depart: leg.depart * spt, arrive: leg.arrive * spt,
-      ...(leg.ride && { ride: { ...leg.ride, boards: leg.ride.boards * spt, wait: leg.ride.wait * spt } }) });
+      ...(leg.ride && { ride: { ...leg.ride, boards: leg.ride.boards * spt, wait: leg.ride.wait * spt } }),
+      ...(ways[0]?.through && { through: [...ways[0].through] }) });
     const answer: PlannerAnswer = { lookup: `${this.id}:${snapshot.seq}:${hash.slice(0, 16)}`, instrument: this.id, snapshot: snapshot.seq,
       depart: depart * spt, arrive: arrive * spt, duration: (arrive - depart) * spt, legs: legs.map(seconds), ...(error !== undefined && { error }) };
     return { answer, query, snapshotEventId: snapshot.eventId };
@@ -274,6 +283,21 @@ export class RoutePlanner {
     if (this.ways.size >= 256) this.ways.clear();
     this.ways.set(key, ways);
     return ways;
+  }
+
+  /** With waypoints, the one walk through them that the snapshot leaves open; soft ones kept when worth their detour. */
+  private walkThrough(closed: readonly string[], profile: ReturnType<RoutePlanner["profile"]>, query: Record<string, unknown>): PlannerWay[] {
+    const from = query.from as string, to = query.to as string, entries = query.through as ThroughEntry[];
+    const start = profile.spots.get(from), end = profile.spots.get(to);
+    if (profile.speed === undefined || !this.derives() || start === undefined || end === undefined) return [];
+    const graph = this.openGraph(new Set(closed));
+    const lengthVia = (places: readonly string[]) => {
+      const stops = places.map((place) => profile.spots.get(place));
+      return stops.some((node) => node === undefined) ? undefined : joinWalk(graph, [start, ...stops as number[], end])?.length;
+    };
+    const kept = resolveThrough(entries, profile.speed, lengthVia);
+    const length = lengthVia(kept);
+    return length === undefined ? [] : [{ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick), through: kept }];
   }
 
   private derives(): boolean {

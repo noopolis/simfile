@@ -2,6 +2,8 @@ import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID } from "../ledg
 import type { RangeSpec } from "./numeric.js";
 import { clampAndRound } from "./numeric.js";
 import type { GoAttempt } from "./goal-engine.js";
+import { throughEntrySchema, throughPlace } from "../schema/goals.js";
+import { DERIVED_WALK } from "./goal-types.js";
 import type { QueuedGoAct, QueuedWorldAct, RuntimeTraceEvent, WorldActResult, WorldActRejectionCode } from "./types.js";
 
 /** Simfile's single generic act kind. Its only action is `variable:set`. */
@@ -63,8 +65,8 @@ export interface GoActAuthority {
   mayCite(actor: string, lookup: string): boolean;
 }
 
-/** The keys a `go` input takes now. `through` is reserved for a later slice and refused until then. */
-const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query"]);
+/** The keys a `go` input takes. */
+const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query", "through", "replan"]);
 
 export interface WorldActValidationContext {
   ticks: number;
@@ -102,7 +104,12 @@ export const validateWorldAct = (
   if (act.action === "affordance:go") {
     if (!ctx.go?.mayGo(act.actor)) return "not_authorized";
     if (Object.keys(act.input).some((key) => !GO_INPUT_KEYS.has(key))) return "invalid_input";
-    if (!ctx.go.places.has(act.input.to)) return "unknown_place";
+    if (act.input.replan !== undefined && act.input.replan !== true) return "invalid_input";
+    const through = act.input.through;
+    if (through !== undefined && (!Array.isArray(through) || through.length === 0 || through.some((entry) => !throughEntrySchema.safeParse(entry).success))) return "invalid_input";
+    if (!ctx.go.places.has(act.input.to) || (through ?? []).some((entry) => !ctx.go!.places.has(throughPlace(entry)))) return "unknown_place";
+    // Waypoints are walked: a declared route passes none.
+    if (through !== undefined && act.input.route !== undefined && act.input.route !== DERIVED_WALK) return "unknown_route";
     if (act.input.route !== undefined && !ctx.go.routeReaches(act.input.route, act.input.to)) return "unknown_route";
     // A lookup is cited with the canonical query it answered, and only from a planner the agent is granted.
     const { lookup, query } = act.input;

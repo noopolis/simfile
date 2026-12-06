@@ -17,6 +17,7 @@ export interface CompiledGoal {
   days?: { every: number; on: readonly number[] };
   /** The actor's rule of thumb: about how long the trip takes, and how far its belief may be off. */
   takes?: { about: number; error: number };
+  through?: SimfileGoal["through"];
 }
 
 const timeOfDay = (clock: string): number => {
@@ -35,6 +36,7 @@ export const compileGoal = (goal: SimfileGoal, index: number): CompiledGoal => (
   giveUp: span(goal.give_up) ?? DEFAULT_GIVE_UP,
   stay: span(goal.stay) ?? 0,
   ...(goal.days && { days: goal.days }),
+  ...(goal.through && { through: goal.through }),
   ...(goal.takes !== undefined && { takes: typeof goal.takes === "string"
     ? { about: parseDurationSeconds(goal.takes), error: 0 } : { about: parseDurationSeconds(goal.takes.about), error: parseDurationSeconds(goal.takes.error) } })
 });

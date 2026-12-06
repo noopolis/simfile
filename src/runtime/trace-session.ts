@@ -86,7 +86,7 @@ export const createSimfileTraceSession = (
   }
 
   const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed);
-  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners);
+  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived);
   const goals = engine.size > 0 ? engine : undefined;
   const places = new Set(Object.keys(simfile.places));
   const worldActs = createWorldActIngestor({

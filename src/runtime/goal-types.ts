@@ -2,6 +2,7 @@
 // told has changed, and what it can do. Mechanical policies and external agents get
 // exactly these values; only who reads them differs.
 
+import type { ThroughEntry } from "../schema/goals.js";
 import type { PlannerObservation } from "./route-planner.js";
 
 export const SECONDS_PER_DAY = 86_400;
@@ -29,6 +30,8 @@ export interface AgendaEntry {
   give_up: number;
   /** The actor's own rule of thumb for the trip, when authored: about how long, and how far off it may be. */
   takes?: { about: number; error: number };
+  /** Waypoints, in order: a place, or `{at, detour}` passed unless it costs more than `detour`. */
+  through?: ThroughEntry[];
   state: GoalState;
 }
 
@@ -45,7 +48,7 @@ export interface AgendaObservation {
 /** `sense:here`: the place the actor is at, or the trip it is on and what holds it. */
 export type HereObservation =
   | { place: string }
-  | { travelling: { from: string; to: string; progress?: number; hold?: string } };
+  | { travelling: { from: string; to: string; progress?: number; hold?: string; passed?: string[] } };
 
 export interface ActorObservations {
   "sense:agenda"?: AgendaObservation;
@@ -57,7 +60,7 @@ export interface ActorObservations {
 /** A change in a granted sense. The kinds are closed and versioned. */
 export const NOTICE_KINDS = [
   "goal.added", "goal.opened", "goal.met", "goal.late", "goal.missed",
-  "here.left", "here.arrived", "here.held", "here.moving", "instrument.published"
+  "here.left", "here.arrived", "here.held", "here.moving", "here.passed", "instrument.published"
 ] as const;
 export type NoticeKind = typeof NOTICE_KINDS[number];
 
@@ -85,6 +88,10 @@ export interface GoInput {
   lookup?: string;
   /** An agent's citation carries the canonical query its lookup answered, so the world can recompute it. */
   query?: Record<string, unknown>;
+  /** Waypoints, in order; the go then walks the map's way through them. */
+  through?: ThroughEntry[];
+  /** From an actor already on foot: leave the way where it stands and walk on from there. */
+  replan?: true;
 }
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */

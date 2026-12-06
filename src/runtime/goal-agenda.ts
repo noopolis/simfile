@@ -78,7 +78,8 @@ export class ActorAgenda {
         ...(instance.opens !== undefined && { opens: instance.opens }),
         ...(instance.by !== undefined && { by: instance.by }),
         ...(instance.goal.early !== undefined && { early: instance.goal.early }),
-        late: instance.goal.late, give_up: instance.goal.giveUp, ...(instance.goal.takes && { takes: { ...instance.goal.takes } }), state: instance.state
+        late: instance.goal.late, give_up: instance.goal.giveUp, ...(instance.goal.takes && { takes: { ...instance.goal.takes } }),
+        ...(instance.goal.through && { through: structuredClone(instance.goal.through) }), state: instance.state
       }))
     };
   }

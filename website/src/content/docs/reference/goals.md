@@ -64,6 +64,7 @@ and other declared routes stay available as routes.
 | `days` | `{every, on}`: day `d` is kept when `d mod every` is in `on`, such as `{every: 7, on: [0, 1, 2, 3, 4]}`. Default: every day. |
 | `stay` | How long it stays once there, before the next goal of the day may open. |
 | `takes` | The actor's own [rule of thumb](#rule-of-thumb) for the trip: a duration (`1h`), or `{about, error}` when its belief may be off by up to `error`. |
+| `through` | [Waypoints](#waypoints), in order: a place, or `{at, detour}` for one passed unless it costs more than `detour`. |
 
 ### Time
 
@@ -125,6 +126,7 @@ town, with no planner installed.
 | `margin` | Extra time it leaves ahead: a duration, or drawn per trip with `uniform: [a, b]`, `normal: [mean, deviation]` or `exponential: mean`. Default `0s`. |
 | `learn` | How far one trip moves a habit, 0 to 1. Default `0.5`. |
 | `modes` | A preference per mode, such as `{tram: 2, walk: 1}`; unlisted modes count 1 and `0` never. Each must be a mode of this world (`walk`, or a service's or route's `mode`), and not every mode may be `0`. |
+| `replan` | `true` to change course on the way when a sensed hold stops it (see below). Default `false`: it sits every hold out. |
 
 It works toward the open or coming goal with the earliest deadline that is
 somewhere else. For each way the map offers (declared routes in id order,
@@ -139,7 +141,15 @@ It leaves when now is at least `by - estimate - margin`, never before the
 goal opens, and never more than `early` ahead. On arrival its habit moves
 toward the trip's real time: `habit + learn * (actual - habit)`. It goes by
 the way id it chose, so it travels that way and learns under it. If the
-world refuses its act, it is asked again at once and tries another way.
+world refuses its act, it is asked again at once and tries another way. A
+goal with waypoints is walked through them, and its habit is kept apart
+from the plain walk's.
+
+With `replan: true` it [replans](#on-the-way) on the way, only on what it
+senses: held by a closure it cannot pass, it turns back when the map offers
+another way from where it set out; finding its vehicle full, it walks on from
+the stop. It avoids the way that failed until that goal ends. Crowds and
+waits it sits out.
 
 With `estimate: planner`, in a world that installs a planner, it asks the
 planner instead, once per mode it
@@ -168,15 +178,15 @@ granted.
 | Sense | Reads |
 | --- | --- |
 | `sense:agenda` | The actor's goal instances of yesterday, today and tomorrow: `goal`, `day`, `at`, `opens`, `by`, `early`, `late`, `give_up`, `takes` (when authored) and `state` (`upcoming`, `open`, `met`, `late`, `missed`). |
-| `sense:here` | `{place}`, or `{travelling: {from, to, progress, hold}}` where `hold` is `crowded`, `blocked`, `awaiting_place`, `awaiting_entry` or `waiting` for a vehicle. |
+| `sense:here` | `{place}`, or `{travelling: {from, to, progress, hold, passed}}` where `hold` is `crowded`, `blocked`, `awaiting_place`, `awaiting_entry`, `waiting` for a vehicle or `full` (one stands at the stop with no room), and `passed` lists the waypoints passed so far. |
 | `sense:instrument/<id>` | A route planner's latest snapshot: `instrument`, `snapshot`, `published_tick`, `sampled_tick` and the `closed` sections it knows. Given a query `input`, also its `answer`. |
 
 ## Notices
 
 A notice is a change in a granted sense, found by comparing two readings:
 `goal.added`, `goal.opened`, `goal.met`, `goal.late`, `goal.missed`,
-`here.left`, `here.arrived`, `here.held`, `here.moving` and
-`instrument.published` (a planner's new `snapshot`). Progress along
+`here.left`, `here.arrived`, `here.held`, `here.moving`, `here.passed` (a
+waypoint) and `instrument.published` (a planner's new `snapshot`). Progress along
 the way is read, never noticed. Nothing tells an actor about a closure ahead
 that it cannot sense.
 
@@ -191,12 +201,13 @@ it `lost`.
 ## The go act
 
 `affordance:go` moves the actor along the one movement path rule moves use.
-Its input is `{to, route?, mode?, lookup?, query?}` and nothing else. `route` is a way id: a
+Its input is `{to, route?, mode?, lookup?, query?, through?, replan?}` and nothing else. `route` is a way id: a
 declared route's id, or `walk` for the walk derived from the map (so, in a world with
 policies, no route may be called `walk`). Without it, `mode` takes the first way of that
 mode, else the first way the map offers. `lookup` and `query` cite a [planner
-answer](#recorded-lookups) the go follows. A policy returns it; an agent
-sends it. `through` is reserved for later and refused until then.
+answer](#recorded-lookups) the go follows. `through` lists
+[waypoints](#waypoints). A policy returns it; an agent sends it. A go from an
+actor already on its way changes its course ([on the way](#on-the-way)).
 
 An agent (`policy: agent`) acts through queued world acts, from
 `simfile run --acts` or the browser's `step(acts)`:
@@ -217,11 +228,12 @@ An agent (`policy: agent`) acts through queued world acts, from
 The act is ledgered as an agentic `world.act`, and the departure names it as
 its cause. Refused when queued: `not_authorized` (not an agent granted
 `affordance:go`), `invalid_input` (another key), `unknown_place`, and
-`unknown_route` (a route that does not reach the place); a `lookup` that is
-not a lookup id of a planner the agent is granted, or a `lookup` without its
-`query` (or the reverse), is `invalid_input`. Refused at its
-tick, with no event: `already_travelling`, `already_there`, `unknown_mode`
-and `no_way`. Simfile never wakes an agent and has no fallback for one: a
+`unknown_route` (a route that does not reach the place, or a declared route
+with `through`); a `lookup` that is not a lookup id of a planner the agent is
+granted, a `lookup` without its `query` (or the reverse), and a malformed or
+empty `through`, are `invalid_input`. Refused at its
+tick, with no event: `already_travelling`, `already_there`, `unknown_mode`,
+`no_way` and `lookup_mismatch`. Simfile never wakes an agent and has no fallback for one: a
 silent agent stays where it is and its goal ends `goal.missed`.
 
 An agent reads its senses through the session's `observe(actor, sense, since?)`,
@@ -230,6 +242,58 @@ granted is refused `not_granted`.
 
 Validation also warns of an agent with goals but no `affordance:go`, and of
 a goal with no declared route or derived walk to its place.
+
+## Waypoints
+
+`through` on a goal or a go lists places to pass on the way, in order. A
+plain place is required. `{at: park, detour: 10m}` is soft: "through the park
+unless that costs more than ten minutes".
+
+```yaml
+goals:
+  - { at: works, by: "09:00", through: [market, { at: park, detour: 10m }] }
+```
+
+A trip with waypoints is one walk: the map's shortest way from where the
+actor stands through each waypoint's spot (its `foot_places` spot there, else
+the place's point) to the goal, at the actor's walking speed. Soft waypoints
+are settled in order: each is kept when the walk through it, the waypoints
+kept before it and every later required one is at most `detour` longer than
+the walk without it. The world settles them on the map as declared; a
+[route planner](#route-planners) asked with `through` settles them on what it
+knows, and its answer's leg lists the waypoints it kept. A declared route
+passes no waypoints, so `through` with any `route` but `walk` is refused.
+The departure records the waypoints kept as `through`; `sense:here` lists
+those passed, and each one passed is a `here.passed` notice.
+
+## On the way
+
+Trips run late on their own: crowds hold walkers, closures stop them, a
+rider who reaches the stop after its vehicle has gone waits for the next,
+and a vehicle with no room leaves a rider waiting (a service's
+`capacity`, see [service capacity](/reference/navigation#service-capacity)).
+Each shows in `sense:here` as a hold, and so becomes a notice.
+
+An actor replans only on what it senses, and every kind does it the same
+way: it acts `go` again with `replan: true`. Nothing changes course unless it
+says so: a go mid-way without it is refused `already_travelling`, as in
+worlds before replanning, and a `goal_seeker` replans only with its own
+`replan: true`. A go from an actor on foot (walking, walking to its
+stop, or waiting there) leaves its way where it stands and walks the map's
+shortest way from there, through any waypoints, to the place it names. Its
+trip keeps its origin and is recorded as `presence.rerouted` (`agent`,
+`from`, `to`, `tick`, `route: walk`, `hold`, `through`, `at`), caused by the
+tick's `clock.sync` or the agent's `world.act` and, when a closure held it,
+by the `navigation.closed` event of each closed section on the rest of its
+way. Only a walk can start mid-way: a go
+naming another way, or from a rider aboard a vehicle or on a walk shared
+with others, is refused `already_travelling`. A trip changed on the way
+teaches no habit.
+
+```json
+{ "at_tick": 536, "act_id": "ana-back", "action": "affordance:go",
+  "input": { "to": "home", "route": "walk", "replan": true }, "actor": "ana", "principal_id": "agent:ana" }
+```
 
 ## Route planners
 
@@ -272,11 +336,12 @@ mechanical event `instrument.published` with `snapshot` (numbered from 1),
 the map as declared) and the `closed` sections it knows then. A new snapshot
 is a notice to every actor granted the planner.
 
-**Queries.** A query is `{from?, to, arrive_by?, depart_at?, mode?}`: places,
+**Queries.** A query is `{from?, to, arrive_by?, depart_at?, mode?, through?}`: places,
 and times in simulated seconds. `from` defaults to where the asker stands;
 without `arrive_by` the journey leaves at `depart_at`, else now. `mode` keeps
 the journey to ways of that mode and walks, and must be a mode of this
-world. Other keys, unknown places, both
+world; `through` makes it one walk through those [waypoints](#waypoints).
+Other keys, unknown places, both
 times, or a negative time are `invalid_input`.
 
 **Answers.** An answer is the journey that leaves last and still arrives by
