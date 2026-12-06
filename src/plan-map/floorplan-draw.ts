@@ -10,7 +10,7 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** Interior walls show from this many pixels per metre, furniture and door gaps from the next. */
 export const roomScale = 1.6;
-export const furnitureScale = 3;
+export const furnitureScale = 4.5;
 /** Room names join the label pass from this scale. */
 export const roomNameScale = 9;
 

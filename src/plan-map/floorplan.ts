@@ -2,8 +2,11 @@ import { hashNumbers, seededRandom, type Point, type Segment } from "./geometry.
 import { furnish, type PlanItem } from "./furnish.js";
 
 /**
- * What a place is used for, read from its name: presentation only. A world
- * declares no rooms; the maps draw a plausible plan from the use, the
+ * What a place is drawn as. A map file may give a place point a presentation
+ * hint, `use` (home, library, cafe, works, market, park); the engine ignores it
+ * and the renderer reads it. A place with no hint, or one this renderer does not
+ * know, is drawn as a neutral building (or a plain square), never guessed from
+ * its name. A world declares no rooms; the maps draw a plan from the use, the
  * footprint and a seed, so the same place always draws the same plan.
  */
 export type PlaceUse = "building" | "cafe" | "home" | "library" | "market" | "park" | "square" | "works";
@@ -48,26 +51,19 @@ export interface FloorPlan {
 
 export type { PlanItem, PlanItemKind } from "./furnish.js";
 
-const uses: ReadonlyArray<readonly [PlaceUse, RegExp]> = [
-  ["library", /librar|archive|reading/u],
-  ["market", /market|bazaar|stalls|fair\b/u],
-  ["park", /park|garden|green\b|common\b|meadow/u],
-  ["cafe", /caf[eé]|coffee|bakery|bistro|\bbar\b|\bpub\b|tavern|restaurant|canteen/u],
-  ["home", /home|house|\brow\b|lane|cottage|flat|terrace|villa|apartment|residence|dwelling/u],
-  ["works", /works|office|mill|factory|workshop|studio|shop|lab\b|plant|depot/u],
-];
+const known: ReadonlySet<string> = new Set(["cafe", "home", "library", "market", "park", "works"]);
 
-/** The use of a place, from its id and label; squares that are not markets or parks stay squares. */
-export const placeUse = (id: string, label: string, square: boolean): PlaceUse => {
-  const text = `${label} ${id.replace(/[-_]/gu, " ")}`.toLowerCase();
-  const found = uses.find(([, pattern]) => pattern.test(text))?.[0];
-  if (square) return found === "market" || found === "park" ? found : "square";
-  return found === undefined || found === "market" || found === "park" ? "building" : found;
+/** The use of a place: its declared kind and, when given, the map's `use` hint; squares draw as squares unless the hint says market or park. */
+export const placeUse = (kind: "room" | "square", hint?: string): PlaceUse => {
+  const use = hint?.trim().toLowerCase() ?? "";
+  if (kind === "square") return use === "market" || use === "park" ? use : "square";
+  return known.has(use) && use !== "market" && use !== "park" ? (use as PlaceUse) : "building";
 };
 
-/** The footprint a building of this use takes, frontage by depth, in metres. */
-export const footprintSize = (use: PlaceUse): readonly [number, number] =>
-  use === "library" ? [24, 15] : use === "works" ? [26, 16] : use === "cafe" ? [12, 9] : use === "home" ? [12, 9] : [14, 9];
+/** The footprint a building of this use takes, frontage by depth, in metres; a neutral building's size varies with its seed. */
+export const footprintSize = (use: PlaceUse, seed = 0): readonly [number, number] =>
+  use === "library" ? [24, 15] : use === "works" ? [26, 16] : use === "cafe" ? [12, 9] : use === "home" ? [12, 9]
+    : use === "building" ? [12 + (seed % 7), 8 + (Math.floor(seed / 7) % 4)] : [14, 9];
 
 /** A stable number for a place id, to seed its plan. */
 export const placeSeed = (id: string): number => hashNumbers([...id].map((c) => c.codePointAt(0)!));
@@ -108,7 +104,9 @@ const doorBetween = (a: PlanRoom, b: PlanRoom, k = 0.5, mirror = false, width = 
 const entrance = (room: PlanRoom, width = 1.2): PlanDoor =>
   ({ at: [(room.rect.x0 + room.rect.x1) / 2, 0], rooms: ["outside", room.id], vertical: false, width });
 
-const roomPlans: Partial<Record<PlaceUse, { cuts: Cut[]; doors: Array<readonly [string, string, number?]>; entry: string; rest: string }>> = {
+type Scheme = { cuts: Cut[]; doors: Array<readonly [string, string, number?]>; entry: string; rest: string };
+
+const roomPlans: Partial<Record<PlaceUse, Scheme>> = {
   cafe: {
     cuts: [["dining", "Dining room", 0, 0, 1, 0.62], ["kitchen", "Kitchen", 0, 0.62, 0.66, 1], ["wc", "WC", 0.66, 0.62, 1, 1]],
     doors: [["dining", "kitchen", 0.7], ["dining", "wc"]],
@@ -144,6 +142,26 @@ const roomPlans: Partial<Record<PlaceUse, { cuts: Cut[]; doors: Array<readonly [
   },
 };
 
+/** Footprints from this area (square metres) get three rooms off the hall instead of two. */
+const largeArea = 150;
+
+/** A neutral plan chosen by footprint size alone: a hall across the front and rooms behind it. */
+const buildingScheme = (width: number, depth: number): Scheme => width * depth >= largeArea
+  ? {
+    cuts: [
+      ["hall", "Hall", 0, 0, 1, 0.34], ["room-1", "Room", 0, 0.34, 0.34, 1], ["room-2", "Room", 0.34, 0.34, 0.67, 1], ["room-3", "Room", 0.67, 0.34, 1, 1],
+    ],
+    doors: [["hall", "room-1"], ["hall", "room-2"], ["hall", "room-3"]],
+    entry: "hall",
+    rest: "hall",
+  }
+  : {
+    cuts: [["hall", "Hall", 0, 0, 1, 0.4], ["room-1", "Room", 0, 0.4, 0.5, 1], ["room-2", "Room", 0.5, 0.4, 1, 1]],
+    doors: [["hall", "room-1"], ["hall", "room-2"]],
+    entry: "hall",
+    rest: "hall",
+  };
+
 /**
  * A plausible plan for a place of this use on a `width` by `depth` footprint,
  * entrance at the front. `clear` lists segments (in plan coordinates) that
@@ -152,7 +170,7 @@ const roomPlans: Partial<Record<PlaceUse, { cuts: Cut[]; doors: Array<readonly [
 export const floorPlan = (use: PlaceUse, width: number, depth: number, seed: number, clear: readonly Segment[] = []): FloorPlan => {
   const random = seededRandom(seed);
   const mirror = random() < 0.5;
-  const scheme = roomPlans[use];
+  const scheme = use === "building" ? buildingScheme(width, depth) : roomPlans[use];
   if (scheme === undefined || width < 6 || depth < 5) {
     const open = use === "market" || use === "park" || use === "square";
     const room: PlanRoom = { id: open ? "ground" : "hall", name: open ? "" : "Hall", rect: rect(0, 0, width, depth) };

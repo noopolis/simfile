@@ -5,7 +5,7 @@ import { setCursor, type TimelineEvent } from "../store/timeline.js";
 import {
   activityBuckets,
   bucketIndexAt,
-  causeChain,
+  causeBranches,
   latestActivityIndex,
   timelineActivity,
   timelineEventTicks,
@@ -60,7 +60,7 @@ export const useRunActivity = (
     const event = index >= 0 ? events[index]! : undefined;
     const card = event ? (
       <CauseCard
-        chain={causeChain(event.eventId, model.byId, (cause, id) => ({
+        causes={causeBranches(event.eventId, model.byId, (cause, id) => ({
           id,
           type: cause.type,
           ...(cause.actor ? { actor: cause.actor } : {}),

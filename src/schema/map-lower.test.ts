@@ -9,7 +9,7 @@ import YAML from "yaml";
 import { stableStringify } from "../ledger/stable.js";
 import { navigationWalkGraph, walkBetweenNodes, walkTicks } from "../runtime/derived-walk.js";
 import { runSimfileTrace } from "../runtime/trace-run.js";
-import { lowerSimfileMap, mapStreetNames } from "./map-lower.js";
+import { lowerSimfileMap, mapPlaceUses, mapStreetNames } from "./map-lower.js";
 import { loadTramStreet } from "./map.test-helper.js";
 import type { Simfile } from "./model.js";
 import { parseSimfileSource, readSimfileStreetNames } from "./parse.js";
@@ -158,5 +158,18 @@ describe("street names", () => {
   it("finds no names in a Simfile that does not read", () => {
     assert.deepEqual(readSimfileStreetNames("map: ./missing.geojson"), []);
     assert.deepEqual(readSimfileStreetNames("map: [unclosed"), []);
+  });
+});
+
+describe("map place uses", () => {
+  it("reads a place's presentation use from its point and leaves unhinted places out", () => {
+    const collection = JSON.stringify({ type: "FeatureCollection", features: [
+      { type: "Feature", properties: { id: "oak-1", use: "home" }, geometry: { type: "Point", coordinates: [0, 0] } },
+      { type: "Feature", properties: { id: "stall-1", use: "market" }, geometry: { type: "Point", coordinates: [10, 0] } },
+      { type: "Feature", properties: { id: "cafe-1" }, geometry: { type: "Point", coordinates: [20, 0] } },
+      { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[0, 0], [10, 0], [20, 0]] } },
+    ] });
+    const document = { map: "./town.geojson", places: { oak: {}, market: { at: "stall-1" }, cafe: {} } };
+    assert.deepEqual(mapPlaceUses(document, { "./town.geojson": collection }), { market: "market", oak: "home" });
   });
 });

@@ -1,5 +1,5 @@
 import { distance, pointInPolygon, type Box, type Point, type Segment } from "./geometry.js";
-import { floorPlan, footprintSize, placeSeed, type FloorPlan, type PlaceUse } from "./floorplan.js";
+import { floorPlan, placeSeed, type FloorPlan, type PlaceUse } from "./floorplan.js";
 import type { BuildingSites } from "./sites.js";
 
 /** Where a floor plan sits on the map: its centre, the outward normal of its front, and its size. */
@@ -69,8 +69,8 @@ export const insideBox = (p: Point, box: Box, pad = 0): boolean => {
  * grid in both street orientations, that stands clear of every street, path
  * and track. A place with no clear spot keeps a footprint on its door.
  */
-export const footprintFor = (at: Point, nearestAngle: number, sites: BuildingSites, use: PlaceUse): Box => {
-  const [frontage, depth] = footprintSize(use);
+export const footprintFor = (at: Point, nearestAngle: number, sites: BuildingSites, size: readonly [number, number]): Box => {
+  const [frontage, depth] = size;
   let best: Box | undefined;
   let bestScore = Infinity;
   for (let ring = 0; ring <= 18; ring += 1) {

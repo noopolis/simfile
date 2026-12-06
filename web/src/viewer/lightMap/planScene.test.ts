@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { boxCorners, framePoint, pointInPolygon, projectOnTrack, sectionHeading, trackPath } from "../../../../src/plan-map/index.js";
 import { runSimfileTrace } from "../../../../src/runtime/trace-run.js";
 import { buildViewerTrace } from "../../../../src/runtime/viewer-trace.js";
-import { parseSimfileSource, readSimfileStreetNames } from "../../../../src/schema/parse.js";
+import { parseSimfileSource, readSimfilePlaceUses, readSimfileStreetNames } from "../../../../src/schema/parse.js";
 import type { ViewerPlan, ViewerSpatialSample } from "../types.js";
 import type { LightWorldInput } from "./lightScene.js";
 import { buildPlanStaticScene, placePlanFrame } from "./planScene.js";
@@ -19,7 +19,7 @@ const [source, town] = await Promise.all([read("Simfile"), read("town.geojson")]
 const files = { "./town.geojson": town };
 const { simfile } = parseSimfileSource(source, { files });
 const viewer = buildViewerTrace(simfile, runSimfileTrace(simfile, { runId: "town", seed: "small-town-1", ticks: 40 }), [], [],
-  readSimfileStreetNames(source, { files }));
+  readSimfileStreetNames(source, { files }), readSimfilePlaceUses(source, { files }));
 const plan = viewer.plan as ViewerPlan;
 const input: LightWorldInput = {
   nodes: [], plan, presenceByAgent: {}, roomPaths: [], roomScale: 1, rooms: [],

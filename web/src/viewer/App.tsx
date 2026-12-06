@@ -1,7 +1,7 @@
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ConsoleShell, ConsoleTopbar, useConsoleNav } from "../shell/index.js";
 import type { SkinResponse, ViewerDerivedWorld, ViewerEvent, ViewerLedgerFact, ViewerState, ViewerWorldErrorResponse, ViewerWorldResponse } from "./types.js";
-import { causeChain } from "./activityModel.js";
+import { causeBranches } from "./activityModel.js";
 import { CauseCard } from "./CauseCard.js";
 import { WorldIndexChips } from "./WorldIndexChips.js";
 import { WorldMapStage } from "./WorldMapStage.js";
@@ -174,7 +174,7 @@ export const SimfileViewerApp = () => {
     if (!latest) return null;
     return (
       <CauseCard
-        chain={causeChain(latest.event_id, factsById, (cause, id) => ({ actor: cause.actor, id, type: cause.kind }))}
+        causes={causeBranches(latest.event_id, factsById, (cause, id) => ({ actor: cause.actor, id, type: cause.kind }))}
         event={{ actor: latest.actor, tickLabel: `tick ${latest.tick}`, text: latest.detail, type: latest.kind }}
       />
     );

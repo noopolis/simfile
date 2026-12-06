@@ -83,13 +83,14 @@ export const readGeoJsonMap = (source: string, reference: string): MapSource => 
       const id = check(simfileIdentifierSchema, tags.id, [...where, "properties", "id"]);
       if (tags.elevation !== undefined) throw fail([...where, "properties", "elevation"], "give a point's elevation as its third coordinate");
       const heading = tagNumber(tags, "heading", where, () => true, "a number of degrees");
+      const use = typeof tags.use === "string" && tags.use.trim() ? tags.use.trim() : undefined;
       const first = named.get(id);
       if (first !== undefined) throw fail(where, `point ${id} is declared twice, by features.${first} and features.${i}`);
       named.set(id, i);
       const at = fromAuthored(coordinates);
       const site: JoinSite = { at, label: `point ${id} (features.${i})`, origin: ["map", ...where], crossing: false };
       sites.set(at.join(","), { point: points.length, site });
-      points.push({ name: id, at, ...(heading !== undefined && { heading }), origin: ["map", ...where] });
+      points.push({ name: id, at, ...(heading !== undefined && { heading }), ...(use !== undefined && { use }), origin: ["map", ...where] });
     } else if (geometry.type === "LineString") {
       lines.push({ where, tags, vertices: check(z.array(mapPositionSchema).min(2), geometry.coordinates, [...where, "geometry", "coordinates"]) });
     } else {

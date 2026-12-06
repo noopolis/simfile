@@ -51,7 +51,11 @@
 .event-tag { padding: .12rem .35rem; border: 1px solid var(--line-2); text-transform: uppercase; letter-spacing: .04em; color: var(--sub); }
 .event-title { margin: 0; color: var(--ink); }
 .event-title b { color: var(--sig-hi); font-weight: 500; }
-.event-cause { margin: 0; overflow: hidden; font: 400 .6875rem/1.5 var(--mono); color: var(--sig-hi); text-overflow: ellipsis; white-space: nowrap; }
+.event-cause { margin: 0; max-height: 9em; overflow: auto; font: 400 .6875rem/1.5 var(--mono); color: var(--sig-hi); }
+.cause-tree { margin: 0; padding: 0 0 0 1em; list-style: none; }
+.event-cause > span + .cause-tree { display: inline-block; vertical-align: top; padding-left: 0; }
+.cause-tree li > span, .cause-tree li > i { color: inherit; }
+.cause-gap { color: var(--mute); }
 .event-cause span { color: var(--sig); }
 .event-cause i { font-style: normal; color: var(--mute); }
 

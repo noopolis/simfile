@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { floorPlan, placeSeed, placeUse, restSpots, type FloorPlan, type PlaceUse, type Rect } from "./floorplan.js";
+import { floorPlan, footprintSize, placeSeed, placeUse, restSpots, type FloorPlan, type PlaceUse, type Rect } from "./floorplan.js";
 import type { Point } from "./geometry.js";
 import { buildingFrame, framePoint, planPoint } from "./places.js";
 
@@ -18,16 +18,36 @@ const sizes: Array<[number, number]> = [[12, 9], [24, 15], [26, 16], [10, 8], [4
 const plans = (): FloorPlan[] => uses.flatMap((use) => sizes.flatMap(([w, d]) => [1, 7, 42, placeSeed("oak")].map((seed) => floorPlan(use, w, d, seed))));
 
 describe("floor plans", () => {
-  it("reads a place's use from its name", () => {
-    assert.equal(placeUse("oak", "Oak Row", false), "home");
-    assert.equal(placeUse("mill", "Mill Row", false), "home");
-    assert.equal(placeUse("library", "Library", false), "library");
-    assert.equal(placeUse("works", "Works", false), "works");
-    assert.equal(placeUse("cafe", "Cafe", false), "cafe");
-    assert.equal(placeUse("hall", "Town Hall", false), "building");
-    assert.equal(placeUse("market", "Market", true), "market");
-    assert.equal(placeUse("park", "Park", true), "park");
-    assert.equal(placeUse("plaza", "Plaza", true), "square");
+  it("reads a place's use from the map's `use` hint, never from its name", () => {
+    assert.equal(placeUse("room", "home"), "home");
+    assert.equal(placeUse("room", " Library "), "library");
+    assert.equal(placeUse("room", "cafe"), "cafe");
+    assert.equal(placeUse("room", "works"), "works");
+    assert.equal(placeUse("room", "spaceport"), "building", "an unknown use is neutral");
+    assert.equal(placeUse("room"), "building");
+    assert.equal(placeUse("room", "market"), "building", "a room is never a market");
+    assert.equal(placeUse("square", "market"), "market");
+    assert.equal(placeUse("square", "park"), "park");
+    assert.equal(placeUse("square"), "square");
+  });
+
+  it("draws a place named Cafe without a hint neutral, and Oak Row with use home as a home", () => {
+    const cafe = floorPlan(placeUse("room"), ...footprintSize(placeUse("room"), placeSeed("cafe")), placeSeed("cafe"));
+    assert.ok(cafe.rooms.every((room) => room.name === "Hall" || room.name === "Room"), "no name guessing");
+    assert.equal(cafe.items.length, 0);
+    const home = placeUse("room", "home");
+    const oak = floorPlan(home, ...footprintSize(home, placeSeed("oak")), placeSeed("oak"));
+    assert.deepEqual(oak.rooms.map((room) => room.name).sort(), ["Bath", "Bedroom", "Bedroom", "Hall", "Kitchen", "Living room"]);
+    assert.ok(oak.items.some((item) => item.kind === "sofa"));
+  });
+
+  it("sizes a neutral building's plan by its footprint", () => {
+    assert.equal(floorPlan("building", 12, 9, 1).rooms.length, 3);
+    assert.equal(floorPlan("building", 18, 11, 1).rooms.length, 4);
+    for (let seed = 0; seed < 60; seed += 1) {
+      const [w, d] = footprintSize("building", seed);
+      assert.ok(w >= 12 && w <= 18 && d >= 8 && d <= 11);
+    }
   });
 
   it("keeps every room inside the footprint, with no two rooms overlapping and none left over", () => {
