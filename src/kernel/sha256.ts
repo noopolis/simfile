@@ -23,8 +23,10 @@ const HEX = "0123456789abcdef";
 
 const rotateRight = (value: number, bits: number): number => (value >>> bits) | (value << (32 - bits));
 
+const ENCODER = new TextEncoder();
+
 /** Encodes a string as well-formed UTF-8, matching Node's `Buffer.from(text, "utf8")`. */
-export const utf8Bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+export const utf8Bytes = (text: string): Uint8Array => ENCODER.encode(text);
 
 const padMessage = (message: Uint8Array): Uint8Array => {
   const paddedLength = Math.ceil((message.length + 9) / BLOCK_BYTES) * BLOCK_BYTES;
@@ -50,38 +52,44 @@ const compressBlock = (state: Uint32Array, schedule: Uint32Array, view: DataView
     schedule[index] = (schedule[index - 16]! + sigma0 + schedule[index - 7]! + sigma1) >>> 0;
   }
 
-  let [a, b, c, d, e, f, g, h] = state as unknown as number[];
+  let a = state[0]!, b = state[1]!, c = state[2]!, d = state[3]!, e = state[4]!, f = state[5]!, g = state[6]!, h = state[7]!;
   for (let index = 0; index < 64; index += 1) {
-    const sum1 = rotateRight(e!, 6) ^ rotateRight(e!, 11) ^ rotateRight(e!, 25);
-    const choice = (e! & f!) ^ (~e! & g!);
-    const temp1 = (h! + sum1 + choice + ROUND_CONSTANTS[index]! + schedule[index]!) >>> 0;
-    const sum0 = rotateRight(a!, 2) ^ rotateRight(a!, 13) ^ rotateRight(a!, 22);
-    const majority = (a! & b!) ^ (a! & c!) ^ (b! & c!);
+    const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
+    const choice = (e & f) ^ (~e & g);
+    const temp1 = (h + sum1 + choice + ROUND_CONSTANTS[index]! + schedule[index]!) >>> 0;
+    const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
+    const majority = (a & b) ^ (a & c) ^ (b & c);
     const temp2 = (sum0 + majority) >>> 0;
     h = g;
     g = f;
     f = e;
-    e = (d! + temp1) >>> 0;
+    e = (d + temp1) >>> 0;
     d = c;
     c = b;
     b = a;
     a = (temp1 + temp2) >>> 0;
   }
 
-  const next = [a, b, c, d, e, f, g, h];
-  for (let index = 0; index < 8; index += 1) {
-    state[index] = (state[index]! + next[index]!) >>> 0;
-  }
+  state[0] = (state[0]! + a) >>> 0;
+  state[1] = (state[1]! + b) >>> 0;
+  state[2] = (state[2]! + c) >>> 0;
+  state[3] = (state[3]! + d) >>> 0;
+  state[4] = (state[4]! + e) >>> 0;
+  state[5] = (state[5]! + f) >>> 0;
+  state[6] = (state[6]! + g) >>> 0;
+  state[7] = (state[7]! + h) >>> 0;
 };
+
+// One schedule serves every digest: hashing is synchronous and never re-entered.
+const SCHEDULE = new Uint32Array(64);
 
 /** Returns the 32-byte SHA-256 digest of raw bytes. */
 export const sha256Bytes = (message: Uint8Array): Uint8Array => {
   const padded = padMessage(message);
   const view = new DataView(padded.buffer);
   const state = new Uint32Array(INITIAL_STATE);
-  const schedule = new Uint32Array(64);
   for (let offset = 0; offset < padded.length; offset += BLOCK_BYTES) {
-    compressBlock(state, schedule, view, offset);
+    compressBlock(state, SCHEDULE, view, offset);
   }
 
   const digest = new Uint8Array(32);
