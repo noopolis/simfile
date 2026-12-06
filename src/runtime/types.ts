@@ -67,6 +67,17 @@ export interface RuntimeOptions {
   ticks: number;
   precision?: number;
   worldActs?: readonly QueuedWorldAct[];
+  /** How much of the crowd's travel is recorded: overrides `navigation.trip_detail` (default `crowd`). */
+  tripDetail?: "crowd" | "everyone";
+}
+
+/** What a run with cohorts records under its `trip_detail`: the streams it writes and those it withholds. */
+export interface RecordedRun {
+  tripDetail: "crowd" | "everyone";
+  events: RuntimeTraceEvent[];
+  samples: RuntimeVariableSample[];
+  /** Every stream's last seq, `world` first. */
+  streams: { stream: string; seq: number; withheld: boolean }[];
 }
 
 export type RuntimeTraceEventPayload = Record<string, unknown> | Array<unknown> | string | number | boolean | null;
@@ -80,8 +91,16 @@ export type RuntimeTraceEventPayload = Record<string, unknown> | Array<unknown> 
  */
 export type RuntimeTraceEvent = LedgerEventEnvelope<RuntimeTraceEventPayload>;
 
+/** A run's crowd as counts: cohort members at rest by place, and how many are travelling. */
+export interface CrowdSample {
+  at: Record<string, number>;
+  travelling: number;
+}
+
 export interface RuntimeVariableSample {
   occupancy: Record<string, string[]>;
+  /** With cohorts: the crowd as counts. Members at rest are never listed in `occupancy`. */
+  crowd?: CrowdSample;
   transit: TransitSample[];
   bodies?: BodySample[];
   closedSections?: string[];
@@ -170,4 +189,6 @@ export interface RuntimeTrace {
   samples: RuntimeVariableSample[];
   diagnostics: string[];
   actResults: WorldActResult[];
+  /** With cohorts: what the run records. `events` and `samples` stay the whole run, which rules and probes saw. */
+  recorded?: RecordedRun;
 }

@@ -66,7 +66,7 @@ export class FootJourney {
     this.world = world;
     this.trip = { path, totalSteps, progressSteps: 0, navigation: guidance(path, via, totalSteps) };
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
-    const hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1);
+    const hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
     if (world.feet) this.account = world.feet.join(actor, hold, () => {
       const t = this.trip;
       if (t.navigation!.version !== world.version) refreshNavigation(t, world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));

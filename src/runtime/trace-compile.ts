@@ -4,7 +4,7 @@ import type { TransitState } from "./types.js";
 import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { parseClockSpec } from "./clock.js";
-import { createDerivedWalking, type DerivedWalking, type WalkMark } from "./derived-walk.js";
+import { createDerivedWalking, walksWithoutRoutes, type DerivedWalking, type WalkMark } from "./derived-walk.js";
 import type { ThroughEntry } from "../schema/goals.js";
 import { DERIVED_WALK, type TravelOption } from "./goal-types.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
@@ -248,7 +248,11 @@ export const compileRules = (simfile: Simfile): RuleRuntime[] => {
     }));
 };
 
-export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
+/**
+ * Prepares a run. `speedOf` answers each walker's speed where the source alone cannot: a cohort
+ * member's is drawn from the run seed.
+ */
+export const compileRuntime = (simfile: Simfile, speedOf?: (rider: string) => number | undefined): CompiledTraceRuntime => {
   const variables = parseVariableSpecs(simfile);
 
   const initialState: Record<string, number> = {};
@@ -280,8 +284,8 @@ export const compileRuntime = (simfile: Simfile): CompiledTraceRuntime => {
     if (route.direction === "bidirectional") index(route.to, route.from, true);
   }
   // A world that declares no walking speed walks only its declared routes, exactly as before.
-  const walks = simfile.movement?.walk_speed !== undefined || Object.values(simfile.actors ?? {}).some((actor) => actor.walk_speed !== undefined);
-  const derived = walks ? createDerivedWalking(simfile, parseClockSpec(simfile.clock).simPerTickSeconds) : undefined;
+  const walks = walksWithoutRoutes(simfile);
+  const derived = walks ? createDerivedWalking(simfile, parseClockSpec(simfile.clock).simPerTickSeconds, speedOf) : undefined;
   const travel: TravelResolver = (riders, from, to, route) => {
     const declared = travelRoutes.get(routeKey(from, to, route));
     if (declared || route !== undefined || !derived) return declared;

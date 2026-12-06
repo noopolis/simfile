@@ -55,6 +55,9 @@ export const navigationSchema = z.object({
   // in the tick; "full" always does it. foot_interest widens every interest region, in metres.
   foot_detail: z.enum(["adaptive", "full"]).optional(),
   foot_interest: finite.nonnegative().optional(),
+  // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,
+  // "everyone" writes them. It never changes what happens in the run.
+  trip_detail: z.enum(["crowd", "everyone"]).optional(),
   changes: z.array(navigationChangeSchema).optional()
 }).strict();
 export type NavigationSpec = z.infer<typeof navigationSchema>;

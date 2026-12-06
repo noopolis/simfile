@@ -5,6 +5,7 @@ import { clampAndRound, type RangeSpec } from "./numeric.js";
 import type { TravelResolver, TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 import type { ClearanceWorld } from "./clearance-world.js";
+import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 
 const WORLD_ACTOR = "@world";
 
@@ -32,7 +33,8 @@ const createActionEvent = (
   target: string,
   scope: string,
   payload: Record<string, unknown>,
-  causeEventIds: readonly string[]
+  causeEventIds: readonly string[],
+  streamId: string = DEFAULT_EMITTER_STREAM_ID
 ): RuntimeTraceEvent => createCanonicalEventEnvelope({
   runId,
   seq,
@@ -43,7 +45,7 @@ const createActionEvent = (
   target,
   scope,
   payload,
-  streamId: DEFAULT_EMITTER_STREAM_ID,
+  streamId,
   principalId: DEFAULT_PRINCIPAL_ID,
   causeEventIds
 }) as RuntimeTraceEvent;
@@ -87,6 +89,8 @@ export interface SpatialActionContext {
   presence: Record<string, string>;
   transit: Map<string, TransitState>;
   travel: TravelResolver;
+  /** The run's crowd streams, when it has cohorts: where each traveller's events go. */
+  streams?: TripStreams;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -146,9 +150,11 @@ export const departParty = (
   if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, [...riders], tick, spatial.transit, causeEventIds);
   let next = seq;
   for (const id of riders) {
-    emit(createActionEvent(runId, next++, "presence.left", simTime, id, from, from, {
+    const slot = ledgerSlot(spatial.streams, id, "presence.left", next);
+    emit(createActionEvent(runId, slot.seq, "presence.left", simTime, id, from, from, {
       agent: id, place: from, tick, ...chosen, ...through, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
-    }, causeEventIds));
+    }, causeEventIds, slot.stream));
+    next = slot.next;
   }
   return { seq: next, departed: true };
 };

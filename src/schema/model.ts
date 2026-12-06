@@ -9,6 +9,7 @@ import { resolveSimfileName, simfileMetaSchema } from "./meta.js";
 import { simfileActorsSchema, simfileMovementSchema } from "./actors.js";
 import { simfilePoliciesSchema } from "./goals.js";
 import { simfileInstrumentsSchema } from "./instruments.js";
+import { simfileCohortsSchema } from "./cohorts.js";
 // Named here so declaration output refers to these types directly, not through the package barrel.
 import type { LocalResourceReference, WorldId } from "../world/addresses.js";
 import { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
@@ -337,6 +338,7 @@ export const simfileSchema = z.object({
   actors: simfileActorsSchema.optional(),
   policies: simfilePoliciesSchema.optional(),
   instruments: simfileInstrumentsSchema.optional(),
+  cohorts: simfileCohortsSchema.optional(),
   navigation: navigationSchema.optional(),
   services: z.record(z.string().min(1), simfileServiceSchema).optional(),
   bodies: z.record(z.string().min(1), simfileBodySchema).optional(),

@@ -49,8 +49,15 @@ export interface CompiledGoalSeeker {
   replan: boolean;
 }
 
-export const compileGoalSeeker = (policy: GoalSeekerPolicy): CompiledGoalSeeker => {
-  const margin = policy.margin;
+/** A cohort member's own drawn parameters, which replace its policy's. */
+export interface GoalSeekerOverrides {
+  /** A margin in seconds, fixed for the member. */
+  margin?: number;
+  learn?: number;
+}
+
+export const compileGoalSeeker = (policy: GoalSeekerPolicy, own: GoalSeekerOverrides = {}): CompiledGoalSeeker => {
+  const margin = own.margin !== undefined ? `${own.margin}s` : policy.margin;
   const seconds = (value: string) => parseDurationSeconds(value);
   const drawn = (unit: (u: number) => number) => (draw: PolicyDraw, key: string) => Math.max(0, unit(draw(key)));
   return {
@@ -60,7 +67,7 @@ export const compileGoalSeeker = (policy: GoalSeekerPolicy): CompiledGoalSeeker 
           : "normal" in margin ? drawn((u) => seconds(margin.normal[0]) + seconds(margin.normal[1]) * normalQuantile(u))
             : drawn((u) => -seconds(margin.exponential) * Math.log(1 - u)),
     stochastic: margin !== undefined && typeof margin !== "string",
-    learn: policy.learn ?? DEFAULT_LEARN,
+    learn: own.learn ?? policy.learn ?? DEFAULT_LEARN,
     preference: (mode) => policy.modes?.[mode] ?? 1,
     replan: policy.replan ?? false
   };
