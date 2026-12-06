@@ -19,7 +19,7 @@ const packageRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url
 const ALLOWED_SOURCE = [
   /^src\/browser\/(index|browserWorld)\.ts$/,
   /^src\/runtime\/(clearance-deadlock|clearance-geometry|clearance-world|crowd-detail|foot-exit|foot-ground|foot-interest|foot-jams|foot-journey|foot-lanes|foot-right-of-way|foot-steering|foot-space|foot-traffic|foot-walker|private-foot|navigation-world|navigation-trip|clock|cohort-members|condition|derived-walk|dynamics-guard|goal-actors|goal-agenda|goal-engine|goal-seeker|goal-senses|goal-time|goal-types|place-spots|planner-closures|planner-graph|planner-search|planner-timetable|replan|route-planner|expression|generator-draws|numeric|rule-actions|scheduled-services|seeded-random|step-tick|tick-sample|trace-compile|trace-session|trip-streams|world-act)\.ts$/,
-  /^src\/schema\/(access|access-semantic|actors|cohorts|cohorts-semantic|event-atoms|goals|goals-semantic|identifier|instruments|meta|model|movement|navigation|parse|semantic|version|version-text|walking|map-courses|map-geojson|map-grammar|map-graph|map-joins|map-json|map-lower|map-model|map-shortest)\.ts$/,
+  /^src\/schema\/(access|access-semantic|actors|cohorts|cohorts-semantic|event-atoms|goals|goals-semantic|identifier|instruments|meta|model|movement|navigation|parse|profiles|profiles-semantic|semantic|version|version-text|walking|map-courses|map-geojson|map-grammar|map-graph|map-joins|map-json|map-lower|map-model|map-shortest)\.ts$/,
   /^src\/kernel\/(course|duration|range|sha256|stochastic)\.ts$/,
   /^src\/ledger\/(markers|stable)\.ts$/,
   /^src\/dynamics\/(buildInput|canonicalJson|limits)\.ts$/,

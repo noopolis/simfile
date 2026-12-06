@@ -2,12 +2,18 @@ import { z } from "zod";
 
 import { simfileIdentifierSchema } from "./identifier.js";
 
+const uniqueClasses = z.array(simfileIdentifierSchema).min(1).superRefine((values, context) => {
+  if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: "classes must be unique" });
+});
+
 export const simfilePlaceSchema = z.object({
   label: z.string().min(1).optional(),
   kind: z.enum(["room", "square"]).default("room"),
   // The navigation node the place stands at (a point name before a map lowers). Walks to and
   // from it are derived from the network and a walking speed.
-  at: z.number().int().nonnegative().optional()
+  at: z.number().int().nonnegative().optional(),
+  // Optional area/place classes for movement profile rest_classes rules.
+  classes: uniqueClasses.optional()
 }).strict();
 
 const finite = z.number().finite();
@@ -16,6 +22,7 @@ const size = finite.positive();
 export const simfileBodySchema = z.object({
   place: simfileIdentifierSchema.optional(),
   service: z.object({ line: z.string().min(1), start: z.string().min(1) }).strict().optional(),
+  profile: simfileIdentifierSchema.optional(),
   at: bodyPoseSchema,
   // The body's own parking pose. A body parked there pulls into the start of a path before departing.
   stall: bodyPoseSchema.optional(),
@@ -33,7 +40,8 @@ const via = z.array(gate).min(2).refine(points => points.every((p, i) => !i || p
   { message: "navigation gate progress must increase" });
 const linkOptions = z.object({
   lanes: z.number().int().min(1).optional(),
-  width: size.optional()
+  width: size.optional(),
+  classes: uniqueClasses.optional()
 }).strict();
 export type NavigationLinkOptions = z.infer<typeof linkOptions>;
 const navigationLink = z.union([
@@ -43,6 +51,21 @@ const navigationLink = z.union([
   z.tuple([node, node, key, linkOptions])
 ]);
 export const navigationChangeSchema = z.object({ tick: node, section: key, closed: z.boolean() }).strict();
+export const navigationOpeningSchema = z.object({
+  section: key.optional(),
+  node: node.optional(),
+  cycle_ticks: z.number().int().min(2),
+  open_ticks: z.number().int().min(1),
+  offset_ticks: z.number().int().nonnegative().default(0),
+  classes: uniqueClasses.optional()
+}).strict().superRefine((opening, context) => {
+  if ((opening.section === undefined) === (opening.node === undefined)) {
+    context.addIssue({ code: "custom", message: "a timed opening names either section or node, not both" });
+  }
+  if (opening.open_ticks >= opening.cycle_ticks) {
+    context.addIssue({ code: "custom", message: "open_ticks must be less than cycle_ticks", path: ["open_ticks"] });
+  }
+});
 export const navigationSchema = z.object({
   nodes: z.array(bodyPoseSchema).min(2),
   links: z.array(navigationLink).min(1),
@@ -61,10 +84,12 @@ export const navigationSchema = z.object({
   // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,
   // "everyone" writes them. It never changes what happens in the run.
   trip_detail: z.enum(["crowd", "everyone"]).optional(),
-  changes: z.array(navigationChangeSchema).optional()
+  changes: z.array(navigationChangeSchema).optional(),
+  openings: z.array(navigationOpeningSchema).optional()
 }).strict();
 export type NavigationSpec = z.infer<typeof navigationSchema>;
 export type NavigationChange = z.infer<typeof navigationChangeSchema>;
+export type NavigationOpening = z.infer<typeof navigationOpeningSchema>;
 export type NavigationGates = z.infer<typeof via>;
 const footGates = z.object({ via, reverse_via: via.optional() }).strict();
 const walkingCourse = footGates.extend({ by_agent: z.record(key, footGates).optional() }).strict();

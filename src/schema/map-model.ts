@@ -32,7 +32,10 @@ const wayRecord = z.object({
   name: z.string().min(1).optional(),
   section: z.string().min(1).optional(),
   lanes: z.number().int().min(1).optional(),
-  width: coordinate.positive().optional()
+  width: coordinate.positive().optional(),
+  classes: z.array(simfileIdentifierSchema).min(1).superRefine((values, context) => {
+    if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: "classes must be unique" });
+  }).optional()
 }).strict();
 const inlineMap = z.object({
   points: z.record(simfileIdentifierSchema, z.unknown())
@@ -68,6 +71,7 @@ export interface MapWay {
   readonly section?: string;
   readonly lanes?: number;
   readonly width?: number;
+  readonly classes?: readonly string[];
   readonly origin: IssuePath;
 }
 

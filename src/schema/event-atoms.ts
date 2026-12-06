@@ -11,7 +11,7 @@ export interface EventAtom {
 /** The event kinds a crowd member's travel and goals can mint. */
 export const MEMBER_EVENT_KINDS: ReadonlySet<string> = new Set([
   "presence.left", "presence.arrived", "presence.rerouted", "service.boarded", "service.alighted",
-  "instrument.answered", "goal.met", "goal.late", "goal.missed"
+  "instrument.answered", "goal.met", "goal.late", "goal.missed", "group.split", "group.rejoined"
 ]);
 
 const collect = (node: unknown, into: EventAtom[]): void => {

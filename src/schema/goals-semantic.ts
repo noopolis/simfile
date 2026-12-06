@@ -11,8 +11,9 @@ export const policyNeeds = (policy: GoalSeekerPolicy): { senses: string[]; affor
 
 const DEFAULT_GIVE_UP_SECONDS = 3600;
 
-/** The modes ways in this world can have: `walk`, and every service's and route's declared mode. */
+/** The modes ways in this world can have: `walk`, every movement profile id, and every service's and route's declared mode. */
 const worldModes = (simfile: Simfile): Set<string> => new Set(["walk",
+  ...Object.keys(simfile.movement_profiles ?? {}),
   ...Object.values(simfile.services ?? {}).map((service) => service.mode),
   ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])]);
 

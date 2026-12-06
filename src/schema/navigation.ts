@@ -21,6 +21,14 @@ export function validateNavigation(world: Simfile): void {
     for (const change of network.changes ?? []) {
       if (!sections.has(change.section)) throw new Error("unknown navigation section " + change.section);
     }
+    for (const opening of network.openings ?? []) {
+      if (opening.section !== undefined && !sections.has(opening.section)) {
+        throw new Error("unknown navigation opening section " + opening.section);
+      }
+      if (opening.node !== undefined && !network.nodes[opening.node]) {
+        throw new Error("invalid navigation opening node " + opening.node);
+      }
+    }
     if (network.foot_clearance && !network.foot_spacing) throw new Error("foot_clearance requires foot_spacing");
     for (const key of Object.keys(network.foot_clearance ?? {}))
       if (!network.nodes[Number(key)]) throw new Error("invalid foot clearance node " + key);

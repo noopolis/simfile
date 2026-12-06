@@ -5,6 +5,8 @@ import { validateGoals } from "./goals-semantic.js";
 import { validateCohorts } from "./cohorts-semantic.js";
 import { validateAccess } from "./access-semantic.js";
 import { isEngineActor } from "./access.js";
+import { resolveMovementProfile } from "./profiles.js";
+import { validateProfilesAndGroups } from "./profiles-semantic.js";
 import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -175,13 +177,15 @@ const validateWalking = (simfile: Simfile, warnings: string[]): void => {
 };
 
 const canWalkTo = (simfile: Simfile, actor: string, place: string): boolean =>
-  actorWalkSpeed(simfile, actor) !== undefined && standingNode(simfile, actor, place) !== undefined;
+  (actorWalkSpeed(simfile, actor) !== undefined || resolveMovementProfile(simfile, actor).speed !== undefined)
+  && standingNode(simfile, actor, place) !== undefined;
 
 const matchingServicePose = (a: number[], b: number[]): boolean =>
   Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012 && Math.cos(a[3] - b[3]) > .999928;
 
 export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   validateNavigation(simfile);
+  validateProfilesAndGroups(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
   warnings.push(...validateAccess(simfile));

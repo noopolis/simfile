@@ -5,6 +5,7 @@ import { WALK_SPEED_BOUNDS } from "./actors.js";
 import { holderAccessFields } from "./access.js";
 import { clockTimeSchema, goalDurationSchema, simfileGoalSchema } from "./goals.js";
 import { simfileIdentifierSchema } from "./identifier.js";
+import { cohortGroupSizeSchema, groupRejoinSchema, groupSplitSchema, PROFILE_SPEED_BOUNDS } from "./profiles.js";
 
 /** Largest cohort: members are expanded from a seed, so the count costs no source bytes. */
 export const COHORT_MAX_COUNT = 100_000;
@@ -54,6 +55,7 @@ export type NumberValue = z.infer<ReturnType<typeof numberValueSchema>>;
 export const goalSeekerParamsSchema = z.object({
   margin: durationValueSchema.optional(),
   walk_speed: numberValueSchema(WALK_SPEED_BOUNDS.min, WALK_SPEED_BOUNDS.max).optional(),
+  speed: numberValueSchema(PROFILE_SPEED_BOUNDS.min, PROFILE_SPEED_BOUNDS.max).optional(),
   learn: numberValueSchema(0, 1).optional()
 }).strict();
 export type GoalSeekerParams = z.infer<typeof goalSeekerParamsSchema>;
@@ -62,6 +64,7 @@ export type GoalSeekerParams = z.infer<typeof goalSeekerParamsSchema>;
 export const PARAM_BOUNDS = {
   margin: { min: 0, max: Number.POSITIVE_INFINITY },
   walk_speed: WALK_SPEED_BOUNDS,
+  speed: PROFILE_SPEED_BOUNDS,
   learn: { min: 0, max: 1 }
 } as const;
 
@@ -96,6 +99,11 @@ export const simfileCohortSchema = z.object({
   /** The anchor each member is at on day 0; defaults to the first anchor. */
   start: simfileIdentifierSchema.optional(),
   ...holderAccessFields,
+  /** Optional linked-party partitioning for cohort members. */
+  group_size: cohortGroupSizeSchema.optional(),
+  cohesion: z.number().finite().positive().optional(),
+  split: groupSplitSchema.optional(),
+  rejoin: groupRejoinSchema.optional(),
   params: goalSeekerParamsSchema.default({}),
   anchors: z.record(simfileIdentifierSchema, weightedPlacesSchema)
     .refine((anchors) => Object.keys(anchors).length > 0, { message: "a cohort names at least one anchor" }),
