@@ -3,6 +3,7 @@ import YAML from "yaml";
 import { lowerSimfileMap, mapPlaceUses, mapStreetNames, type MapStreetName, type SimfileFiles } from "./map-lower.js";
 import { simfileSchema, type Simfile } from "./model.js";
 import { validateSimfileSemantics } from "./semantic.js";
+import { lowerVersion01Raw } from "./version.js";
 
 export interface ParseSimfileOptions {
   path?: string;
@@ -15,12 +16,10 @@ export interface ParseSimfileResult {
   warnings: string[];
 }
 
+// A 0.1 source is lowered to 0.2's permission keys before anything else reads it.
 const parseRawDocument = (source: string, path?: string): unknown => {
-  if (path?.endsWith(".json")) {
-    return JSON.parse(source);
-  }
-
-  return YAML.parse(source);
+  const json = path?.endsWith(".json") === true;
+  return lowerVersion01Raw(json ? JSON.parse(source) : YAML.parse(source), source, json);
 };
 
 export const parseSimfileSource = (

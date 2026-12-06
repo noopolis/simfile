@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { worldAccess } from "./access.js";
 import { parseSimfileSource } from "./parse.js";
 
 const sourceFor = (world: string): string => `
@@ -11,7 +12,7 @@ clock:
   tick: 1s
 ${world}`;
 
-test("parses generic world grants and freezes omitted grant classes", () => {
+test("reads 0.1 world grants as actors and freezes omitted grant classes", () => {
   const { simfile } = parseSimfileSource(sourceFor(`
 world:
   id: pitch
@@ -24,7 +25,9 @@ world:
       affordances: [affordance:move]
 `));
 
-  assert.deepEqual(simfile.world, {
+  assert.deepEqual(simfile.world, { id: "pitch" });
+  const world = worldAccess(simfile)!;
+  assert.deepEqual(world, {
     id: "pitch",
     grants: {
       red: {
@@ -39,11 +42,11 @@ world:
       }
     }
   });
-  assert.ok(Object.isFrozen(simfile.world));
-  assert.ok(Object.isFrozen(simfile.world!.grants.red!.senses));
-  assert.ok(Object.isFrozen(simfile.world!.grants.blue!.affordances));
+  assert.ok(Object.isFrozen(world));
+  assert.ok(Object.isFrozen(world.grants.red!.senses));
+  assert.ok(Object.isFrozen(world.grants.blue!.affordances));
   assert.throws(
-    () => (simfile.world!.grants.red!.senses as unknown as string[]).push("sense:ball-state"),
+    () => (world.grants.red!.senses as unknown as string[]).push("sense:ball-state"),
     TypeError
   );
 });

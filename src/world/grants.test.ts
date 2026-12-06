@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { worldAccess } from "../schema/access.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { parseWorldSurfaceDefinition } from "../world-surface/index.js";
 import { validWorldSurface } from "../world-surface/definition.test-helper.js";
@@ -11,7 +12,7 @@ import {
   type WorldGrantPrincipalResolver
 } from "./index.js";
 
-const worldFrom = (grants: string) => parseSimfileSource(`
+const worldFrom = (grants: string) => worldAccess(parseSimfileSource(`
 simfile_version: "0.1"
 name: grants-test
 clock:
@@ -20,7 +21,7 @@ clock:
 world:
   id: pitch
   grants:
-${grants}`).simfile.world!;
+${grants}`).simfile)!;
 
 const surface = () => parseWorldSurfaceDefinition(validWorldSurface());
 

@@ -85,7 +85,8 @@ const initialCheckpoint = async (runId: string, seed: string) => {
   const parsed = schema.parseSimfileSource(await readFile(simfilePath, "utf8"), {
     path: simfilePath,
   });
-  assert.ok(parsed.simfile.world);
+  const access = schema.worldAccess(parsed.simfile);
+  assert.ok(access);
   const session = await dynamics.loadDynamicsSession(parsed.simfile, {
     seed,
     simfilePath,
@@ -101,7 +102,7 @@ const initialCheckpoint = async (runId: string, seed: string) => {
     surfaceRegistry: worldSurface.parseWorldSurfaceDefinition(
       surfaceModule.createWorldSurfaceDefinition(),
     ),
-    world: parsed.simfile.world,
+    world: access,
     worldInstanceId: "composed-development-world",
   }));
   return worldArtifact.captureWorldCheckpoint(runtime);

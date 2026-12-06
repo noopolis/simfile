@@ -1,5 +1,6 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
 import { parseMemberId, type WeightedPlaces } from "./cohorts.js";
+import { holderGrants } from "./access.js";
 import { MEMBER_EVENT_KINDS, reactiveEventAtoms } from "./event-atoms.js";
 import { INSTRUMENT_SENSE_PREFIX, throughPlace } from "./goals.js";
 import { policyNeeds } from "./goals-semantic.js";
@@ -32,13 +33,14 @@ export const validateCohorts = (simfile: Simfile): string[] => {
     const policy = cohort.policy === "agent" ? undefined : simfile.policies?.[cohort.policy];
     if (!policy) throw new Error(`cohort ${id} uses ${cohort.policy === "agent" ? "the agent policy; a cohort's members run a mechanical policy" : `unknown policy ${cohort.policy}`}`);
     const needs = policyNeeds(policy);
-    for (const sense of cohort.grants.senses)
+    const granted = holderGrants(simfile, cohort);
+    for (const sense of granted.senses)
       if (sense.startsWith(INSTRUMENT_SENSE_PREFIX) && !simfile.instruments?.[sense.slice(INSTRUMENT_SENSE_PREFIX.length)])
         throw new Error(`cohort ${id} is granted ${sense}, but no instrument ${sense.slice(INSTRUMENT_SENSE_PREFIX.length)} is declared`);
     for (const sense of needs.senses)
-      if (!(cohort.grants.senses as readonly string[]).includes(sense)) throw new Error(`policy ${cohort.policy} reads ${sense}, which cohort ${id} is not granted`);
+      if (!granted.senses.includes(sense)) throw new Error(`policy ${cohort.policy} reads ${sense}, which cohort ${id} is not granted`);
     for (const affordance of needs.affordances)
-      if (!(cohort.grants.affordances as readonly string[]).includes(affordance)) throw new Error(`policy ${cohort.policy} acts by ${affordance}, which cohort ${id} is not granted`);
+      if (!granted.affordances.includes(affordance)) throw new Error(`policy ${cohort.policy} acts by ${affordance}, which cohort ${id} is not granted`);
     for (const [anchor, places] of Object.entries(cohort.anchors)) {
       if (known(anchor)) throw new Error(`cohort ${id} anchor ${anchor} has the id of a place; give the anchor another name`);
       for (const place of placesOf(places)) if (!known(place)) throw new Error(`cohort ${id} anchor ${anchor} names unknown place ${place}`);

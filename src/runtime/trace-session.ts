@@ -1,5 +1,6 @@
 import { scanMarkers } from "../ledger/markers.js";
 import type { NavigationChange } from "../schema/movement.js";
+import { isEngineActor } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
 import { parseClockSpec } from "./clock.js";
 import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
@@ -96,7 +97,7 @@ export const createSimfileTraceSession = (
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
   // Named bodies meet walking members when foot traffic keeps spacing and a named individual moves.
-  const contact = !!simfile.navigation?.foot_spacing && (Object.values(simfile.actors ?? {}).some((actor) => actor.policy !== undefined)
+  const contact = !!simfile.navigation?.foot_spacing && (Object.keys(simfile.actors ?? {}).some((id) => isEngineActor(simfile, id))
     || Object.values(simfile.rules).some((rule) => rule.do.some((action) => action.action === "move")));
   const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit, contact);
   if (members && runtime.clearance?.navigation) runtime.clearance.navigation.indoors = (id) => members.cohortOf(id) !== undefined;

@@ -70,7 +70,7 @@ export const composedProjectBinding = createComposedProjectBinding({
               kernel.checkpoint.dynamics.sim_seconds_per_tick,
             ),
             __TERMINAL_TICK__: JSON.stringify(terminalTick),
-            __WORLD__: JSON.stringify(kernel.parsed.simfile.world),
+            __WORLD__: JSON.stringify(kernel.world),
             __WORLD_INSTANCE_ID__: JSON.stringify(worldInstanceId),
           },
           identity: {

@@ -1,3 +1,4 @@
+import { engineGrants, isEngineActor } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
 import type { CohortMembers, MemberSetup } from "./cohort-members.js";
 import { ActorAgenda } from "./goal-agenda.js";
@@ -48,17 +49,18 @@ const base = (id: string, ordinal: number, agenda: ActorAgenda) => ({
   pending: [], refused: [], drawKey: id, wake: Number.POSITIVE_INFINITY
 });
 
-/** Every named actor with a policy, in id order. */
+/** Every named actor the engine runs (a mechanical policy, or an agent with a body), in id order. */
 export const namedActors = (simfile: Simfile, planners: ReadonlyMap<string, RoutePlanner>): EngineActor[] =>
   Object.keys(simfile.actors ?? {}).sort().flatMap((id, ordinal) => {
     const spec = simfile.actors![id]!;
-    if (spec.policy === undefined) return [];
+    if (spec.policy === undefined || !isEngineActor(simfile, id)) return [];
+    const grants = engineGrants(simfile, spec);
     const policy = spec.policy === "agent" ? undefined : simfile.policies?.[spec.policy];
     return [{
       ...base(id, ordinal, new ActorAgenda((spec.goals ?? []).map(compileGoal))), agent: spec.policy === "agent",
       ...(policy && { policyId: spec.policy, policy: compileGoalSeeker(policy) }),
       ...(policy?.planner !== undefined && { planner: planners.get(policy.planner) }),
-      senses: new Set(spec.grants?.senses ?? []), affordances: spec.grants?.affordances ?? [],
+      senses: new Set(grants.senses), affordances: grants.affordances,
       ...(spec.policy === "agent" && { log: new NoticeLog(NOTICE_LOG_LIMIT) })
     }];
   });
@@ -69,12 +71,13 @@ export const memberActor = (simfile: Simfile, members: CohortMembers, planners: 
   const member = members.setup(id)!;
   const cohort = simfile.cohorts![member.cohort]!;
   const policy = simfile.policies![cohort.policy]!;
+  const grants = engineGrants(simfile, cohort);
   return {
     ...base(id, ordinal, new ActorAgenda(members.goals(member.cohort), (goal, day) => members.goalOn(member, goal.index, day), members.agendaLead(member))),
     agent: false, policyId: cohort.policy,
     policy: compileGoalSeeker(policy, { ...(member.margin !== undefined && { margin: member.margin }), ...(member.learn !== undefined && { learn: member.learn }) }),
     ...(policy.planner !== undefined && { planner: planners.get(policy.planner) }),
-    senses: new Set(cohort.grants.senses), affordances: cohort.grants.affordances,
+    senses: new Set(grants.senses), affordances: grants.affordances,
     drawKey: member.key, member, resting: member.start
   };
 };

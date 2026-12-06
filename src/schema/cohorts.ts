@@ -2,7 +2,8 @@ import { z } from "zod";
 
 import { parseDurationSeconds } from "../kernel/duration.js";
 import { WALK_SPEED_BOUNDS } from "./actors.js";
-import { actorGrantsSchema, clockTimeSchema, goalDurationSchema, simfileGoalSchema } from "./goals.js";
+import { holderAccessFields } from "./access.js";
+import { clockTimeSchema, goalDurationSchema, simfileGoalSchema } from "./goals.js";
 import { simfileIdentifierSchema } from "./identifier.js";
 
 /** Largest cohort: members are expanded from a seed, so the count costs no source bytes. */
@@ -94,7 +95,7 @@ export const simfileCohortSchema = z.object({
   policy: simfileIdentifierSchema,
   /** The anchor each member is at on day 0; defaults to the first anchor. */
   start: simfileIdentifierSchema.optional(),
-  grants: actorGrantsSchema,
+  ...holderAccessFields,
   params: goalSeekerParamsSchema.default({}),
   anchors: z.record(simfileIdentifierSchema, weightedPlacesSchema)
     .refine((anchors) => Object.keys(anchors).length > 0, { message: "a cohort names at least one anchor" }),

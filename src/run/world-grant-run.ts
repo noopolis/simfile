@@ -1,5 +1,6 @@
 import type { DynamicsSession } from "../dynamics/session.js";
 import type { DynamicsStepResult } from "../dynamics/types.js";
+import { worldAccess } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
 import type { WorldSurfaceRegistry } from "../world-surface/index.js";
 import { composeWorldRuntimeInput } from "../world/runtimeComposition.js";
@@ -93,7 +94,8 @@ export class WorldRunCompositionError extends Error {
 export const prepareDynamicsRunWorldGrants = (
   input: PrepareDynamicsRunWorldGrantsInput
 ): DynamicsRunWorldGrantState => {
-  const participants = Object.keys(input.simfile.world?.grants ?? {}).sort();
+  const world = worldAccess(input.simfile);
+  const participants = Object.keys(world?.grants ?? {}).sort();
   if (participants.length === 0) {
     return Object.freeze({
       ...(input.participantHost === undefined
@@ -102,7 +104,7 @@ export const prepareDynamicsRunWorldGrants = (
       marker: () => marker(participants, "none-declared")
     });
   }
-  if (input.simfile.world === undefined || input.surfaceRegistry === undefined) {
+  if (world === undefined || input.surfaceRegistry === undefined) {
     return Object.freeze({
       ...(input.participantHost === undefined
         ? {}
@@ -134,7 +136,7 @@ export const prepareDynamicsRunWorldGrants = (
   const runtimeInput = composeWorldRuntimeInput({
     runId: input.runId,
     surfaceRegistry: input.surfaceRegistry,
-    world: input.simfile.world,
+    world,
     worldInstanceId: `${input.runId}-world`,
     session: input.session,
     maxEntriesPerPrincipal: 256,

@@ -1,5 +1,5 @@
 import { parseSimfileIdentifier } from "../schema/identifier.js";
-import type { SimfileWorld } from "../schema/model.js";
+import type { SimfileWorldAccess } from "../schema/access.js";
 import type { WorldSurfaceRegistry } from "../world-surface/index.js";
 import {
   compileCapabilityManifests,
@@ -17,7 +17,7 @@ export interface WorldGrantCompositionInput {
   readonly runId: string;
   readonly principalResolver?: WorldGrantPrincipalResolver;
   readonly surfaceRegistry: WorldSurfaceRegistry;
-  readonly world: SimfileWorld;
+  readonly world: SimfileWorldAccess;
   readonly worldInstanceId: string;
 }
 
