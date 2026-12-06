@@ -483,8 +483,8 @@ chosen when its trip sets out and the same in every setting:
 A crowd trip is recorded when, as it sets out:
 
 - it rides a vehicle, which it shares with others (its capacity, its stops);
-- it walks where named people's bodies can meet it: the world keeps
-  `foot_spacing` and a named person moves (by a policy or a rule);
+- it starts, ends or passes inside an observer zone under `foot_detail: adaptive`
+  (or walks anywhere under `foot_detail: full` when a named person moves);
 - its origin or destination is a place where a named person is, or is
   travelling to or from; or
 - any of its events could match an `event:` atom of a rule, generator or
@@ -515,7 +515,11 @@ and the command, which writes the recompute to its own directory.
 last seq and digest, and that the recompute's `world` stream is the run's
 ledger line for line.
 
-**Known limit.** Cohort members keep bodily spacing against everyone, as named
-people do, so with `foot_spacing` every walking crowd trip is recorded and a
-large crowd in a small town costs crowd physics; where crowd spacing should
-apply is an open decision.
+**Observer-driven crowd detail.** With `navigation.foot_spacing` under the
+default `foot_detail: adaptive`, cohort members run at full physical detail
+(spacing, queues, platform placement and door clearance) only within
+`navigation.detail_radius` (default `30 * foot_spacing`) of a named actor or a
+place measured by a rule, generator, probe, marker or granted sense. Away from
+observers, cohort members stay coarse: they keep their trips, timings, vehicle
+capacity and counts while passing through each other and skipping spacing work.
+See [interest management](/reference/navigation#interest-management).

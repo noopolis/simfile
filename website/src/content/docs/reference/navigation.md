@@ -504,8 +504,20 @@ See [`docs/FOOT_INTEREST.md`](https://github.com/noopolis/simfile/blob/main/docs
 
 A [cohort](/reference/goals#cohorts) member keeps no spot at the places it
 goes to: it goes indoors on arrival and waits indoors, at the place's point,
-until there is room to step out. `navigation.trip_detail` (`crowd` by default,
-or `everyone`) decides how much of the crowd's travel is recorded; see
+until there is room to step out. Under the default `foot_detail: adaptive`,
+cohort members run at full physical detail (spacing, queues, platform placement
+and door clearance) only within `navigation.detail_radius` (Simfile 0.2, in
+metres, requires `foot_spacing`, default `30 * foot_spacing`) of an in-world
+observer: a named actor (any actor with its own policy, mind or declared
+presence) or a place, stop or body measured by a rule, generator, probe, marker
+or granted sense (`sense:<place>`). Elsewhere cohort members run coarse: they
+keep their trips, timings, vehicle capacity and counts while passing through
+each other and skipping spacing work. Set `foot_detail: full` to force full
+spacing for every cohort member everywhere. In `simfile view`, crowd members
+inside the current camera bounds are placed on demand from the run seed for
+drawing only, so the viewer camera never changes the run or ledger.
+`navigation.trip_detail` (`crowd` by default, or `everyone`) decides how much
+of the crowd's travel is recorded; see
 [ledger detail](/reference/goals#ledger-detail).
 
 ## Walking samples

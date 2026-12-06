@@ -31,6 +31,91 @@ export const scaledSmallTown = (source: string, count: number, options: { feet?:
   return YAML.stringify(world);
 };
 
+/**
+ * A ten-district town with `foot_spacing: 0.65` and `count` cohort members (one observer actor
+ * in district 0 among `localCount` local residents, and the rest commuting across nine distant
+ * districts). Exercises observer-driven crowd detail in `simfile/browser`. Pure YAML, browser-safe.
+ */
+export const crowdDetailWorld = (
+  count: number,
+  options: { footDetail?: "adaptive" | "full"; localCount?: number; detailRadius?: number } = {}
+): string => {
+  const districts = 10;
+  const localCount = Math.min(count - 1, options.localCount ?? Math.max(1, Math.round(count / 25)));
+  const distantCount = count - localCount;
+  const points: Record<string, [number, number]> = {};
+  const ways: Array<{ chain: string; width: number }> = [];
+  const places: Record<string, { at: string }> = {};
+  const distantHomes: string[] = [];
+  const distantWorks: string[] = [];
+  const avenue: string[] = [];
+  for (let d = 0; d < districts; d += 1) {
+    const x = d * 250;
+    points[`h${d}`] = [x, 0];
+    points[`m${d}`] = [x + 60, 0];
+    points[`w${d}`] = [x + 120, 0];
+    ways.push({ chain: `h${d} - m${d} - w${d}`, width: 5 });
+    avenue.push(`m${d}`);
+    places[`home-${d}`] = { at: `h${d}` };
+    places[`work-${d}`] = { at: `w${d}` };
+    if (d > 0) {
+      distantHomes.push(`home-${d}`);
+      distantWorks.push(`work-${d}`);
+    }
+  }
+  ways.push({ chain: avenue.join(" - "), width: 6 });
+  points["h0-obs"] = [0, 3];
+  points["w0-obs"] = [120, 3];
+  ways.push({ chain: "h0 - h0-obs", width: 3 }, { chain: "w0 - w0-obs", width: 3 });
+  const goals = [
+    { at: "work", by: { uniform: ["02:00", "20:00"] }, late: "10m", stay: { normal: ["3h", "20m"] } },
+    { at: "home" }
+  ];
+  return YAML.stringify({
+    simfile_version: "0.2",
+    name: "crowd-detail-town",
+    clock: { seed: "crowd-detail-1", tick: "1s", sim_per_tick: "1m" },
+    places,
+    map: { points, ways },
+    movement: { walk_speed: 1.4 },
+    navigation: {
+      foot_spacing: 0.65,
+      foot_starts: { observer: "h0-obs" },
+      foot_places: { observer: { "home-0": "h0-obs", "work-0": "w0-obs" } },
+      ...(options.footDetail ? { foot_detail: options.footDetail } : {}),
+      ...(options.detailRadius !== undefined ? { detail_radius: options.detailRadius } : {})
+    },
+    policies: { commuter: { kind: "goal_seeker", margin: "2m" } },
+    access: { commuter: { senses: ["sense:agenda", "sense:here"], affordances: ["affordance:go"] } },
+    presence: { observer: "home-0" },
+    actors: {
+      observer: {
+        policy: "commuter",
+        access: "commuter",
+        goals: [{ at: "work-0", by: "08:30", stay: "8h" }, { at: "home-0", not_before: "17:00" }]
+      }
+    },
+    cohorts: {
+      local: {
+        count: localCount,
+        policy: "commuter",
+        access: "commuter",
+        params: { walk_speed: { uniform: [1.1, 1.7] }, margin: { uniform: ["1m", "5m"] } },
+        anchors: { home: ["home-0"], work: ["work-0"] },
+        goals
+      },
+      distant: {
+        count: distantCount,
+        policy: "commuter",
+        access: "commuter",
+        params: { walk_speed: { uniform: [1.1, 1.7] }, margin: { uniform: ["1m", "5m"] } },
+        anchors: { home: distantHomes, work: distantWorks },
+        goals
+      }
+    }
+  });
+};
+
 /** Timing of one stepped run: per-tick milliseconds summarised, and where the slowest tick fell. */
 export interface TickTimes {
   ticks: number;

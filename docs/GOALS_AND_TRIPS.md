@@ -672,6 +672,12 @@ them. Named (non-cohort) actors always keep full physical spacing under
   changes a ledger. In `simfile view`, crowd counts (`sample.crowd`) and the
   run seed feed a viewer-only placement pass that positions visible crowd
   members on demand for drawing inside the current camera bounds.
+- **Benchmark.** `src/browser/crowdDetailBenchmark.test.ts` runs 5,000 cohort
+  members with `foot_spacing: 0.65` across a ten-district town in
+  `simfile/browser` for 1,440 ticks (one observer in district 0 among local
+  commuters, 4,800 distant commuters coarse) with median-relative per-tick
+  budgets (~0.69 ms mean/tick across the full day vs 62.74 ms/tick over the
+  first 483 ticks before observer-driven detail).
 
 ## Determinism and replay
 
