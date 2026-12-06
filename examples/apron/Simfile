@@ -1,0 +1,174 @@
+simfile_version: "0.2"
+name: apron-operations
+# A multi-profile airfield apron: ground crews walk on walkways, service tractors
+# haul along service lanes, and craft taxi and climb through an elevated corridor.
+# Cyclic timed openings govern shared crossings, higher-priority profiles hold
+# right-of-way at intersections, and crews travel in linked parties. Pure YAML.
+
+clock:
+  seed: apron-1
+  tick: 1s
+  sim_per_tick: 5s
+
+places:
+  terminal: { label: Terminal, at: term, classes: [terminal, apron] }
+  stand_a: { label: Stand A, at: st_a, classes: [stand, apron] }
+  stand_b: { label: Stand B, at: st_b, classes: [stand, apron] }
+  depot: { label: Equipment Depot, at: dep, classes: [bay, apron] }
+  hangar: { label: North Hangar, at: hang, classes: [stand, bay, apron] }
+
+map:
+  points:
+    term: [0, 0]
+    term_b: [0, 4]
+    cross_w: [60, 0]
+    cross_e: [140, 0]
+    st_a: [180, 0]
+    st_a_b: [180, 4]
+    st_b: [180, 80]
+    dep: [60, -60]
+    hang: [60, 120]
+    air_a: [180, 0, 90]
+    air_h: [60, 120, 90]
+  ways:
+    - { chain: "term - cross_w", section: walk_west, width: 4, classes: [walkway] }
+    - { chain: "term_b - cross_w", section: walk_west_b, width: 3, classes: [walkway] }
+    - { chain: "cross_w - cross_e", section: main_crossing, width: 6, classes: [walkway, service_lane] }
+    - { chain: "cross_e - st_a", section: walk_east, width: 4, classes: [walkway, service_lane] }
+    - { chain: "cross_e - st_a_b", section: walk_east_b, width: 3, classes: [walkway] }
+    - { chain: "dep - cross_w", section: depot_lane, width: 5, classes: [service_lane] }
+    - { chain: "cross_e - st_b", section: stand_b_lane, width: 5, classes: [walkway, service_lane] }
+    - { chain: "cross_w - hang", section: hangar_lane, width: 6, classes: [service_lane] }
+    - { chain: "st_a - st_b", section: taxi_apron, width: 14, classes: [taxiway] }
+    - { chain: "st_a - air_a - air_h - hang", section: air_corridor, classes: [corridor] }
+
+movement_profiles:
+  crew:
+    speed: 1.5
+    size: [0.65, 0.65, 1.7]
+    classes: [walkway]
+    rest_classes: [terminal, apron]
+    yield_priority: 15
+  tractor:
+    speed: 7.5
+    size: [4.2, 2.0, 2.2]
+    classes: [service_lane]
+    rest_classes: [bay, apron]
+    yield_priority: 5
+  craft:
+    speed: 24
+    size: [16, 14, 5]
+    classes: [taxiway, corridor]
+    rest_classes: [stand]
+    yield_priority: 25
+    altitude: [0, 150]
+
+navigation:
+  foot_spacing: 0.65
+  foot_starts: { ada: term, ben: term_b }
+  foot_places: { ben: { stand_a: st_a_b, terminal: term_b } }
+  openings:
+    - { section: main_crossing, cycle_ticks: 8, open_ticks: 4, offset_ticks: 0, classes: [service_lane] }
+    - { node: cross_w, cycle_ticks: 10, open_ticks: 6, offset_ticks: 2, classes: [walkway] }
+
+instruments:
+  ops_nav: { kind: route_planner, latency: 5s, refresh: 15s }
+
+access:
+  crew_pass:
+    senses: [sense:agenda, sense:here, sense:instrument/ops_nav]
+    affordances: [affordance:go]
+    profile: crew
+  tractor_pass:
+    senses: [sense:agenda, sense:here, sense:instrument/ops_nav]
+    affordances: [affordance:go]
+    profile: tractor
+  craft_pass:
+    senses: [sense:agenda, sense:here, sense:instrument/ops_nav]
+    affordances: [affordance:go]
+    profile: craft
+
+policies:
+  scheduled: { kind: goal_seeker, estimate: planner, planner: ops_nav, margin: 10s, replan: true }
+  direct: { kind: goal_seeker, margin: 10s }
+
+presence: { ada: terminal, ben: terminal, tug_lead: depot, jet_1: stand_a }
+actors:
+  ada:
+    policy: scheduled
+    access: crew_pass
+    goals:
+      - { at: stand_a, by: "00:05", stay: 1m }
+      - { at: terminal, not_before: "00:06" }
+  ben:
+    policy: scheduled
+    access: crew_pass
+    goals:
+      - { at: stand_a, by: "00:05", stay: 1m }
+      - { at: terminal, not_before: "00:06" }
+  tug_lead:
+    policy: scheduled
+    access: tractor_pass
+    goals:
+      - { at: stand_a, by: "00:04", stay: 1m }
+      - { at: depot, not_before: "00:05" }
+  jet_1:
+    policy: scheduled
+    access: craft_pass
+    goals:
+      - { at: hangar, by: "00:03", stay: 1m }
+      - { at: stand_a, not_before: "00:05" }
+
+groups:
+  boarding_crew:
+    members: [ada, ben]
+    leader: ada
+    cohesion: 6
+    split: on_wait
+    rejoin: at_destination
+
+cohorts:
+  ground_teams:
+    count: 18
+    policy: direct
+    access: crew_pass
+    group_size: 3
+    cohesion: 6
+    split: never
+    rejoin: at_destination
+    params: { speed: { uniform: [1.2, 1.7] }, margin: { uniform: [5s, 20s] } }
+    anchors: { base: [terminal], assignment: [stand_a, stand_b] }
+    goals:
+      - { at: assignment, by: { uniform: ["00:04", "00:08"] }, stay: 1m }
+      - { at: base }
+  tractors:
+    count: 12
+    policy: direct
+    access: tractor_pass
+    params: { speed: { uniform: [6.0, 9.0] }, margin: { uniform: [5s, 20s] } }
+    anchors: { home: [depot], bay: [stand_a, stand_b, hangar] }
+    goals:
+      - { at: bay, by: { uniform: ["00:03", "00:07"] }, stay: 30s }
+      - { at: home }
+  shuttle_craft:
+    count: 6
+    policy: direct
+    access: craft_pass
+    params: { speed: { uniform: [20, 28] } }
+    anchors: { origin: [stand_a, stand_b], target: [hangar] }
+    goals:
+      - { at: target, by: { uniform: ["00:02", "00:06"] }, stay: 30s }
+      - { at: origin }
+
+variables:
+  turnarounds: { scope: global, initial: 0, range: 0..200 }
+
+rules:
+  count-arrival:
+    when: { event: presence.arrived, target: stand_a }
+    do: [{ action: variable:delta, variable: turnarounds, value: 1 }]
+
+probes:
+  turnarounds-recorded:
+    when: { variable: turnarounds, above: 0 }
+    expect: { at_least: 1 }

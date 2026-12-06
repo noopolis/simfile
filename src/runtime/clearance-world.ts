@@ -47,7 +47,10 @@ export class ClearanceWorld {
     profiles?: Readonly<Record<string, SimfileMovementProfile>>, profileOf?: (actor: string) => ResolvedMovementProfile) {
     this.hasProfiles = profiles !== undefined && Object.keys(profiles).length > 0;
     this.profileOf = profileOf;
-    const maxDiam = Object.values(profiles ?? {}).reduce((max, p) => p.size ? Math.max(max, p.size[0], p.size[1]) : max, 0);
+    const maxDiam = Object.values(profiles ?? {}).reduce((max, p) => {
+      const d = p.size ? Math.max(p.size[0], p.size[1]) : 0;
+      return navigation?.foot_spacing && d <= navigation.foot_spacing * 2.5 ? Math.max(max, d) : max;
+    }, 0);
     if (navigation) this.navigation = new NavigationWorld(navigation, maxDiam);
     if (lines) this.services = new ScheduledServices(lines, specs, this.navigation);
     for (const [id, spec] of Object.entries(specs)) {

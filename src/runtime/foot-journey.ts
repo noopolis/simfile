@@ -81,8 +81,9 @@ export class FootJourney {
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
     this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
     const crowd = world.crowdDetail;
-    if (world.feet && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
-      this.account = world.feet.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority);
+    const footScale = !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
+    if (footScale && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
+      this.account = world.feet!.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority);
     }
   }
   private courseAccess(): { trip: GuidedTrip; lane: FootLane } {
@@ -119,6 +120,7 @@ export class FootJourney {
   syncDetail(): void {
     const feet = this.world.feet, crowd = this.world.crowdDetail;
     if (!feet || !crowd || !crowd.isMember(this.actor)) return;
+    if (this.profile?.diameter && this.profile.diameter > feet.spacing * 2.5) return;
     const t = this.trip;
     if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     const startFrac = t.progressSteps / t.totalSteps;
