@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
+import { SIMFILE_VERSIONS } from "../schema/model.js";
 
 import { parseProjectViewerExtensions } from "../viewer-extension/projectDeclaration.js";
 import {
@@ -171,7 +172,7 @@ const readSimfileEntry = async (
 ): Promise<WorkspaceSimfileEntry | null> => {
   try {
     const raw = YAML.parse(await readFile(filePath, "utf8")) as unknown;
-    if (!isObject(raw) || raw.simfile_version !== "0.1") return null;
+    if (!isObject(raw) || !(SIMFILE_VERSIONS as readonly unknown[]).includes(raw.simfile_version)) return null;
     const meta = isObject(raw.meta) ? raw.meta : undefined;
     const name = asString(raw, "name") ?? (meta ? asString(meta, "name") : undefined);
     if (!name) return null;

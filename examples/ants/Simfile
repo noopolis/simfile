@@ -1,0 +1,58 @@
+simfile_version: "0.2"
+name: ants
+# A colony of desert ants forages from one nest. No worker is told when to leave: each holds
+# goals (be at a food source, gather there a while, be back in the nest) and leaves by its own
+# estimate. Pure YAML, so it also runs in a web page.
+
+clock: { seed: ants-1, tick: 1s, sim_per_tick: 10s }
+
+places:
+  nest: { label: Nest, at: entrance }
+  seeds: { label: Seed patch, at: seed-patch }
+  fig: { label: Fallen fig, at: fig-tree }
+  beetle: { label: Dead beetle, at: carcass }
+
+# The trails across the sand, in metres from the nest entrance.
+map:
+  points:
+    entrance: [0, 0]
+    north: [-4, 10]
+    fig-tree: [-20, 26]
+    east: [12, 4]
+    seed-patch: [30, 12]
+    south: [6, -14]
+    carcass: [12, -35]
+  ways: [entrance - north - fig-tree, entrance - east - seed-patch, entrance - south - carcass, east - south]
+
+policies:
+  forager: { kind: goal_seeker }
+
+access:
+  forager: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+
+# Sixty workers drawn from the seed, each with its own pace. A trip's source is drawn per
+# worker per day, seeds most often; each trip is written out, two a day.
+cohorts:
+  workers:
+    count: 60
+    policy: forager
+    access: forager
+    params:
+      walk_speed: { uniform: [0.3, 0.6] }
+    anchors:
+      home: [nest]
+    goals:
+      - { at: { seeds: 4, fig: 2, beetle: 1 }, not_before: { uniform: ["00:00", "00:15"] }, stay: { uniform: [30s, 3m] } }
+      - { at: nest, stay: { uniform: [2m, 6m] } }
+      - { at: { seeds: 4, fig: 2, beetle: 1 }, stay: { uniform: [30s, 3m] } }
+      - { at: nest }
+
+# A rule fires at most once a tick, so stores counts the ticks food came home, not the loads.
+variables:
+  stores: { scope: global, initial: 0, range: 0..1000 }
+
+rules:
+  unload: { when: { event: presence.arrived, target: nest }, do: [{ action: variable:delta, variable: stores, value: 1 }] }
+
+probes:
+  food-reaches-nest: { when: { variable: stores, above: 0.5 }, expect: { at_least: 1 } }

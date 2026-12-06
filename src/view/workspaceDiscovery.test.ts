@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { fileURLToPath } from "node:url";
+
 import { discoverWorkspace } from "./workspaceDiscovery.js";
 
 describe("discoverWorkspace", () => {
@@ -55,5 +57,12 @@ describe("discoverWorkspace", () => {
     } finally {
       await rm(root, { force: true, recursive: true });
     }
+  });
+
+  it("lists the repository's examples folder, 0.2 worlds included", async () => {
+    const workspace = await discoverWorkspace(fileURLToPath(new URL("../../examples", import.meta.url)));
+    assert.ok(workspace !== null);
+    assert.deepEqual(workspace.simfiles.map((simfile) => simfile.id).sort(),
+      ["ants/Simfile", "composed-development/Simfile", "jungian-dialogue/Simfile", "small-town/Simfile"]);
   });
 });
