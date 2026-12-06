@@ -25,7 +25,7 @@ export const scaledSmallTown = (source: string, count: number, options: { feet?:
   world.cohorts = {
     residents: { ...residents, count: count - riders, goals },
     riders: { ...residents, count: riders, policy: "planned", goals,
-      grants: { senses: ["sense:agenda", "sense:here", "sense:instrument/planner"], affordances: ["affordance:go"] } }
+      senses: ["sense:instrument/planner"] }
   };
   world.actors.hal.goals = [{ at: "works", by: "09:00" }, { at: "library", not_before: "17:00" }];
   return YAML.stringify(world);
