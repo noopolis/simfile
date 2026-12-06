@@ -52,6 +52,8 @@ Fields on each profile:
 - `altitude`: optional `[min, max]` elevation band in metres (`min <= max`).
   When set, the mover may only traverse links whose endpoint elevations `y`
   both satisfy `min <= y <= max`.
+- `switch_to`: optional non-empty unique list of other declared profile ids
+  that a mover in this profile may switch into at a compatible resting place.
 
 Assigning profiles and speeds:
 
@@ -72,7 +74,9 @@ actors and cohorts.
 - **Network links**: `navigation.links` options accept `classes: string[]`.
   In `map.ways` and GeoJSON `LineString` features, `classes` lowers directly
   onto `navigation.links` options.
-- **Places / areas**: `places.<id>` accepts `classes: string[]`.
+- **Places / areas**: `places.<id>` accepts `classes: string[]` and optional
+  `rest_capacity: Record<profileId, positiveInteger>` bounding how many movers
+  (or parked profiles) of each profile may rest at that place concurrently.
 - **Holder permissions**: `access.<id>`, `actors.<id>`, and `cohorts.<id>`
   accept optional `classes: string[]` (and `profile: string`) alongside
   `senses` and `affordances`.
@@ -120,7 +124,9 @@ Fields:
 - `open_ticks`: integer `>= 1` and `< cycle_ticks`.
 - `offset_ticks`: optional integer `>= 0`, default `0`.
 - `classes`: optional non-empty unique list of classes governed by the opening.
-  When omitted, all movers crossing that section or node are governed.
+  When omitted, all movers crossing that section or node are governed. When
+  present, only movers holding at least one listed class are governed (even on
+  shared links carrying multiple link classes).
 
 Semantics:
 
@@ -136,27 +142,57 @@ Semantics:
   expected cyclic wait (`(cycle_ticks - open_ticks)^2 / (2 * cycle_ticks)`
   rounded to whole ticks on the leg) when comparing routes.
 
-## 4. Cross-Profile Yielding at Shared Nodes
+## 4. Spacing, Queuing, and Yielding Across Profiles
 
-When `movement_profiles` is declared, all active movers (`FootJourney` movers
-and `ClearanceWorld` bodies) share a deterministic node right-of-way pass each
-tick:
+When `movement_profiles` is declared, every profile participates in physical
+spacing, queuing, and deterministic right-of-way:
 
-- Each active mover claims the node it occupies (if within clearance) and the
-  next node it will enter during the tick, tagged with its profile,
-  `yield_priority`, elevation `y`, and height.
-- Movers whose vertical bands do not overlap (`|y1 - y2| >= (h1 + h2) / 2`)
-  never conflict.
-- At any shared node claimed by two or more distinct profiles (or a foot
-  mover and a clearance body):
+- **Vertical separation**: movers whose vertical center distance satisfies
+  `|y1 - y2| >= (h1 + h2) / 2` never conflict.
+- **Same-profile and multi-profile link spacing**:
+  - Foot-scale profiles (`diameter <= 2.5 * foot_spacing`) use `FootTraffic`
+    2D spacing with their profile footprint and `yield_priority`.
+  - All other profiles (including large profiles and networks without
+    `foot_spacing`) enforce longitudinal following distance along each directed
+    link based on mover length (`(len1 + len2) / 2 + 0.5` m) and link `lanes`,
+    queuing cleanly behind stopped or slower movers (`navigation: "crowded"`).
+- **Shared-node right-of-way**: all active movers (`FootJourney` movers and
+  `ClearanceWorld` bodies) share a deterministic node right-of-way pass each
+  tick:
+  - Each active mover claims the node it occupies (if within clearance) and the
+    next node it will enter during the tick, tagged with its profile,
+    `yield_priority`, elevation `y`, and height.
   - Movers already occupying the node keep right-of-way to exit.
-  - Among approaching movers of different profiles, higher `yield_priority`
-    proceeds and lower `yield_priority` holds short of the node.
-  - Equal priority resolves deterministically by departure tick, then id.
+  - Among approaching movers (both cross-profile and same-profile for
+    non-`FootTraffic` profiles), higher `yield_priority` proceeds and lower
+    `yield_priority` holds short of the node.
+  - Equal priority resolves deterministically by departure tick, profile id,
+    then actor id.
 - Crossing `ClearanceWorld` bodies with different profiles also resolve
   right-of-way by `yield_priority`.
-- In `FootTraffic`, profiled movers reserve their profile footprint diameter
-  and resolve conflicts using `yield_priority`.
+
+## 4a. Place Resting Capacity and Mid-Trip Profile Switching
+
+- **Place resting capacity (`places.<id>.rest_capacity`)**: a place may limit
+  how many movers and parked profiles of a given profile can occupy it at once.
+  - A mover arriving at a full place holds outside (`navigation: "full"`,
+    `sense:here` `hold: "full"`) and enters in deterministic actor-id order
+    when a slot frees up.
+  - When choosing a transfer place or replanning (`replan: true`) on
+    `hold: "full"`, movers seek another eligible place with open capacity, or
+    wait if none is open.
+- **Mid-trip profile switching (`switch_to`)**: a mover in profile `A` may
+  switch to profile `B` at a place `P` when `A` may rest at `P` and either
+  `A.switch_to` lists `B` (and `B` may rest at `P`) or the mover is reclaiming
+  its own `B` previously parked at `P`.
+  - Switching `A -> B` parks `A` at `P` (retaining one `rest_capacity[A]` slot
+    at `P` until reclaimed) and emits `profile.switched`.
+  - Reclaiming a parked `B` at `P` switches back to `B`, frees the parked slot
+    when departing `P`, and emits `profile.switched`.
+  - Both `route_planner` and direct derived-network routing plan multi-leg
+    profile-switching journeys (`origin --(A)--> P --(B)--> destination`),
+    skipping full transfer places. Agentic actors can also switch explicitly
+    via `affordance:go` with `mode: <targetProfile>`.
 
 ## 5. Per-Profile and Per-Corridor Flow Sampling
 
@@ -217,8 +253,10 @@ Mechanics:
 - **Shared departure and route**: when a linked group's leader departs (via
   policy, rule, or agentic `affordance:go`), all currently linked co-located
   members depart together on the same route or derived way at the slowest
-  member's pace. Linked mechanical followers defer departure to their leader
-  while co-located.
+  member's pace. If a companion lacks a valid route or rest permission to the
+  destination, that companion splits out (`group.split`, `reason: "no_route"`)
+  while eligible members depart. Linked mechanical followers defer departure
+  to their leader while co-located.
 - **Agentic control**: `affordance:go` accepts optional
   `group: "together" | "split" | "rejoin"`. A linked member passing
   `group: "split"` detaches and moves solo (`group.split`); passing
@@ -234,12 +272,16 @@ Mechanics:
     (`group.rejoined`).
 - **Capacity counts the party**: at scheduled service stops with `capacity`,
   every member of a party occupies one seat.
+  - Under `split: "never"` or `"on_capacity"`, ready members wait for linked
+    companions still walking access before boarding. Under `split: "on_wait"`,
+    ready members may board an available vehicle, splitting off lagging
+    companions still in access (`group.split`, `reason: "wait"`).
   - Under `split: "never"` or `"on_wait"`, a waiting party boards only when
-    remaining vehicle capacity is at least the party size; otherwise the whole
-    party waits (`full: true`).
-  - Under `split: "on_capacity"`, as many members as fit board; the remainder
-    detaches (`group.split`), waits for a later vehicle, and rejoins on
-    arrival (`group.rejoined`).
+    remaining vehicle capacity is at least the boarding party size; otherwise
+    the party waits (`full: true`).
+  - Under `split: "on_capacity"`, once the party is ready, as many members as
+    fit board; the remainder detaches (`group.split`, `reason: "capacity"`),
+    waits for a later vehicle, and rejoins on arrival (`group.rejoined`).
 - **Events**: `group.split` and `group.rejoined` are canonical event kinds
   usable in rules and probes. Group trips tag `group: <groupId>` on
   `presence.left` and `presence.arrived`.
