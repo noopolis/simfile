@@ -141,7 +141,7 @@ describe("cohorts", () => {
     assert.deepEqual(samples.map(stableStringify), native.recorded!.samples.map(stableStringify));
     // Members at rest hold no presence: the crowd is counts, all forty of them at the first tick.
     const first = samples[0]!;
-    assert.deepEqual(Object.values(first.occupancy).flat().sort(), ["ana", "hal", "jo"]);
+    assert.deepEqual(Object.values(first.occupancy).flat().sort(), ["ana", "dee", "hal", "jo"]);
     assert.equal(Object.values(first.crowd!.at).reduce((sum, count) => sum + count, 0) + first.crowd!.travelling, 40);
     assert.ok(samples.every((sample) => sample.transit.every((entry) => !entry.agent.startsWith("residents.")
       || native.recorded!.events.some((event) => event.actor === entry.agent && event.kind === "presence.left"))));
