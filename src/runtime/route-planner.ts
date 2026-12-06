@@ -9,7 +9,7 @@ import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
 import { joinWalk, resolveThrough, walksWithoutRoutes, walkTicks } from "./derived-walk.js";
-import { DERIVED_WALK } from "./goal-types.js";
+import { DERIVED_WALK, freezeClone } from "./goal-types.js";
 import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
 
@@ -141,13 +141,13 @@ export class RoutePlanner {
 
   /** Makes a snapshot current once its `instrument.published` event is minted. Two are kept. */
   publish(view: Omit<PlannerObservation, "answer">, eventId: string): void {
-    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: view.closed, eventId, answers: new Map(), cachedBy: new Map() });
+    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: [...view.closed], eventId, answers: new Map(), cachedBy: new Map() });
     if (this.snapshots.length > 2) this.snapshots.shift();
   }
 
   view(): Omit<PlannerObservation, "answer"> | undefined {
     const current = this.snapshots.at(-1);
-    return current && { instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: [...current.closed] };
+    return current && freezeClone({ instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: current.closed });
   }
 
   /** The modes ways in this world can have: `walk`, and every service's and route's. */
@@ -167,21 +167,25 @@ export class RoutePlanner {
     if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
       || (mode !== undefined && (typeof mode !== "string" || !this.modes.has(mode)))) return undefined;
     const profile = this.profile(actor);
+    const copiedThrough = through?.map((entry) => typeof entry === "string" ? entry : { ...entry });
     const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
-      ...(mode !== undefined && { mode }), ...(through !== undefined && { through }), ...profile.public };
+      ...(mode !== undefined && { mode }), ...(copiedThrough !== undefined && { through: copiedThrough }), ...profile.public };
     return { query, hash: sha256Hex(stableStringify(query)), profile };
   }
 
   /** The answer to a canonical query against a snapshot: from the cache, else computed and, within the asker's share, cached. */
   private answerFor(snapshot: Snapshot, actor: string, asked: NonNullable<ReturnType<RoutePlanner["normalize"]>>): PlannerLookup | null {
-    if (snapshot.answers.has(asked.hash)) return snapshot.answers.get(asked.hash)!;
+    if (snapshot.answers.has(asked.hash)) {
+      const cached = snapshot.answers.get(asked.hash)!;
+      return cached && freezeClone(cached);
+    }
     const lookup = this.answer(snapshot, asked.query, asked.hash, asked.profile);
     const cached = snapshot.cachedBy.get(actor) ?? 0;
     if (cached < CACHED_PER_ASKER) {
       snapshot.answers.set(asked.hash, lookup);
       snapshot.cachedBy.set(actor, cached + 1);
     }
-    return lookup;
+    return lookup && freezeClone(lookup);
   }
 
   /** Answers `input` for `actor` standing at `here` at tick `now`; undefined when the input is malformed. */

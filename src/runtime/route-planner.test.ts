@@ -200,7 +200,48 @@ describe("an agent's lookups", () => {
     assert.equal(planner.cachedFor("ag"), CACHED_PER_ASKER);
     const asked = planner.ask("ab", "home", 0, { to: "work", arrive_by: 30_000 })!.lookup!;
     assert.equal(planner.cachedFor("ab"), 1);
-    assert.deepEqual(planner.cite("ab", asked.answer.lookup, asked.query), asked);
+    const cited = planner.cite("ab", asked.answer.lookup, asked.query);
+    assert.deepEqual(cited, asked);
+    assert.notEqual(cited, asked, "lookups return independent copies");
+    assert.ok(Object.isFrozen(asked) && Object.isFrozen(asked.answer) && Object.isFrozen(asked.answer.legs[0]));
+  });
+
+  it("returns independent frozen observations so mutating one leaves later answers and replay bytes unchanged", () => {
+    const mutate = (fn: () => void) => {
+      assert.throws(fn, TypeError);
+    };
+    const run = (tamper: boolean) => {
+      const world = session(withAgent(CLOSURE_DAY), 560);
+      const events: string[] = [];
+      let firstAnswer: PlannerAnswer | null | undefined;
+      while (world.nextTick < world.ticks) {
+        events.push(...world.step().events.map(stableStringify));
+        if (world.nextTick === 1) {
+          const read1 = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" });
+          const read2 = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" });
+          assert.notEqual(read1, read2);
+          assert.notEqual(read1.answer, read2.answer);
+          assert.notEqual(read1.query, read2.query);
+          assert.equal(read1.answer!.duration, 600);
+          if (tamper) {
+            mutate(() => { (read1.answer as { duration: number }).duration = 98_765; });
+            mutate(() => { (read1.answer!.legs[0] as { arrive: number }).arrive = 98_765; });
+            mutate(() => { (read1.query as Record<string, unknown>).to = "home"; });
+            mutate(() => { read1.closed.push("bridge"); });
+            const here = world.observe("ag", "sense:here");
+            assert.ok(here.ok);
+            mutate(() => { (here.observation as { place: string }).place = "work"; });
+            const agenda = world.observe("pla", "sense:agenda");
+            assert.ok(agenda.ok);
+            mutate(() => { (agenda.observation as { goals: { state: string }[] }).goals[0]!.state = "met"; });
+          }
+          firstAnswer = ask(world, { to: "work", arrive_by: 32_400, mode: "walk" }).answer;
+          assert.equal(firstAnswer!.duration, 600);
+        }
+      }
+      return events;
+    };
+    assert.deepEqual(run(true), run(false));
   });
 });
 

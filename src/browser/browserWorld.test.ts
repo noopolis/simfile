@@ -128,4 +128,32 @@ describe("browser world session", () => {
     assert.equal(next.sample.variables.elapsed, 2);
     assert.deepEqual(next.sample.occupancy.roof, ["bo"]);
   });
+
+  it("returns independent frozen planner observations in the browser without altering later answers or replay bytes", async () => {
+    const source = await readFile(new URL("../../fixtures/maps/closure-day/Simfile", import.meta.url), "utf8");
+    const run = (tamper: boolean) => {
+      const world = createBrowserWorld(source, { runId: "plan", seed: "closure-day-1", ticks: 560 });
+      const events: string[] = [];
+      while (!world.done) {
+        events.push(...world.step().events.map(stableStringify));
+        if (world.tick === 1) {
+          const first = world.observe("pla", "sense:instrument/planner", undefined, { to: "work", arrive_by: 32_400, mode: "walk" });
+          assert.ok(first.ok);
+          const obs = first.observation as { answer: { duration: number; legs: { depart: number }[] }; closed: string[] };
+          assert.equal(obs.answer.duration, 600);
+          if (tamper) {
+            assert.throws(() => { obs.answer.duration = 98_765; }, TypeError);
+            assert.throws(() => { obs.answer.legs[0]!.depart = 0; }, TypeError);
+            assert.throws(() => { obs.closed.push("bridge"); }, TypeError);
+          }
+          const again = world.observe("pla", "sense:instrument/planner", undefined, { to: "work", arrive_by: 32_400, mode: "walk" });
+          assert.ok(again.ok);
+          assert.notEqual(again.observation, first.observation);
+          assert.equal((again.observation as { answer: { duration: number } }).answer.duration, 600);
+        }
+      }
+      return events;
+    };
+    assert.deepEqual(run(true), run(false));
+  });
 });

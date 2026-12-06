@@ -128,3 +128,12 @@ export interface TravelOption {
   mode: string;
   ticks: number;
 }
+
+/** Deep-clones a plain value and freezes every object and array in the copy. */
+export const freezeClone = <T>(value: T): T => {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return Object.freeze(value.map(freezeClone)) as unknown as T;
+  const copy: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) copy[key] = freezeClone(entry);
+  return Object.freeze(copy) as T;
+};
