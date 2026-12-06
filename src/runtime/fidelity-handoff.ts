@@ -1,6 +1,6 @@
-import { poseOnCourse } from "../kernel/course.js";
+import { poseOnCourse, reverseCourse } from "../kernel/course.js";
 import type { Simfile } from "../schema/model.js";
-import type { BodyPose } from "../schema/movement.js";
+import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
 import { overlaps } from "./clearance-geometry.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 import { materializeCoarseBodies } from "./coarse-bodies.js";
@@ -241,7 +241,25 @@ export const handoffCoarseToFull = (ctx: HandoffContext): HandoffVerification =>
     if (groups) alignLinkedGroups(groups, clearance.walkByActor, transit);
     const serviceSnap = clearance.services?.handoffSnapshot();
     const runSince = serviceSnap ? new Map([...serviceSnap.runs].map(([id, run]) => [id, run.since])) : undefined;
-    materializedBodies = materializeCoarseBodies(clearance.bodiesForHandoff().bodies, transit, runSince);
+    const bodiesMap = clearance.bodiesForHandoff().bodies;
+    const outgoingPaths = new Map<string, ClearanceCourse[]>();
+    const addOutgoing = (bodyId: string, path: ClearanceCourse) => {
+      const list = outgoingPaths.get(bodyId);
+      if (list) list.push(path); else outgoingPaths.set(bodyId, [path]);
+    };
+    if (serviceSnap) {
+      for (const run of serviceSnap.runs.values()) if (run.nextPath) addOutgoing(run.id, run.nextPath);
+    }
+    for (const route of Object.values(simfile.routes ?? {})) {
+      for (const binding of Object.values(route.clearance ?? {})) {
+        if ("blocked" in binding) continue;
+        const body = bodiesMap.get(binding.body);
+        if (!body || body.journey || !body.place) continue;
+        if (route.from === body.place) addOutgoing(binding.body, binding.path);
+        if (route.direction === "bidirectional" && route.to === body.place) addOutgoing(binding.body, binding.reverse_path ?? reverseCourse(binding.path));
+      }
+    }
+    materializedBodies = materializeCoarseBodies(bodiesMap, transit, runSince, outgoingPaths);
 
     const nav = clearance.navigation;
     const feet = nav?.feet;

@@ -94,14 +94,14 @@ export class ClearanceWorld {
     if (!samePose(body.at, poseOnCourse(path, 0), .012)) {
       const pullFrom = body.handoffDisplaced ? body.at : body.stall && samePose(body.at, body.stall, .012) ? body.stall : undefined;
       if (!pullFrom || (!body.handoffDisplaced && (binding.access || binding.exit))) return false;
-      if (!binding.access && !binding.exit) ({ path, via, steps } = fromStallCourse(pullFrom, path, via, steps));
+      ({ path, via, steps } = fromStallCourse(pullFrom, path, via, steps, Boolean(this.navigation && (reverse ? binding.exit : binding.access))));
     }
     const filterKey = profileFilterKey(body.classes, body.altitude);
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
       totalSteps: steps, motion: [0],
       ...(filterKey !== "" && { filterKey, moverClasses: body.classes, altitude: body.altitude }) };
     if (this.navigation && (binding.access || binding.exit))
-      trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, duration, riders);
+      trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, steps / slicesPerTick, riders);
     if (via && this.navigation) {
       trip.navigation = guidance(path, via, trip.totalSteps);
       if (onward.length) {

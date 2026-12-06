@@ -1,6 +1,6 @@
 import { fromStation, poseOnCourse } from "../kernel/course.js";
 import type { BodyPose, BodySpec, ClearanceCourse } from "../schema/movement.js";
-import { overlaps, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
+import { courseSweep, overlaps, overlapsAny, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import { CoarseMovement } from "./coarse-movement.js";
 import { FootJourney, footSlices } from "./foot-journey.js";
 import { effectiveStopAt, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
@@ -168,23 +168,55 @@ const courseLength = (path: ClearanceCourse): number => {
 const separationDistance = (a: CoarseBodyView, b: CoarseBodyView): number =>
   (Math.max(a.size[0], a.size[1]) + Math.max(b.size[0], b.size[1])) / 2 + 0.5;
 
+const buildOutgoingEnvelopes = (
+  bodies: ReadonlyMap<string, CoarseBodyView>,
+  outgoingPaths?: ReadonlyMap<string, readonly ClearanceCourse[]>
+): Map<string, Envelope[]> => {
+  const byBody = new Map<string, Envelope[]>();
+  for (const body of bodies.values()) {
+    const envs: Envelope[] = [];
+    if (body.journey) {
+      const frac = Math.min(1, Math.max(0, body.journey.progressSteps / Math.max(1, body.journey.totalSteps)));
+      const poses = courseSweep(body.journey.path, frac, 1, poseOnCourse(body.journey.path, frac), fromStation(body.journey.path.at(-1)!));
+      envs.push(...sweptEnvelopes(body.size, poses));
+    } else {
+      for (const path of outgoingPaths?.get(body.id) ?? []) {
+        const poses = courseSweep(path, 0, 1, fromStation(path[0]!), fromStation(path.at(-1)!));
+        envs.push(...sweptEnvelopes(body.size, poses));
+      }
+    }
+    if (envs.length > 0) byBody.set(body.id, envs);
+  }
+  return byBody;
+};
+
 const findClearPose = (
   body: CoarseBodyView,
   origin: BodyPose,
-  placed: readonly CoarseBodyView[]
+  placed: readonly CoarseBodyView[],
+  avoid: readonly Envelope[]
 ): { at: BodyPose; footprint: Envelope } => {
   const h = origin[3];
+  const hitsPlaced = (fp: Envelope) => placed.some((other) => overlaps(fp, other.footprint));
+  const hitsAvoid = (fp: Envelope) => avoid.length > 0 && overlapsAny([fp], avoid);
   let at: BodyPose = [...origin];
   let footprint = sweptEnvelope(body.size, [at]);
-  // First back off straight along reverse heading so queued vehicles line up behind the stop bay.
+  let fallback: { at: BodyPose; footprint: Envelope } | undefined;
+  // First back off straight along reverse heading so queued vehicles line up behind the stop bay,
+  // unless backing straight lands on another body's outgoing course.
   for (let attempt = 0; attempt < 16; attempt += 1) {
     const blocker = placed.find((other) => overlaps(footprint, other.footprint));
-    if (!blocker) return { at, footprint };
+    if (!blocker) {
+      if (!hitsAvoid(footprint)) return { at, footprint };
+      fallback ??= { at, footprint };
+      break;
+    }
     const dist = separationDistance(body, blocker);
     at = [at[0] - Math.cos(h) * dist, at[1], at[2] - Math.sin(h) * dist, h];
     footprint = sweptEnvelope(body.size, [at]);
   }
-  // Fallback: deterministic radial rings relative to heading (reverse, sides, diagonals, forward).
+  // Fallback: deterministic radial rings relative to heading (reverse, sides, diagonals, forward),
+  // avoiding both placed footprints and every other body's outgoing course.
   const step = Math.max(body.size[0], body.size[1]) + 0.5;
   const offsets = [Math.PI, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, Math.PI / 4, -Math.PI / 4, 0];
   for (let ring = 1; ring <= 24; ring += 1) {
@@ -193,24 +225,37 @@ const findClearPose = (
       const a = h + delta;
       const cand: BodyPose = [origin[0] + Math.cos(a) * r, origin[1], origin[2] + Math.sin(a) * r, h];
       const fp = sweptEnvelope(body.size, [cand]);
-      if (!placed.some((other) => overlaps(fp, other.footprint))) return { at: cand, footprint: fp };
+      if (hitsPlaced(fp)) continue;
+      if (!hitsAvoid(fp)) return { at: cand, footprint: fp };
+      fallback ??= { at: cand, footprint: fp };
     }
   }
-  return { at, footprint };
+  return fallback ?? { at, footprint };
 };
 
 /**
  * Materializes stationary and moving bodies deterministically for `coarse -> full` handoff,
- * resolving co-located dwelling bodies and trailing overlaps with zero overlapping footprints.
+ * resolving co-located dwelling bodies and trailing overlaps with zero overlapping footprints
+ * and without blocking any other body's outgoing course.
  */
 export const materializeCoarseBodies = (
   bodies: ReadonlyMap<string, CoarseBodyView>,
   transit: Map<string, TransitState>,
-  runSince?: ReadonlyMap<string, number>
+  runSince?: ReadonlyMap<string, number>,
+  outgoingPaths?: ReadonlyMap<string, readonly ClearanceCourse[]>
 ): number => {
   const placed: CoarseBodyView[] = [];
   const stationary: CoarseBodyView[] = [];
   const moving: CoarseBodyView[] = [];
+  let outgoingByBody: Map<string, Envelope[]> | undefined;
+  const avoidFor = (id: string): Envelope[] => {
+    outgoingByBody ??= buildOutgoingEnvelopes(bodies, outgoingPaths);
+    const out: Envelope[] = [];
+    for (const [otherId, envs] of outgoingByBody) {
+      if (otherId !== id) out.push(...envs);
+    }
+    return out;
+  };
 
   for (const body of bodies.values()) {
     if (!body.journey) stationary.push(body);
@@ -226,7 +271,7 @@ export const materializeCoarseBodies = (
       body.footprint = baseFp;
       delete body.handoffDisplaced;
     } else {
-      const resolved = findClearPose(body, body.at, placed);
+      const resolved = findClearPose(body, body.at, placed, avoidFor(body.id));
       body.at = resolved.at;
       body.footprint = resolved.footprint;
       body.handoffDisplaced = true;
@@ -251,7 +296,7 @@ export const materializeCoarseBodies = (
       const backoffSteps = Math.max(1, Math.ceil((backoffMeters / len) * trip.totalSteps));
       const nextSteps = Math.max(0, steps - backoffSteps);
       if (nextSteps === steps) {
-        const resolved = findClearPose(body, at, placed);
+        const resolved = findClearPose(body, at, placed, avoidFor(body.id));
         at = resolved.at;
         footprint = resolved.footprint;
         break;

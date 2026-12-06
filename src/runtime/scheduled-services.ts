@@ -288,8 +288,9 @@ export class ScheduledServices {
     }
   }
 
-  handoffSnapshot(): { lines: ReadonlyMap<string, { capacity?: number }>; runs: ReadonlyMap<string, { id: string; line: string; since: number; passengers: ReadonlySet<string>; moving: boolean; fraction: number }>; bookings: ReadonlyMap<string, { walk?: FootJourney; binding: RideSpec }>; waitQueues: [string, readonly ServiceWaitEntry[]][] } {
-    return { lines: new Map([...this.lines].map(([id, l]) => [id, { capacity: l.spec.capacity }])), runs: this.runs, bookings: this.bookings, waitQueues: this.waitQueues.allQueues() };
+  handoffSnapshot(): { lines: ReadonlyMap<string, { capacity?: number }>; runs: ReadonlyMap<string, { id: string; line: string; since: number; passengers: ReadonlySet<string>; moving: boolean; fraction: number; nextPath?: ClearanceCourse }>; bookings: ReadonlyMap<string, { walk?: FootJourney; binding: RideSpec }>; waitQueues: [string, readonly ServiceWaitEntry[]][] } {
+    const runs = new Map([...this.runs].map(([id, r]) => [id, { ...r, ...(!r.moving && { nextPath: this.lines.get(r.line)!.spec.stops[r.index]!.path }) }]));
+    return { lines: new Map([...this.lines].map(([id, l]) => [id, { capacity: l.spec.capacity }])), runs, bookings: this.bookings, waitQueues: this.waitQueues.allQueues() };
   }
 
   private updateCoarseOne(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>, allow: boolean, causes?: readonly string[]): void {
