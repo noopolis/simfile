@@ -2,8 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { type MoltnetArtifactKind, writeRunRecord } from "../runtime/trace.js";
 import type { QueuedWorldAct } from "../runtime/types.js";
-import type { FidelityTickSpan } from "../schema/fidelity.js";
-import type { Simfile } from "../schema/model.js";
+import type { FidelityTickSpan, Simfile } from "../schema/model.js";
 import {
   bindProjectViewerExtensions,
   loadProjectViewerExtensions,
