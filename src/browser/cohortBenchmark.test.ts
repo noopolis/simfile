@@ -26,7 +26,7 @@ const BUDGET = {
   midnightToMedian: 100,
   steadyPeakToMedian: 150,
   peakToMedian: 300,
-  liveHeapMB: 250,
+  liveHeapMB: 80,
   eventsPerTick: 60
 };
 
