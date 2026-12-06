@@ -15,6 +15,8 @@ lowering them to 0.2.
 - `profiles.ts` and `profiles-semantic.ts` define `movement_profiles` (speed, size, classes,
   `rest_classes`, `yield_priority`, optional `altitude` band), top-level `groups` and cohort
   `group_size` options, profile/class resolution helpers, and cross-record validation.
+- `fidelity.ts` defines the top-level `fidelity` block (`default`, `spans`, `encounters`),
+  `FidelityTickSpan`, and `--fidelity` override parsing/formatting.
 - `access.ts` is the one permission place: the `access` sets, the permission
   keys actors and cohorts share, the `world` id schema, and the readers every
   consumer uses: `holderGrants` (a set plus inline additions), `engineGrants`

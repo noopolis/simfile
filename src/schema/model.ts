@@ -10,6 +10,7 @@ import { simfileActorsSchema, simfileMovementSchema } from "./actors.js";
 import { simfilePoliciesSchema } from "./goals.js";
 import { simfileInstrumentsSchema } from "./instruments.js";
 import { simfileCohortsSchema } from "./cohorts.js";
+import { simfileFidelitySchema } from "./fidelity.js";
 import { simfileGroupsSchema, simfileMovementProfilesSchema } from "./profiles.js";
 // Named here so declaration output refers to these types directly, not through the package barrel.
 import type { LocalResourceReference, WorldId } from "../world/addresses.js";
@@ -22,6 +23,8 @@ export type { AccessHolder, HolderGrants, SimfileAccessSet, SimfileWorld, Simfil
 export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 export { simfileGroupsSchema, simfileMovementProfilesSchema, resolveMovementProfile, resolveProfileById, linkAllowedForProfile, placeRestAllowed, profileFilterKey } from "./profiles.js";
 export type { SimfileGroup, SimfileMovementProfile, ResolvedMovementProfile, GroupSplitMode, GroupRejoinMode } from "./profiles.js";
+export { FIDELITY_LEVELS, ENCOUNTER_KINDS, DEFAULT_ENCOUNTERS, simfileFidelitySchema, simfileFidelitySpanSchema, simfileEncountersSchema, parseFidelityOverrideSpec, formatFidelitySchedule } from "./fidelity.js";
+export type { FidelityLevel, EncounterKind, SimfileFidelity, SimfileFidelitySpan, SimfileEncounters, FidelityTickSpan } from "./fidelity.js";
 
 /** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
 export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
@@ -66,9 +69,10 @@ const simfileScopeSchema = z.string().refine((value) => {
 });
 
 export const simfileEventKinds = [
-  "clock.sync", "presence.arrived", "presence.left", "presence.rerouted", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
+  "clock.sync", "fidelity.changed", "presence.arrived", "presence.left", "presence.rerouted", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
   "world.message", "world.dm", "world.act", "marker.seen", "goal.met", "goal.late", "goal.missed",
-  "instrument.published", "instrument.answered", "group.split", "group.rejoined", "profile.switched"
+  "instrument.published", "instrument.answered", "group.split", "group.rejoined", "profile.switched",
+  "encounter.met", "encounter.talked", "encounter.delayed"
 ] as const;
 
 const simfileEventKindSchema = z.enum(simfileEventKinds);
@@ -342,6 +346,7 @@ export const simfileSchema = z.object({
   meta: simfileMetaSchema.optional(),
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
+  fidelity: simfileFidelitySchema.optional(),
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
   movement: simfileMovementSchema.optional(),
   movement_profiles: simfileMovementProfilesSchema.optional(),

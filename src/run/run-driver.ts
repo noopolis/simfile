@@ -68,6 +68,7 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
   }
   if (simfile.ledger !== undefined) offenders.push("ledger");
   if (simfile.telemetry !== undefined) offenders.push("telemetry");
+  if (simfile.fidelity !== undefined) offenders.push("fidelity");
   if (Object.keys(simfile.clock.phases).length > 0) {
     offenders.push("clock.phases");
   }
