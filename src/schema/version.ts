@@ -1,6 +1,7 @@
-import YAML, { Document, isAlias, isMap, isScalar, isSeq, Pair, Scalar, YAMLMap, YAMLSeq, type Node } from "yaml";
+import YAML, { Document, isAlias, isMap, isScalar, type Pair, type Scalar, type YAMLMap } from "yaml";
 
 import { isSimfileIdentifier } from "./identifier.js";
+import { renderVersion01Plan } from "./version-text.js";
 
 /** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
 export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
@@ -11,6 +12,32 @@ const NEW_KEYS = { actors: ["access", "senses", "affordances", "entity"], cohort
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
+const list = (value: unknown): string[] => Array.isArray(value) ? value.map(String) : [];
+
+/** The 0.2 keys a holder gains, in the order they are written. */
+export interface HolderAdditions {
+  access?: string;
+  policy?: "agent";
+  entity?: string;
+  senses?: string[];
+  affordances?: string[];
+}
+
+/** One actor or cohort the lowering touches; `node` is absent for a world participant with no actor yet. */
+export interface HolderPlan {
+  section: "actors" | "cohorts";
+  id: string;
+  node?: YAMLMap;
+  grants?: Pair;
+  add: HolderAdditions;
+}
+
+/** Everything 0.1 to 0.2 changes, worked out once and written either into data or into the source text. */
+export interface Version01Plan {
+  sets: [string, { senses: string[]; affordances: string[] }][];
+  holders: HolderPlan[];
+  world?: { map: YAMLMap; grants: Pair };
+}
 
 /** Refuses 0.2 keys in a file that declares 0.1, and says whether it holds any 0.1 grants to lower. */
 const inspect01 = (raw: Raw): boolean => {
@@ -29,158 +56,109 @@ const inspect01 = (raw: Raw): boolean => {
   return grants;
 };
 
-const resolve = (doc: Document, node: unknown): unknown => isAlias(node) ? node.resolve(doc) : node;
-const keyOf = (pair: Pair): unknown => isScalar(pair.key) ? pair.key.value : pair.key;
-const indexOf = (map: YAMLMap, key: string): number => map.items.findIndex((pair) => keyOf(pair) === key);
-
-/** A copy of a node with every anchor removed, so it can stand beside its original. */
-const detached = <T extends Node>(node: T): T => {
-  const copy = node.clone() as T;
-  YAML.visit(copy, { Node: (_key, child) => { if ("anchor" in child) child.anchor = undefined; } });
-  return copy;
-};
-
-const scalarList = (doc: Document, node: unknown): string[] => {
-  const list = resolve(doc, node);
-  return isSeq(list) ? (list.toJSON() as unknown[]).map(String) : [];
-};
-
-interface Holder { map: YAMLMap; index: number; grants: YAMLMap; anchor?: string; alias: boolean }
-
-const collectHolders = (doc: Document, root: YAMLMap): Holder[] => {
-  const holders: Holder[] = [];
-  const seen = new Set<YAMLMap>();
-  for (const section of ["actors", "cohorts"]) {
-    const entries = resolve(doc, root.get(section, true));
-    if (!isMap(entries)) continue;
-    for (const pair of entries.items) {
-      const map = resolve(doc, pair.value);
-      if (!isMap(map) || seen.has(map)) continue;
-      seen.add(map);
-      const index = indexOf(map, "grants");
-      if (index < 0) continue;
-      const value = map.items[index]!.value;
-      const grants = resolve(doc, value);
-      if (!isMap(grants)) throw new Error(`${section}.${String(keyOf(pair))}.grants must be a map of senses and affordances`);
-      const anchor = isAlias(value) ? value.source : grants.anchor;
-      holders.push({ map, index, grants, alias: isAlias(value), ...(anchor !== undefined && { anchor }) });
-    }
-  }
-  return holders;
+const keyOf = (pair: Pair): string => String(isScalar(pair.key) ? pair.key.value : pair.key);
+const pairOf = (map: YAMLMap, key: string): Pair | undefined => map.items.find((pair) => keyOf(pair) === key);
+const mapAt = (doc: Document, map: YAMLMap, key: string): YAMLMap | undefined => {
+  const node = pairOf(map, key)?.value;
+  const resolved = isAlias(node) ? node.resolve(doc) : node;
+  return isMap(resolved) ? resolved : undefined;
 };
 
 /**
- * Grants shared through a YAML anchor become a named `access` set, named after the anchor, when
- * at least two holders share it and the anchor is an identifier. Returns the set name per anchor.
+ * Works out the lowering: each holder's `grants` moves onto it (grants shared through a YAML
+ * anchor by two or more holders become an `access` set named after the anchor), and each
+ * `world.grants` participant joins the actor of its id, created with `policy: agent` when it has
+ * neither an actor nor a presence.
  */
-const accessSets = (doc: Document, root: YAMLMap, holders: readonly Holder[]): Map<string, string> => {
-  const uses = new Map<string, Holder[]>();
-  for (const holder of holders) if (holder.anchor !== undefined) uses.set(holder.anchor, [...uses.get(holder.anchor) ?? [], holder]);
-  const elsewhere = new Map<string, number>();
-  YAML.visit(doc, { Alias: (_key, alias) => { elsewhere.set(alias.source, (elsewhere.get(alias.source) ?? 0) + 1); } });
-  const names = new Map<string, string>();
-  const sets = new YAMLMap();
-  for (const [anchor, shared] of uses) {
-    if ((elsewhere.get(anchor) ?? 0) > shared.filter((holder) => holder.alias).length)
-      throw new Error(`the grants anchored &${anchor} are also used outside actors and cohorts; write them out before reading this file`);
+const planVersion01 = (doc: Document, raw: Raw): Version01Plan => {
+  const root = doc.contents as YAMLMap;
+  const holders: HolderPlan[] = [];
+  const anchors = new Map<string, HolderPlan[]>();
+  for (const section of ["actors", "cohorts"] as const) {
+    const entries = mapAt(doc, root, section);
+    for (const pair of entries?.items ?? []) {
+      const id = keyOf(pair);
+      const node = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
+      const grants = isMap(node) ? pairOf(node, "grants") : undefined;
+      if (!isMap(node) || !grants) continue;
+      const value = (raw[section] as Raw)[id] as Raw;
+      if (!isObject(value.grants)) throw new Error(`${section}.${id}.grants must be a map of senses and affordances`);
+      const plan: HolderPlan = { section, id, node, grants, add: {} };
+      holders.push(plan);
+      const anchor = isAlias(grants.value) ? grants.value.source : (grants.value as Scalar | undefined)?.anchor;
+      if (anchor !== undefined) anchors.set(anchor, [...anchors.get(anchor) ?? [], plan]);
+    }
+  }
+  const uses = new Map<string, number>();
+  YAML.visit(doc, { Alias: (_key, alias) => { uses.set(alias.source, (uses.get(alias.source) ?? 0) + 1); } });
+  const sets: Version01Plan["sets"] = [];
+  const setOf = new Map<HolderPlan, string>();
+  for (const [anchor, shared] of anchors) {
+    if ((uses.get(anchor) ?? 0) !== shared.length - 1)
+      throw new Error(`the grants anchored &${anchor} are also used outside actors and cohorts; write them out before migrating`);
     if (shared.length < 2 || !isSimfileIdentifier(anchor)) continue;
-    names.set(anchor, anchor);
-    sets.add(new Pair(new Scalar(anchor), detached(shared[0]!.grants)));
+    const grants = ((raw[shared[0]!.section] as Raw)[shared[0]!.id] as Raw).grants as Raw;
+    sets.push([anchor, { senses: list(grants.senses), affordances: list(grants.affordances) }]);
+    for (const plan of shared) setOf.set(plan, anchor);
   }
-  if (names.size > 0) {
-    const at = Math.min(...["actors", "cohorts"].map((key) => indexOf(root, key)).filter((index) => index >= 0));
-    root.items.splice(at, 0, new Pair(new Scalar("access"), sets));
+  for (const plan of holders) {
+    const set = setOf.get(plan);
+    const grants = ((raw[plan.section] as Raw)[plan.id] as Raw).grants as Raw;
+    plan.add = set !== undefined ? { access: set } : { senses: list(grants.senses), affordances: list(grants.affordances) };
   }
-  return names;
-};
-
-const replacePair = (map: YAMLMap, index: number, pairs: Pair[]): void => {
-  const old = map.items[index]!;
-  const first = pairs[0];
-  if (first && isScalar(old.key) && isScalar(first.key)) {
-    first.key.commentBefore = old.key.commentBefore;
-    first.key.spaceBefore = old.key.spaceBefore;
-  }
-  map.items.splice(index, 1, ...pairs);
-};
-
-const lowerHolders = (doc: Document, root: YAMLMap): void => {
-  const holders = collectHolders(doc, root);
-  const sets = accessSets(doc, root, holders);
-  const shared = new Set(holders.filter((holder) => holder.alias).map((holder) => holder.grants));
-  for (const holder of holders) {
-    const set = holder.anchor === undefined ? undefined : sets.get(holder.anchor);
-    if (set !== undefined) {
-      replacePair(holder.map, holder.index, [new Pair(new Scalar("access"), new Scalar(set))]);
-      continue;
+  const worldMap = mapAt(doc, root, "world");
+  const worldGrants = worldMap && pairOf(worldMap, "grants");
+  const presence = isObject(raw.presence) ? raw.presence : {};
+  const participants = isObject(raw.world) && isObject(raw.world.grants) ? raw.world.grants : {};
+  const actorMap = mapAt(doc, root, "actors");
+  for (const [id, grant] of Object.entries(participants)) {
+    if (!isObject(grant)) continue;
+    let plan = holders.find((holder) => holder.section === "actors" && holder.id === id);
+    if (!plan) {
+      const pair = actorMap && pairOf(actorMap, id);
+      const node = isAlias(pair?.value) ? pair.value.resolve(doc) : pair?.value;
+      plan = { section: "actors", id, add: {}, ...(isMap(node) && { node }) };
+      holders.push(plan);
     }
-    const source = holder.alias || shared.has(holder.grants) ? detached(holder.grants) : holder.grants;
-    replacePair(holder.map, holder.index, source.items.filter((pair) => scalarList(doc, pair.value).length > 0 || !isSeq(resolve(doc, pair.value))));
+    const actor = isObject(raw.actors) && isObject(raw.actors[id]) ? raw.actors[id] : undefined;
+    const policy = actor?.policy === undefined && !Object.hasOwn(presence, id) ? { policy: "agent" as const } : {};
+    const merged = (kind: "senses" | "affordances") => [...new Set([...plan!.add[kind] ?? [], ...list(grant[kind])])];
+    plan.add = { ...plan.add.access !== undefined && { access: plan.add.access }, ...policy,
+      ...grant.entity !== undefined && { entity: String(grant.entity) },
+      senses: merged("senses"), affordances: merged("affordances") };
   }
+  for (const plan of holders)
+    for (const kind of ["senses", "affordances"] as const) if (plan.add[kind]?.length === 0) delete plan.add[kind];
+  return { sets, holders, ...(worldMap && worldGrants && { world: { map: worldMap, grants: worldGrants } }) };
 };
 
-/** Each `world.grants` participant becomes, or joins, the actor of the same id. */
-const lowerWorldGrants = (doc: Document, root: YAMLMap): void => {
-  const world = resolve(doc, root.get("world", true));
-  if (!isMap(world)) return;
-  const at = indexOf(world, "grants");
-  if (at < 0) return;
-  const grants = resolve(doc, world.items[at]!.value);
-  world.items.splice(at, 1);
-  if (!isMap(grants) || grants.items.length === 0) return;
-  let actors = resolve(doc, root.get("actors", true));
-  if (!isMap(actors)) {
-    actors = new YAMLMap();
-    root.items.splice(indexOf(root, "world"), 0, new Pair(new Scalar("actors"), actors));
+/** Writes a plan into parsed data: a lowered copy of `raw`. */
+const applyPlan = (raw: Raw, plan: Version01Plan): Raw => {
+  const lowered = structuredClone(raw);
+  if (plan.sets.length > 0) lowered.access = Object.fromEntries(plan.sets);
+  for (const holder of plan.holders) {
+    const section = (lowered[holder.section] ??= {}) as Raw;
+    const target = (section[holder.id] ??= {}) as Raw;
+    delete target.grants;
+    Object.assign(target, holder.add);
   }
-  const actorMap = actors as YAMLMap;
-  const presence = resolve(doc, root.get("presence", true));
-  const present = new Set(isMap(presence) ? presence.items.map((pair) => String(keyOf(pair))) : []);
-  for (const pair of grants.items) {
-    const id = String(keyOf(pair));
-    const grant = resolve(doc, pair.value);
-    if (!isMap(grant)) continue;
-    const entity = grant.get("entity");
-    const lists = { senses: scalarList(doc, grant.get("senses", true)), affordances: scalarList(doc, grant.get("affordances", true)) };
-    const actor = resolve(doc, actorMap.get(id, true));
-    if (!isMap(actor)) {
-      const fresh = doc.createNode({
-        ...(!present.has(id) && { policy: "agent" }), entity,
-        ...Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0))
-      }, { flow: true });
-      const key = new Scalar(id);
-      if (isScalar(pair.key)) { key.commentBefore = pair.key.commentBefore; key.spaceBefore = pair.key.spaceBefore; }
-      actorMap.items.push(new Pair(key, fresh));
-      continue;
-    }
-    if (!actor.has("policy") && !present.has(id)) actor.items.unshift(new Pair(new Scalar("policy"), new Scalar("agent")));
-    actor.set("entity", entity);
-    for (const [kind, list] of Object.entries(lists)) {
-      const held = scalarList(doc, actor.get(kind, true));
-      const merged = [...new Set([...held, ...list])];
-      if (merged.length === held.length) continue;
-      const node = doc.createNode(merged, { flow: true }) as YAMLSeq;
-      actor.set(kind, node);
-    }
-  }
+  if (isObject(lowered.world)) delete lowered.world.grants;
+  return lowered;
 };
 
-/** Rewrites a 0.1 document's permission keys into 0.2's, in place; its version is left as it is. */
-export const lowerVersion01Document = (doc: Document): void => {
-  const root = doc.contents;
-  if (!isMap(root)) return;
-  const raw = doc.toJS() as unknown;
-  if (!isObject(raw) || !inspect01(raw)) return;
-  lowerHolders(doc, root);
-  lowerWorldGrants(doc, root);
+const documentOf = (raw: Raw, source: string, json: boolean): Document => {
+  if (json) return new Document(raw);
+  const doc = YAML.parseDocument(source);
+  if (doc.errors.length > 0) throw doc.errors[0];
+  return doc;
 };
 
-/** The raw value of a parsed source, lowered to 0.2's keys when it declares 0.1. */
+/** The raw value of a parsed source, lowered to 0.2's keys when it declares 0.1; its version is left as it is. */
 export const lowerVersion01Raw = (raw: unknown, source: string, json: boolean): unknown => {
   if (!isObject(raw) || raw.simfile_version !== "0.1" || !inspect01(raw)) return raw;
-  const doc = json ? new Document(raw) : YAML.parseDocument(source);
-  lowerVersion01Document(doc);
-  return doc.toJS();
+  const doc = documentOf(raw, source, json);
+  if (!isMap(doc.contents)) return raw;
+  return applyPlan(raw, planVersion01(doc, doc.toJS() as Raw));
 };
 
 export interface MigratedSimfile {
@@ -191,34 +169,24 @@ export interface MigratedSimfile {
   changed: boolean;
 }
 
-const declaredVersion = (value: unknown): SimfileVersion => {
-  if (!(SIMFILE_VERSIONS as readonly unknown[]).includes(value))
-    throw new Error(`simfile_version must be one of ${SIMFILE_VERSIONS.map((version) => `"${version}"`).join(", ")}`);
-  return value as SimfileVersion;
-};
-
 /**
  * Rewrites a 0.1 Simfile as 0.2: grants move onto actors and cohorts (grants shared by a YAML
  * anchor become a named `access` set), `world.grants` participants become actors with an
- * `entity`, and the version becomes "0.2". YAML comments and layout are kept where the keys
- * stay; a 0.2 file comes back unchanged.
+ * `entity`, and the version becomes "0.2". Only those keys change in the text: comments and
+ * layout elsewhere stay as written. A 0.2 file comes back unchanged.
  */
 export const migrateSimfileSource = (source: string, options: { path?: string } = {}): MigratedSimfile => {
-  if (options.path?.endsWith(".json")) {
-    const raw = JSON.parse(source) as unknown;
-    const from = declaredVersion(isObject(raw) ? raw.simfile_version : undefined);
-    if (from === CURRENT_SIMFILE_VERSION) return { from, text: source, changed: false };
-    const doc = new Document(raw);
-    lowerVersion01Document(doc);
-    doc.set("simfile_version", CURRENT_SIMFILE_VERSION);
-    return { from, text: `${JSON.stringify(doc.toJS(), null, 2)}\n`, changed: true };
-  }
-  const doc = YAML.parseDocument(source);
-  if (doc.errors.length > 0) throw doc.errors[0];
-  const version = doc.get("simfile_version", true);
-  const from = declaredVersion(isScalar(version) ? version.value : undefined);
+  const json = options.path?.endsWith(".json") === true;
+  const raw = json ? JSON.parse(source) as unknown : YAML.parse(source) as unknown;
+  const version = isObject(raw) ? raw.simfile_version : undefined;
+  if (!(SIMFILE_VERSIONS as readonly unknown[]).includes(version))
+    throw new Error(`simfile_version must be one of ${SIMFILE_VERSIONS.map((known) => `"${known}"`).join(", ")}`);
+  const from = version as SimfileVersion;
   if (from === CURRENT_SIMFILE_VERSION) return { from, text: source, changed: false };
-  lowerVersion01Document(doc);
-  (version as Scalar).value = CURRENT_SIMFILE_VERSION;
-  return { from, text: doc.toString({ lineWidth: 0 }), changed: true };
+  const data = raw as Raw;
+  const lowers = inspect01(data);
+  const doc = documentOf(data, source, json);
+  const plan: Version01Plan = lowers && isMap(doc.contents) ? planVersion01(doc, doc.toJS() as Raw) : { sets: [], holders: [] };
+  if (json) return { from, text: `${JSON.stringify({ ...applyPlan(data, plan), simfile_version: CURRENT_SIMFILE_VERSION }, null, 2)}\n`, changed: true };
+  return { from, text: renderVersion01Plan(source, doc, plan, CURRENT_SIMFILE_VERSION), changed: true };
 };
