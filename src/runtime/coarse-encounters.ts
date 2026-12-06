@@ -55,6 +55,7 @@ export class CoarseEncounters {
   private readonly lastEncounter = new Map<string, number>();
   private readonly enteredPlaceAt = new Map<string, number>();
   private readonly windowPlaceExits = new Map<string, Interval[]>();
+  private readonly windowPlaceEnters = new Map<string, { actor: string; tick: number }[]>();
   private readonly windowLinkExits = new Map<string, { corridor: string; load: number; capacity: number; intervals: Interval[] }>();
   private readonly corridorDelayed = new Map<string, number>();
   private windowStart = 0;
@@ -82,19 +83,22 @@ export class CoarseEncounters {
     return Object.fromEntries([...this.corridorDelayed].sort(([a], [b]) => compareStr(a, b)));
   }
 
-  /** Records when `actor` arrived at a place so overlap duration within a window is exact. */
-  onPlaceEnter(actor: string, tick: number): void {
+  /** Records when `actor` arrived at `place` so overlap duration within a window is exact. */
+  onPlaceEnter(actor: string, place: string, tick: number): void {
     this.enteredPlaceAt.set(actor, tick);
+    let list = this.windowPlaceEnters.get(place);
+    if (!list) { list = []; this.windowPlaceEnters.set(place, list); }
+    list.push({ actor, tick });
   }
 
   /** Records when `actor` left `place` mid-window so partial-window overlaps are captured. */
   onPlaceLeave(actor: string, place: string, tick: number): void {
     const start = Math.max(this.windowStart, this.enteredPlaceAt.get(actor) ?? this.windowStart);
     this.enteredPlaceAt.delete(actor);
-    if (tick <= start) return;
+    const end = Math.max(start + 1, tick);
     let list = this.windowPlaceExits.get(place);
     if (!list) { list = []; this.windowPlaceExits.set(place, list); }
-    list.push({ actor, start, end: tick });
+    list.push({ actor, start, end });
   }
 
   /** Captures a completed link traversal from `CoarseMovement.onLinkExit`. */
@@ -117,8 +121,7 @@ export class CoarseEncounters {
     tick: number,
     presence: Readonly<Record<string, string>>,
     coarseMovement: CoarseMovement | undefined,
-    transit: Map<string, TransitState>,
-    cohortAtPlace?: (place: string) => ReadonlySet<string> | undefined
+    transit: Map<string, TransitState>
   ): CoarseEncounterEmission[] {
     if ((tick + 1) % this.windowTicks !== 0) return [];
     const windowIndex = Math.floor(tick / this.windowTicks);
@@ -127,13 +130,14 @@ export class CoarseEncounters {
     const emissions: CoarseEncounterEmission[] = [];
 
     if (this.placeRate > 0 && this.placeKinds.length > 0) {
-      this.evaluatePlaces(windowIndex, wStart, wEnd, tick, presence, cohortAtPlace, emissions);
+      this.evaluatePlaces(windowIndex, wStart, wEnd, tick, presence, emissions);
     }
     if (this.linkRate > 0 && this.linkKinds.length > 0) {
       this.evaluateLinks(windowIndex, wStart, wEnd, tick, coarseMovement, transit, emissions);
     }
 
     this.windowPlaceExits.clear();
+    this.windowPlaceEnters.clear();
     this.windowLinkExits.clear();
     this.windowStart = wEnd;
     return emissions;
@@ -142,7 +146,6 @@ export class CoarseEncounters {
   private evaluatePlaces(
     windowIndex: number, wStart: number, wEnd: number, tick: number,
     presence: Readonly<Record<string, string>>,
-    cohortAtPlace: ((place: string) => ReadonlySet<string> | undefined) | undefined,
     emissions: CoarseEncounterEmission[]
   ): void {
     const byPlace = new Map<string, Interval[]>();
@@ -154,6 +157,17 @@ export class CoarseEncounters {
       if (!list) { list = []; byPlace.set(place, list); }
       list.push({ actor, start, end: wEnd });
       if (this.isWatchedActor(actor)) hasWatched.add(place);
+    }
+    for (const [place, enters] of this.windowPlaceEnters) {
+      let list = byPlace.get(place);
+      if (!list) { list = []; byPlace.set(place, list); }
+      for (const entry of enters) {
+        const start = Math.max(wStart, entry.tick);
+        if (wEnd > start) {
+          list.push({ actor: entry.actor, start, end: wEnd });
+          if (this.isWatchedActor(entry.actor)) hasWatched.add(place);
+        }
+      }
     }
     for (const [place, exits] of this.windowPlaceExits) {
       let list = byPlace.get(place);
@@ -167,16 +181,6 @@ export class CoarseEncounters {
     for (const place of [...hasWatched].sort(compareStr)) {
       const list = byPlace.get(place);
       if (!list) continue;
-      // Include cohort members resting at this watched place (linear in watched actors).
-      const resting = cohortAtPlace?.(place);
-      if (resting && resting.size > 0) {
-        const present = new Set(list.map((iv) => iv.actor));
-        for (const member of resting) {
-          if (present.has(member)) continue;
-          const start = Math.max(wStart, this.enteredPlaceAt.get(member) ?? wStart);
-          list.push({ actor: member, start, end: wEnd });
-        }
-      }
       this.evaluateLocationPairs(windowIndex, tick, place, "place", list, this.placeRate, 0, this.placeKinds, undefined, undefined, emissions);
     }
   }

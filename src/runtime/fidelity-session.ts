@@ -57,7 +57,7 @@ export class FidelityController {
         this.simfile.fidelity?.encounters,
         (id) => this.watchedActors.has(id)
       );
-      for (const actor of Object.keys(this.presence)) this.defaultEncounters.onPlaceEnter(actor, 0);
+      for (const [actor, place] of Object.entries(this.presence)) this.defaultEncounters.onPlaceEnter(actor, place, 0);
     }
     return this.defaultEncounters;
   }

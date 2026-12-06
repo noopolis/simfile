@@ -247,7 +247,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     ctx.restTracker?.onArrive(state.agent, state.to, arrivalProfile);
     transit.delete(state.agent);
     presence[state.agent] = state.to;
-    ctx.encounters?.onPlaceEnter(state.agent, tick);
+    ctx.encounters?.onPlaceEnter(state.agent, state.to, tick);
     const slot = ledgerSlot(ctx.streams, state.agent, "presence.arrived", seq);
     emitTickEvent(createTraceEvent(ctx.runId, slot.seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
@@ -318,7 +318,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   }
 
   if (coarse && ctx.encounters) {
-    for (const enc of ctx.encounters.evaluateTick(tick, presence, ctx.runtime.clearance?.coarseMovement, transit, ctx.goals ? (p) => ctx.goals!.restingAt(p) : undefined)) {
+    for (const enc of ctx.encounters.evaluateTick(tick, presence, ctx.runtime.clearance?.coarseMovement, transit)) {
       emitTickEvent(createTraceEvent(ctx.runId, seq++, enc.kind, simTime, enc.actors[0], enc.actors[1], enc.location, {
         actors: [...enc.actors], location: enc.location, location_kind: enc.locationKind, fidelity: "coarse", tick,
         ...(enc.delayTicks !== undefined && { delay_ticks: enc.delayTicks }),

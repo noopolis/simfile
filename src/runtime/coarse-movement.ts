@@ -56,9 +56,13 @@ export const coarseLinkCapacity = (world: NavigationWorld, from: number, to: num
   return Math.max(4, effectiveLanes * Math.max(1, meta.length / Math.max(1.0, spacing * 2)));
 };
 
-/** Computes bounded BPR link-load delay multiplier `1 + alpha * (load / capacity)^beta`. */
-export const coarseDelayFactor = (load: number, capacity: number): number =>
-  load <= 0 || capacity <= 0 ? 1 : Math.min(MAX_BPR_DELAY_FACTOR, 1 + COARSE_BPR_ALPHA * Math.pow(load / capacity, COARSE_BPR_BETA));
+/** Computes bounded BPR link-load delay multiplier `1 + alpha * (load / capacity)^beta` (exact 1.0 below 30% capacity). */
+export const coarseDelayFactor = (load: number, capacity: number): number => {
+  if (load <= 0 || capacity <= 0) return 1;
+  const ratio = load / capacity;
+  if (ratio < 0.3) return 1;
+  return Math.min(MAX_BPR_DELAY_FACTOR, 1 + COARSE_BPR_ALPHA * Math.pow(ratio, COARSE_BPR_BETA));
+};
 
 const clearFullFootFields = (state: TransitState): void => {
   delete state.at;
@@ -306,7 +310,7 @@ export class CoarseMovement {
       if (state.waitingOpening) { this.enterLink(state, tick, tick, transit, unregister, 1); continue; }
       this.removeLoad(state, true);
       state.linkIndex += 1;
-      this.enterLink(state, Math.max(tick, state.exitTime), tick, transit, unregister, 1);
+      this.enterLink(state, state.exitTime, tick, transit, unregister, 1);
     }
   }
 
