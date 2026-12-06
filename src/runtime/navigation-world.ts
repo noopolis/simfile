@@ -112,6 +112,10 @@ export class NavigationWorld {
     return this.feet.arrive(actor, at, this.feet.nodeSize(node)) ? at : false;
   }
 
+  restingNodeOf(actor: string, place: string): number | undefined {
+    return this.footPlaces?.[actor]?.[place];
+  }
+
   private store(entries: readonly NavigationChange[]): void {
     for (const { tick, section, closed } of entries) {
       const row = this.changes.get(tick) ?? new Map<string, boolean>();

@@ -63,6 +63,13 @@ export class FootTraffic {
 
   recordCoarse(actor: string): void { this.tracker.recordTick(actor, true); }
   poseOf(actor: string): BodyPose | undefined { return this.activeByActor.get(actor)?.at ?? this.stationary.get(actor)?.at; }
+  resetForHandoff(): void { this.active.clear(); this.activeByActor.clear(); this.stationary.clear(); this.slices = []; this.coarse = []; }
+  handoffPositions(): { actor: string; at: BodyPose; diameter: number; stationary: boolean }[] {
+    const out: { actor: string; at: BodyPose; diameter: number; stationary: boolean }[] = [];
+    for (const [actor, s] of this.stationary) out.push({ actor, at: s.at, diameter: s.diameter, stationary: true });
+    for (const a of this.active) if (a.at) out.push({ actor: a.actor, at: a.at, diameter: a.diameter, stationary: false });
+    return out;
+  }
 
   holdStationary(actor: string, course: ClearanceCourse, diameter: number): boolean {
     if (this.stationary.has(actor)) return true;
