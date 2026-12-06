@@ -10,9 +10,10 @@ import { runRuleActions } from "./rule-actions.js";
 import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelResolver } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
+import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 
-export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered";
 
 export const WORLD_ACTOR = "@world";
 
@@ -189,6 +190,8 @@ export interface StepSimfileTickContext {
   worldActResultsByActId: ReadonlyMap<string, WorldActResult>;
   /** Goals, notices and policies of the run's actors, when it has any. */
   goals?: GoalEngine;
+  /** The world's route planners, which publish their snapshots each refresh. */
+  planners?: ReadonlyMap<string, RoutePlanner>;
 }
 
 export interface StepSimfileTickResult {
@@ -260,6 +263,11 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, WORLD_ACTOR, change.section, change.section,
       { ...change }, [clockSync.event_id]));
   }
+  publishSnapshots(ctx.planners, tick, navigation?.closed, (planner, snapshot) => {
+    const event = createTraceEvent(ctx.runId, seq++, "instrument.published", simTime, WORLD_ACTOR, planner, "global", { ...snapshot }, [clockSync.event_id]);
+    emitTickEvent(event);
+    return event.event_id;
+  });
   ctx.runtime.clearance?.advance(tick, transit, simTime);
   if (transitions?.length) emitServiceTransitions();
   const arrivals: { actor: string; place: string; eventId: string }[] = [];

@@ -17,15 +17,22 @@ export const clockTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u, 
 /** The senses and affordances of the behavior contract. Closed and versioned. */
 export const ACTOR_SENSES = ["sense:agenda", "sense:here"] as const;
 export const ACTOR_AFFORDANCES = ["affordance:go"] as const;
-export type ActorSense = typeof ACTOR_SENSES[number];
+/** A wired instrument is read as `sense:instrument/<id>`. */
+export const INSTRUMENT_SENSE_PREFIX = "sense:instrument/";
+export type InstrumentSense = `sense:instrument/${string}`;
+export type ActorSense = typeof ACTOR_SENSES[number] | InstrumentSense;
 export type ActorAffordance = typeof ACTOR_AFFORDANCES[number];
+
+const instrumentSenseSchema = z.custom<InstrumentSense>((value) => typeof value === "string"
+  && value.startsWith(INSTRUMENT_SENSE_PREFIX) && simfileIdentifierSchema.safeParse(value.slice(INSTRUMENT_SENSE_PREFIX.length)).success,
+{ message: "expected sense:agenda, sense:here or sense:instrument/<instrument id>" });
 
 const unique = <T>(label: string) => (values: readonly T[], context: z.RefinementCtx): void => {
   if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: `${label} grants must be unique` });
 };
 
 export const actorGrantsSchema = z.object({
-  senses: z.array(z.enum(ACTOR_SENSES)).default([]).superRefine(unique("sense")),
+  senses: z.array(z.union([z.enum(ACTOR_SENSES), instrumentSenseSchema])).default([]).superRefine(unique("sense")),
   affordances: z.array(z.enum(ACTOR_AFFORDANCES)).default([]).superRefine(unique("affordance"))
 }).strict();
 
@@ -38,6 +45,13 @@ const goalDaysSchema = z.object({
   if (new Set(days.on).size !== days.on.length) context.addIssue({ code: "custom", message: "days in on must be unique", path: ["on"] });
 });
 
+/**
+ * The actor's own rule of thumb for a trip: "it takes about an hour". `about` is the typical
+ * duration; `error` how far the actor's own belief may be off, drawn once per actor and goal.
+ */
+const takesSchema = z.union([goalDurationSchema, z.object({ about: goalDurationSchema, error: goalDurationSchema }).strict()])
+  .refine((takes) => parseDurationSeconds(typeof takes === "string" ? takes : takes.about) > 0, { message: "a trip takes more than 0s" });
+
 /** A place and a time the actor holds: never a departure order. */
 export const simfileGoalSchema = z.object({
   at: simfileIdentifierSchema,
@@ -47,7 +61,8 @@ export const simfileGoalSchema = z.object({
   give_up: goalDurationSchema.optional(),
   not_before: clockTimeSchema.optional(),
   days: goalDaysSchema.optional(),
-  stay: goalDurationSchema.optional()
+  stay: goalDurationSchema.optional(),
+  takes: takesSchema.optional()
 }).strict();
 
 const marginSchema = z.union([
@@ -61,16 +76,23 @@ const marginSchema = z.union([
 
 /**
  * The built-in `goal_seeker`: leaves when now >= by - estimate - margin. Its parameter
- * schema is closed: `estimate` (habit), `margin` (fixed, or drawn per trip), `learn`
- * (how far one trip moves a habit) and `modes` (preference per mode, 1 when unlisted).
+ * schema is closed: `estimate` (habit, or a route `planner` it asks), `planner` (the
+ * instrument it asks), `margin` (fixed, or drawn per trip), `learn` (how far one trip moves
+ * a habit) and `modes` (preference per mode, 1 when unlisted).
  */
 export const goalSeekerPolicySchema = z.object({
   kind: z.literal("goal_seeker"),
-  estimate: z.literal("habit").default("habit"),
+  estimate: z.enum(["habit", "planner"]).default("habit"),
+  planner: simfileIdentifierSchema.optional(),
   margin: marginSchema.optional(),
   learn: z.number().min(0).max(1).optional(),
   modes: z.record(z.string().trim().min(1), z.number().finite().nonnegative()).optional()
-}).strict();
+}).strict().superRefine((policy, context) => {
+  if (policy.estimate === "planner" && policy.planner === undefined)
+    context.addIssue({ code: "custom", message: "estimate planner names the instrument it asks in planner", path: ["planner"] });
+  if (policy.estimate !== "planner" && policy.planner !== undefined)
+    context.addIssue({ code: "custom", message: "planner is only read with estimate: planner", path: ["planner"] });
+});
 
 export const simfilePoliciesSchema = z.record(simfileIdentifierSchema, goalSeekerPolicySchema)
   .superRefine((policies, context) => {

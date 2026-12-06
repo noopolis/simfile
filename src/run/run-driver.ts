@@ -51,6 +51,7 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
     ["places", simfile.places],
     ["actors", simfile.actors ?? {}],
     ["policies", simfile.policies ?? {}],
+    ["instruments", simfile.instruments ?? {}],
     ["routes", simfile.routes],
     ["presence", simfile.presence],
     ["variables", simfile.variables],

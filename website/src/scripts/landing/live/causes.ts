@@ -38,6 +38,10 @@ export const describeEvent = (event: RuntimeTraceEvent, names: Names): string =>
       return `${event.actor} reached ${place(p.place)} ${p.minutes_late} minutes late`;
     case 'goal.missed':
       return `${event.actor} missed its goal at ${place(p.place)}`;
+    case 'instrument.published':
+      return `${p.instrument} published what it knew at tick ${p.sampled_tick}`;
+    case 'instrument.answered':
+      return `${event.actor} followed ${p.instrument}'s answer`;
     case 'service.boarded':
       return `${event.actor} boarded ${p.body} at ${p.stop}`;
     case 'service.alighted':

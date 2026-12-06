@@ -33,7 +33,7 @@ export type CoverageStatus =
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
   | { kind: "primitive"; primitive: CoveragePrimitive }
-  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" };
+  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" | "route-planner" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -283,5 +283,47 @@ export const matrix: CoverageRow[] = [
     specRef: "docs/GOALS_AND_TRIPS.md#build-order",
     status: "implemented",
     evidence: "src/browser/smallTownExample.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "goals" },
+    claim: "With no planner installed, `fixtures/maps/rule-of-thumb` neighbours leave by their own rule of thumb (`takes`, its error drawn once per actor and goal): an overestimate arrives early, an underestimate late until habit corrects it; an uninstalled planner cannot be read.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/runtime/rule-of-thumb.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "route-planner" },
+    claim: "On `fixtures/maps/closure-day` the planner user leaves earlier and meets its goal while the habit user arrives late; the departure cites the recorded `instrument.answered`, which cites its snapshot.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/runtime/route-planner.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "route-planner" },
+    claim: "No answer reads closures newer than now minus the planner's latency; the same query against the same snapshot gets the same answer, noise included; unrecorded agent lookups never shift a mechanical actor's answers.",
+    specRef: "docs/GOALS_AND_TRIPS.md#the-route-planner-as-an-instrument",
+    status: "implemented",
+    evidence: "src/runtime/route-planner.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "route-planner" },
+    claim: "Ride legs come from the declared timetable (access, wait, ride, exit) and match the boarding and arrival of a rider who follows them; journeys change at places; an agent cites a lookup with its query, recomputed from its snapshot and bound to its asker and go; expired lookups move without their cause.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/runtime/route-planner.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "route-planner" },
+    claim: "Unknown, ungranted or misplaced planners and malformed instruments are refused.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/schema/goals-semantic.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "route-planner" },
+    claim: "`fixtures/maps/rule-of-thumb` and `fixtures/maps/closure-day` run identically in the browser and the native run, planner snapshots and recorded lookups included.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-3",
+    status: "implemented",
+    evidence: "src/browser/goalFixtures.test.ts"
   }
 ];

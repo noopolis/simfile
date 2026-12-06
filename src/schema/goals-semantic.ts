@@ -1,10 +1,12 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
+import { INSTRUMENT_SENSE_PREFIX, type GoalSeekerPolicy } from "./goals.js";
 import type { Simfile } from "./model.js";
 
-/** Senses and affordances each built-in policy kind reads and acts through. */
-export const POLICY_NEEDS = {
-  goal_seeker: { senses: ["sense:agenda", "sense:here"], affordances: ["affordance:go"] }
-} as const;
+/** Senses and affordances a built-in policy reads and acts through: a planner's estimate also reads its planner. */
+export const policyNeeds = (policy: GoalSeekerPolicy): { senses: string[]; affordances: string[] } => ({
+  senses: ["sense:agenda", "sense:here", ...(policy.planner === undefined ? [] : [`${INSTRUMENT_SENSE_PREFIX}${policy.planner}`])],
+  affordances: ["affordance:go"]
+});
 
 const DEFAULT_GIVE_UP_SECONDS = 3600;
 
@@ -21,6 +23,9 @@ export const validateGoals = (simfile: Simfile): string[] => {
   if (going && Object.hasOwn(simfile.routes, "walk"))
     throw new Error("route id walk is reserved for the walk derived from the map in a world with policies; give the route another id");
   const modes = worldModes(simfile);
+  for (const [id, policy] of Object.entries(simfile.policies ?? {}))
+    if (policy.planner !== undefined && !simfile.instruments?.[policy.planner])
+      throw new Error(`policy ${id} asks unknown planner ${policy.planner}`);
   for (const [id, policy] of Object.entries(simfile.policies ?? {})) {
     const listed = Object.entries(policy.modes ?? {});
     for (const [mode] of listed)
@@ -34,6 +39,9 @@ export const validateGoals = (simfile: Simfile): string[] => {
     if (actor.goals && actor.policy === undefined) throw new Error(`actor ${id} holds goals but has no policy`);
     if (actor.policy !== undefined && simfile.presence[id] === undefined)
       throw new Error(`actor ${id} has a policy but no presence to start from`);
+    for (const sense of actor.grants?.senses ?? [])
+      if (sense.startsWith(INSTRUMENT_SENSE_PREFIX) && !simfile.instruments?.[sense.slice(INSTRUMENT_SENSE_PREFIX.length)])
+        throw new Error(`actor ${id} is granted ${sense}, but no instrument ${sense.slice(INSTRUMENT_SENSE_PREFIX.length)} is declared`);
     for (const [index, goal] of (actor.goals ?? []).entries()) {
       if (!Object.hasOwn(simfile.places, goal.at)) throw new Error(`actor ${id} goal ${index} names unknown place ${goal.at}`);
       const late = goal.late === undefined ? 0 : parseDurationSeconds(goal.late);
@@ -45,11 +53,11 @@ export const validateGoals = (simfile: Simfile): string[] => {
     const policy = actor.policy === undefined || actor.policy === "agent" ? undefined : simfile.policies?.[actor.policy];
     if (!policy) continue;
     const granted = actor.grants ?? { senses: [], affordances: [] };
-    const needs = POLICY_NEEDS[policy.kind];
+    const needs = policyNeeds(policy);
     for (const sense of needs.senses)
-      if (!granted.senses.includes(sense)) throw new Error(`policy ${actor.policy} reads ${sense}, which actor ${id} is not granted`);
+      if (!(granted.senses as readonly string[]).includes(sense)) throw new Error(`policy ${actor.policy} reads ${sense}, which actor ${id} is not granted`);
     for (const affordance of needs.affordances)
-      if (!granted.affordances.includes(affordance)) throw new Error(`policy ${actor.policy} acts by ${affordance}, which actor ${id} is not granted`);
+      if (!(granted.affordances as readonly string[]).includes(affordance)) throw new Error(`policy ${actor.policy} acts by ${affordance}, which actor ${id} is not granted`);
   }
   return warnings;
 };

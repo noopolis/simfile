@@ -29,9 +29,9 @@ const assertWellFormedQueuedWorldAct = (act: QueuedWorldAct): void => {
     if (typeof input !== "object" || input === null || Array.isArray(input) || !isNonEmptyString((input as QueuedGoAct["input"]).to)) {
       throw new Error(`world.act affordance:go needs an input with a place in to for act ${act.act_id}`);
     }
-    const { route, mode } = input as QueuedGoAct["input"];
-    if ((route !== undefined && !isNonEmptyString(route)) || (mode !== undefined && !isNonEmptyString(mode))) {
-      throw new Error(`world.act affordance:go route and mode must be non-empty strings for act ${act.act_id}`);
+    const { route, mode, lookup } = input as QueuedGoAct["input"];
+    if ([route, mode, lookup].some((value) => value !== undefined && !isNonEmptyString(value))) {
+      throw new Error(`world.act affordance:go route, mode and lookup must be non-empty strings for act ${act.act_id}`);
     }
   } else if (act.action !== "variable:set") {
     throw new Error(`world.act action must be variable:set or affordance:go, got ${String((act as { action: unknown }).action)}`);
@@ -59,10 +59,12 @@ export interface GoActAuthority {
   places: ReadonlySet<string>;
   /** Whether a way id reaches this place: a declared route that does, or the derived walk. */
   routeReaches(route: string, to: string): boolean | undefined;
+  /** Whether a lookup id names a planner this actor is granted. */
+  mayCite(actor: string, lookup: string): boolean;
 }
 
-/** The keys a `go` input takes now. `through` and `lookup` are reserved for later slices and refused until then. */
-const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode"]);
+/** The keys a `go` input takes now. `through` is reserved for a later slice and refused until then. */
+const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query"]);
 
 export interface WorldActValidationContext {
   ticks: number;
@@ -102,6 +104,10 @@ export const validateWorldAct = (
     if (Object.keys(act.input).some((key) => !GO_INPUT_KEYS.has(key))) return "invalid_input";
     if (!ctx.go.places.has(act.input.to)) return "unknown_place";
     if (act.input.route !== undefined && !ctx.go.routeReaches(act.input.route, act.input.to)) return "unknown_route";
+    // A lookup is cited with the canonical query it answered, and only from a planner the agent is granted.
+    const { lookup, query } = act.input;
+    if ((lookup === undefined) !== (query === undefined) || (query !== undefined && (typeof query !== "object" || query === null || Array.isArray(query)))
+      || (lookup !== undefined && !ctx.go.mayCite(act.actor, lookup))) return "invalid_input";
     return undefined;
   }
 
@@ -259,7 +265,7 @@ export const applyWorldActsAtTick = (
       }
       ctx.emit(event);
       attempt.events.forEach(ctx.emit);
-      if (result) Object.assign(result, { event_id: event.event_id, apply_tick: tick });
+      if (result) Object.assign(result, { event_id: event.event_id, apply_tick: tick, ...(attempt.warning && { warning: attempt.warning }) });
       seq = attempt.seq;
       continue;
     }

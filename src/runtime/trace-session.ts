@@ -5,6 +5,7 @@ import { parseClockSpec } from "./clock.js";
 import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
 import { clampAndRound } from "./numeric.js";
 import { GoalEngine, type ObserveResult } from "./goal-engine.js";
+import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
@@ -46,8 +47,11 @@ export interface SimfileTraceSession {
   readonly variables: Record<string, number>;
   /** Validates and queues acts through the native world.act rules. */
   ingestWorldActs(acts: readonly QueuedWorldAct[]): WorldActResult[];
-  /** One granted sense of an actor with goals, as its policy or its agent reads it; an agent's agenda carries its notices after `since`. */
-  observe(actor: string, sense: string, since?: number): ObserveResult;
+  /**
+   * One granted sense of an actor with goals, as its policy or its agent reads it; an agent's
+   * agenda carries its notices after `since`, and a planner sense given a query `input` its answer.
+   */
+  observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
   /** Upserts future changes and projects the closed set at the next boundary without stepping. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick. Throws once every tick has been stepped. */
@@ -81,7 +85,8 @@ export const createSimfileTraceSession = (
     state[id] = clampAndRound(value, range, precision);
   }
 
-  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds);
+  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed);
+  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners);
   const goals = engine.size > 0 ? engine : undefined;
   const places = new Set(Object.keys(simfile.places));
   const worldActs = createWorldActIngestor({
@@ -91,6 +96,7 @@ export const createSimfileTraceSession = (
     go: {
       mayGo: (actor) => engine.mayGo(actor),
       places,
+      mayCite: (actor, lookup) => engine.mayCite(actor, lookup),
       routeReaches: (id, to) => {
         const route = simfile.routes[id];
         return id === DERIVED_WALK || (!!route && (route.to === to || (route.direction === "bidirectional" && route.from === to)));
@@ -129,7 +135,8 @@ export const createSimfileTraceSession = (
       seq,
       worldActsForTick: worldActs.queueByTick.get(tick),
       worldActResultsByActId: worldActs.resultsByActId,
-      ...(goals && { goals })
+      ...(goals && { goals }),
+      ...(planners.size > 0 && { planners })
     });
     seq = result.nextSeq;
     nextTick = tick + 1;
@@ -180,7 +187,7 @@ export const createSimfileTraceSession = (
       throw new Error("this Simfile declares no navigation network");
     },
     ingestWorldActs: (acts) => worldActs.ingest(acts, nextTick),
-    observe: (actor, sense, since) => engine.observe(actor, sense, presence, transit, since),
+    observe: (actor, sense, since, input) => engine.observe(actor, sense, presence, transit, nextTick, since, input),
     step,
     finish
   };

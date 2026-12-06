@@ -1,0 +1,47 @@
+simfile_version: "0.1"
+name: rule-of-thumb
+# A town with no journey planner: nobody can ask one. Three neighbours walk to the forum by
+# 09:00 each day, and each leaves by its own rule of thumb for the walk, which is really
+# 50 minutes. Gaius thinks an hour and is early; Livia thinks forty minutes and is late until
+# experience corrects her; Marcus thinks fifty, give or take twenty, and his own error is drawn.
+
+clock: { seed: rule-of-thumb-1, tick: 1s, sim_per_tick: 1m }
+
+places:
+  domus: { label: Domus, at: door }
+  forum: { label: Forum, at: steps }
+
+presence: { gaius: domus, livia: domus, marcus: domus }
+
+movement: { walk_speed: 1 }
+
+map:
+  points:
+    door: [0, 0]
+    gate: [1500, 0]
+    steps: [1500, 1500]
+  ways:
+    - door - gate - steps
+
+policies:
+  rule-of-thumb: { kind: goal_seeker }
+
+actors:
+  gaius:
+    policy: rule-of-thumb
+    grants: &walker { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    goals:
+      - { at: forum, by: "09:00", late: 5m, stay: 6h, takes: 1h }
+      - { at: domus, not_before: "17:00" }
+  livia:
+    policy: rule-of-thumb
+    grants: *walker
+    goals:
+      - { at: forum, by: "09:00", late: 5m, stay: 6h, takes: 40m }
+      - { at: domus, not_before: "17:00" }
+  marcus:
+    policy: rule-of-thumb
+    grants: *walker
+    goals:
+      - { at: forum, by: "09:00", late: 5m, stay: 6h, takes: { about: 50m, error: 20m } }
+      - { at: domus, not_before: "17:00" }

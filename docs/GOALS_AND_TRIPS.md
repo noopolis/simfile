@@ -1,8 +1,8 @@
 # Goals, Trips and One Behavior Contract
 
-Status: design. Slices 1 (derived walking) and 2 (contract and goals) of the
-build order are built; see "Derived routing and travel time" and "Built
-(slice 2)". "What exists today" describes the code before them; everything
+Status: design. Slices 1 (derived walking), 2 (contract and goals) and 3
+(route planner) of the build order are built; see "Derived routing and travel
+time", "Built (slice 2)" and "Built (slice 3)". "What exists today" describes the code before them; everything
 else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
@@ -19,8 +19,8 @@ A. **One behavior contract for every kind of actor.** Deterministic mechanical
 B. **Groups with counts (cohorts)** are how populations appear in Simfile.
    Traits stay in Noopolis; Simfile sees groups, places, times and numbers.
 C. **Trips are goals, not scripts.** "Be at work by 09:00." The actor decides
-   when to leave from its own estimate (habit, or a route planner queried as an
-   instrument, never the true future), and the trip can run late on the way.
+   when to leave from its own estimate (its rule of thumb refined by habit, or
+   a route planner its world installs as an instrument, never the true future), and the trip can run late on the way.
    Trips may carry required waypoints. Walking routes come from the map and a
    walking speed; hand-written routes stay as overrides.
 
@@ -166,9 +166,18 @@ What differs is where the estimate and margin come from.
   A silent agent has no fallback: it stays where it is and the goal ends
   `goal.missed` (WORLD_ONTOLOGY section 6).
 
+**Rule of thumb first** (owner decision, 2026-12-06). A journey planner is a
+technology level, not a given: a Roman world has none, and people know "it
+takes about an hour, leave around eight". The default estimate is the
+actor's own rule of thumb, an authored typical duration on the goal (`takes`)
+with its own error, refined by experience; never truth. A planner exists only
+where a world installs one as an instrument, only actors wired to it can ask
+it, and worlds install planners of different quality (`latency`, `refresh`,
+`error`), as with weather instruments.
+
 **Habit** is the actor's own experience: a smoothed travel time per origin
-and goal in its store, updated on arrival, starting from a declared prior or
-the free-flow time on the (static, public) map. Known practice: *day-to-day
+and goal in its store, updated on arrival, starting from the goal's rule of
+thumb, else the free-flow time on the (static, public) map. Known practice: *day-to-day
 learning*; MATSim re-runs whole days, here an actor learns within one run.
 
 **Mode choice** (owner decision, 2026-12-05) weighs declared mode
@@ -210,6 +219,89 @@ Connection Scan Algorithm for timetabled legs.
 - **Wired** as `sense:instrument/<id>`, granted like any sense, reached by
   agents over the world server MCP. Queries need a bounded, schema-checked
   `input` on `world_observe` for senses that declare one (planned).
+
+## Built (slice 3)
+
+**Rule of thumb.** A goal's `takes` is a duration or `{about, error}`; the
+`goal_seeker` (default `estimate: habit`) takes it as its belief about the
+trip as it usually makes it (the way the map makes best for it, by free-flow
+time over mode preference) and believes every other way in proportion to the
+map's free-flow times, so a rule of thumb never makes all ways look alike.
+The belief is off by a uniform draw of up to `error` either way, keyed
+`run_seed:goal:<actor>:<goal>:thumb` (once per actor and goal, no day:
+a belief, not a daily mood). The agenda shows `takes` (in seconds) to agents
+too. Without `takes` the habit starts from the map's free-flow time, as in
+slice 2. `fixtures/maps/rule-of-thumb` is a town with no planner where one
+neighbour is early, one late until habit corrects her, and one off by its
+own draw.
+
+**Route planner.**
+`instruments` with the one kind `route_planner` (`latency`, `refresh`,
+`error`), `estimate: planner` on `goal_seeker`, the `sense:instrument/<id>`
+grant, the query input on `observe` and `lookup` on `go`, all optional and
+present only in a world that installs a planner, run in
+`src/runtime/route-planner.ts`, `planner-search.ts` and
+`planner-timetable.ts`; the reference is
+`website/src/content/docs/reference/goals.md#route-planners`. The fixture
+`fixtures/maps/closure-day` is the "done when": on a closure day the planner
+user leaves 14 minutes earlier and arrives on time, the habit user late.
+Decisions the design left open:
+
+- **Names.** The kind is `route_planner`, snake_case like `goal_seeker`.
+  `latency` defaults to `0s`; `refresh` is required and more than `0s`; both
+  round up to whole ticks.
+- **Snapshots** are published every `refresh` ticks from tick 0, after the
+  tick's closures change, numbered from 1, and carry `published_tick`,
+  `sampled_tick` (`latency` earlier) and the `closed` sections then. A sample
+  before tick 0 knows the map as declared. A snapshot holds only closures:
+  the map, speeds, stops, timetables and hours are static and public.
+- **Query.** `{from?, to, arrive_by?, depart_at?, mode?}`, times in simulated
+  seconds like the agenda. `from` defaults to where the asker stands;
+  `depart_at` (added) defaults to now, so an `arrive_by` answer does not
+  depend on when it was asked. `mode` keeps a journey to ways of that mode and
+  walks. The asker's own `walk_speed` and standing spots (where they differ
+  from the place points) are part of the hashed query, so members with the
+  same speed and spots share answers. `through` waits for slice 4.
+- **Answers.** Latest departure for `arrive_by`, else earliest arrival; ties
+  go to fewer legs, then way ids. Legs are ways between places (a journey
+  may change at a place; a change costs one tick, the tick in which the
+  traveller arrives and decides); a ride leg is access, timetable wait,
+  ride (dwells included) and exit, from each body's declared start and the
+  line's `dwell_ticks` and `travel_ticks`. Declared routes take their
+  `travel_ticks`; derived walks take the shortest way open in the snapshot.
+- **Error** is one draw per answer, key
+  `run_seed:<instrument>:<snapshot>:<sha256 of the canonical query>:0`,
+  moving the journey's duration by up to `error` either way (at least one
+  tick). Legs keep the model's times; `error` reports the shift.
+- **goal_seeker with a planner** asks once per mode it prefers and picks the
+  least lead time divided by the preference of the journey's first ridden
+  mode, in-time journeys before late ones; it names the first leg's way and
+  cites the lookup. No answer falls back on habit. `skip_planner` is not
+  built.
+- **Recording.** `instrument.answered` has the asker as actor, the planner
+  as target and the trip's origin as scope, carries `lookup`, `snapshot`,
+  `tick`, `query` and `answer`, and is caused by the snapshot's
+  `instrument.published`. The departure cites it (after the agent's
+  `world.act`, or the tick's `clock.sync`) and carries `lookup`.
+- **Lookup ids** are `<instrument>:<snapshot>:<first 16 hex of the query
+  hash>`. An agent cites one with the canonical `query` its observation
+  returned (`go` input `{lookup, query}`, both or neither); the world
+  recomputes the answer from that query and the lookup's snapshot at the
+  act's tick and never reads what anyone else asked, so the same seed and
+  acts give the same bytes. A citation is bound to its asker and its go: a
+  query whose walking speed or spots are not the actor's, a query that does
+  not hash to the id, or an answer whose first leg does not go where the go
+  goes by the way it names is refused at its tick `lookup_mismatch`. A
+  planner keeps its current and previous snapshots; a citation of an older
+  one still moves, without the cause, and its act result carries `warning:
+  lookup_expired`. A lookup id naming a planner the agent is not granted is
+  refused `invalid_input`. Answers are cached per snapshot, at most 256 per
+  asker; the cache only saves work. Mechanical acts carry their answer.
+- **Late planner users** ask for a journey leaving at the tick their act
+  lands, so they leave at the tick their answer departs.
+- **Queries** naming a mode no way in the world has are `invalid_input`.
+- **Agents** query through `observe(actor, sense, since?, input?)`, whose
+  "now" is the next tick, where an act would land.
 
 ## On the way: delays and replanning
 
@@ -525,7 +617,7 @@ cohorts:
 ```yaml
 instruments:
   planner:
-    kind: route-planner
+    kind: route_planner
     latency: 5m
     refresh: 5m
 policies:
@@ -613,8 +705,9 @@ One PR per slice, tests beside the code.
    model, `go`; agents via `--acts`. Tests: same situation, same act;
    ungranted senses refused; met, late, missed across midnight. *Done when*
    tram-street's commuters run from goals.
-3. **Route planner**: snapshots, latency, ride legs, query input, recorded
-   lookups. Tests: no answer reads state newer than `now - latency`; same
+3. **Rule of thumb and route planner**: authored `takes` refined by habit
+   first; an installable planner with snapshots, latency, ride legs, query
+   input, recorded lookups. Tests: no answer reads state newer than `now - latency`; same
    query and snapshot, same answer. *Done when* on a closure day the planner
    user leaves earlier and the habit user arrives late.
 4. **Delays and waypoints.** Tests: a missed tram makes a goal late; a held

@@ -21,3 +21,4 @@ export type {
 export type { NavigationChange } from "../schema/movement.js";
 export type { ObserveResult } from "../runtime/goal-engine.js";
 export type { AgendaObservation, HereObservation, Notice } from "../runtime/goal-types.js";
+export type { PlannerAnswer, PlannerLeg, PlannerObservation, PlannerQueryInput } from "../runtime/route-planner.js";

@@ -54,8 +54,16 @@ const hereNotices = (before: HereObservation | undefined, after: HereObservation
  */
 export const deriveNotices = (before: ActorObservations, after: ActorObservations): Notice[] => [
   ...(after["sense:agenda"] ? agendaNotices(before["sense:agenda"], after["sense:agenda"]) : []),
-  ...(after["sense:here"] !== undefined || before["sense:here"] !== undefined ? hereNotices(before["sense:here"], after["sense:here"]) : [])
+  ...(after["sense:here"] !== undefined || before["sense:here"] !== undefined ? hereNotices(before["sense:here"], after["sense:here"]) : []),
+  ...instrumentNotices(before, after)
 ];
+
+/** A planner's new snapshot, in the order the senses are named. */
+const instrumentNotices = (before: ActorObservations, after: ActorObservations): Notice[] =>
+  (Object.keys(after).filter((sense) => sense.startsWith("sense:instrument/")).sort() as `sense:instrument/${string}`[]).flatMap((sense) => {
+    const now = after[sense], was = before[sense];
+    return now && now.snapshot !== was?.snapshot ? [{ kind: "instrument.published" as const, sense, snapshot: now.snapshot }] : [];
+  });
 
 /**
  * An agent's notices, numbered from 1. Reading never removes them: each reader keeps its own

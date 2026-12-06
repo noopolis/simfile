@@ -68,6 +68,15 @@ the equivalence and opt-in scaling tests.
   agentic ones, lowers every `go` onto `departParty` in `rule-actions.ts`,
   and serves `observe` with the grant check. `world-act.ts` validates and
   ledgers an agent's `affordance:go` act.
+- Route planners (`reference/goals#route-planners`): `route-planner.ts` is the
+  instrument (closure history, snapshots every `refresh` sampled `latency`
+  ago, query normalization and hashing, answers cached per snapshot, seeded
+  noise, lookup ids and their two-snapshot retention); `planner-search.ts`
+  the journey search over places (earliest arrival or latest departure, one
+  tick per change of way); `planner-timetable.ts` the declared timetable of
+  each line. `step-tick.ts` publishes snapshots after the tick's closures
+  change; `goal-engine.ts` records a cited lookup as `instrument.answered`
+  just before the departure that cites it.
 - `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and

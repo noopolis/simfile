@@ -151,7 +151,7 @@ after Simfile's public capability probe succeeds. See
 
 `at_tick` must be a non-negative integer within the run. `act_id` is non-empty and at most 128 characters. The target variable must declare the same actor under `fed_by`; out-of-range, non-finite, duplicate, unauthorized, late, and unknown-variable acts are rejected and reported in the kernel `report.json`.
 
-An agent actor moves with `"action": "affordance:go"` and an `input` of `{to, route?, mode?}` in place of `variable` and `value`. See [the go act](/reference/goals#the-go-act).
+An agent actor moves with `"action": "affordance:go"` and an `input` of `{to, route?, mode?, lookup?, query?}` in place of `variable` and `value`. See [the go act](/reference/goals#the-go-act).
 
 ## `observe`
 
