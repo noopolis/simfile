@@ -84,6 +84,25 @@ cohorts:
 - See `specs/MOVEMENT_PROFILES.md`. Existing 0.2 worlds that omit these keys
   keep the default walking behavior and run byte-identically.
 
+### Temporal fidelity and coarse time jumps
+
+- Added top-level `fidelity` (`default: full | coarse`, `spans: [{ from, to,
+  level }]` accepting `HH:MM` clock bounds or integer tick bounds, and
+  `encounters: { window, place_rate, link_rate, cooldown, kinds }`). Omitting
+  `fidelity` keeps `full` everywhere and preserves byte-identical runs on
+  existing 0.1 and 0.2 worlds.
+- Added runtime fidelity overrides via `simfile run --fidelity
+  <from>..<to>=<level>` and `session.seek(targetTick, { fidelity, handoff,
+  encounters })` on `SimfileTraceSession` and `BrowserWorldSession`.
+- Added `fidelity.changed` (`{ from, to, tick, reason }`) on every fidelity
+  transition, `fidelity` tagging on non-full `clock.sync` events and telemetry
+  samples, `manifest.fidelity_schedule` and `streams.recompute.fidelity_schedule`
+  for deterministic stream verification, and `fidelity_levels` on probe results.
+- Added deterministic seeded co-presence encounter events `encounter.met`,
+  `encounter.talked`, and `encounter.delayed` during `coarse` spans (usable in
+  rules, probes, and markers without fabricating coordinates).
+- See `specs/FIDELITY.md`.
+
 ### How 0.1 reads as 0.2
 
 - An actor's or cohort's `grants: { senses, affordances }` becomes its own
