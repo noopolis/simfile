@@ -48,16 +48,16 @@ describe("the console's city plan", () => {
     assert.ok(worst < 0.1, `sections turn at most ${worst} rad between frames`);
   });
 
-  it("stands the residents at home in their living rooms", () => {
+  it("stands the residents at home in the room kept for them", () => {
     const frame = placePlanFrame(input, scene, 0);
     const oak = scene.plan.layout.places.find((place) => place.label === "Oak Row")!;
-    const living = oak.plan.rooms.find((room) => room.id === "living")!.rect;
+    const living = oak.plan.rooms.find((room) => room.id === oak.plan.rest)!.rect;
     const corners = ([[living.x0, living.y0], [living.x1, living.y0], [living.x1, living.y1], [living.x0, living.y1]] as const)
       .map((corner) => framePoint(oak.frame, corner));
     const home = frame.actors.filter((actor) => actor.placeId === oak.id);
     assert.deepEqual(home.map((actor) => actor.id).sort(), ["ana", "dee"]);
     for (const actor of home) {
-      assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), corners), `${actor.id} stands in the living room`);
+      assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), corners), `${actor.id} stands in the resting room`);
       assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), boxCorners(oak.box)));
     }
   });

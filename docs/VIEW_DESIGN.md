@@ -308,8 +308,8 @@ a place. It is the console's built-in Canvas 2D light map
   city-plan renderer (`src/plan-map/`, the same code the simfile.org live
   panel uses) draws a dark web map: blocks, cased streets with sidewalks,
   dashed footpaths, seeded generic buildings (decoration, never hit-tested),
-  places as building footprints with a floor plan derived from the place's
-  name and footprint (presentation only, no schema keys), squares as plazas,
+  places as building footprints with a floor plan derived from the place's declared
+  kind and footprint size (presentation only, no schema keys), squares as plazas,
   tram track with sleepers and platforms, service vehicles as articulated
   sections that follow the track, and walkers as haloed dots by state;
 - for worlds without navigation but with rooms and paths, the same light map
@@ -500,7 +500,7 @@ culture; organizations → a society's norms.
 The viewer needs illustration assets, but assets must never become world
 semantics. The default viewer has to render a useful live map with zero
 authored art. Today it does: the Canvas 2D map draws blocks, streets,
-seeded generic buildings, floor plans derived from place names and
+seeded generic buildings, floor plans derived from place kind and
 footprints, walkers, vehicles and labels, and portals are HTML. That
 procedural drawing is the fallback contract. Art, if any, arrives later
 through skins.
