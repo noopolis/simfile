@@ -138,21 +138,39 @@ process.stdout.write(${JSON.stringify(`${JSON.stringify(receipt)}\n`)});`);
     ]);
 
     const pidFile = path.join(root, "pid");
-    const blocked = await script(root, `import { writeFile } from "node:fs/promises";
-await writeFile(process.env.PID_FILE, String(process.pid)); setInterval(() => {}, 1000);`);
+    // Publish the PID atomically so the parent never reads an empty file between open and write
+    // (Number("") === 0, and process.kill(0, 0) signals the parent's own process group instead of throwing ESRCH).
+    const blocked = await script(root, `import { rename, writeFile } from "node:fs/promises";
+const temp = \`\${process.env.PID_FILE}.tmp\`;
+await writeFile(temp, \`\${process.pid}\\n\`);
+await rename(temp, process.env.PID_FILE);
+setInterval(() => {}, 1000);`);
     const controller = new AbortController();
+    let settledEarly: unknown;
     const pending = runSpawnfileUp({
       spawnfileBin: blocked,
       env: { ...process.env, PID_FILE: pidFile },
       terminationGraceMs: 50,
     }, { ...upInput, signal: controller.signal });
+    pending.then(
+      () => { settledEarly = new Error("spawnfile up resolved unexpectedly before abort"); },
+      (error) => { settledEarly = error; },
+    );
+    let rawPid = "";
     while (true) {
-      try { await readFile(pidFile, "utf8"); break; }
-      catch { await new Promise((resolve) => setTimeout(resolve, 5)); }
+      if (settledEarly !== undefined) throw settledEarly;
+      try {
+        rawPid = await readFile(pidFile, "utf8");
+        if (/^[1-9]\d*\n$/u.test(rawPid)) break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
+    const pid = Number(rawPid.trim());
+    assert.ok(Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid);
     controller.abort();
     await assert.rejects(pending, /aborted/u);
-    const pid = Number(await readFile(pidFile, "utf8"));
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   } finally {
     await rm(root, { recursive: true, force: true });
