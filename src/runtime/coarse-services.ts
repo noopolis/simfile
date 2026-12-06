@@ -226,13 +226,6 @@ export const stepServicePassengers = <B, C>(
     if ((state as TransitState).stage === "waiting") carried.set(id, carry);
     else handled.add(id);
   }
-  for (const [id, booking] of [...bookings]) {
-    if (handled.has(id)) continue;
-    const state = transit.get(id);
-    if (!state || state.stage === "waiting" || state.stage === "access") continue;
-    handled.add(id);
-    stepOther(id, booking, state, false);
-  }
   for (const [, queue] of waitQueues.allQueues()) {
     for (const entry of [...queue]) {
       const booking = bookings.get(entry.actorId);
