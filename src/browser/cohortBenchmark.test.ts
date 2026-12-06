@@ -16,7 +16,7 @@ const read = (file: string) => readFile(path.join(root, "examples/small-town", f
 const [example, town] = await Promise.all([read("Simfile"), read("town.geojson")]);
 const files = { "./town.geojson": town };
 const MEMBERS = 5000, TICKS = 1440;
-const BUDGET = { sourceBytes: 8 * 1024, meanMs: 30, steadyPeakMs: 400, peakMs: 1500, liveHeapMB: 250, eventsPerTick: 60 };
+const BUDGET = { sourceBytes: 8 * 1024, meanMs: 30, medianMs: 8, steadyPeakMs: 400, peakMs: 1500, liveHeapMB: 250, eventsPerTick: 60 };
 
 describe("cohort benchmark budget", () => {
   it(`runs ${MEMBERS} members through a full day in the browser within budget, far under the source cap`, () => {
@@ -36,6 +36,8 @@ describe("cohort benchmark budget", () => {
     const liveHeapMB = process.memoryUsage().heapUsed / 1e6;
     assert.equal(resting, MEMBERS, "at 05:00 every member is at rest, held only as a count");
     assert.ok(summary.meanMs < BUDGET.meanMs, `mean ${summary.meanMs} ms per tick`);
+    // Most ticks wake only the few members something is due for.
+    assert.ok(summary.medianMs < BUDGET.medianMs, `median ${summary.medianMs} ms per tick`);
     assert.ok(summary.steadyPeakMs < BUDGET.steadyPeakMs, `peak after tick 0 ${summary.steadyPeakMs} ms`);
     assert.ok(summary.peakMs < BUDGET.peakMs, `peak ${summary.peakMs} ms at tick ${summary.peakTick}`);
     assert.ok(liveHeapMB < BUDGET.liveHeapMB, `${liveHeapMB} MB heap`);
