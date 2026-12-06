@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { writeRunRecord } from "../runtime/run-record.js";
 import { loadTramStreet } from "../schema/map.test-helper.js";
 import { parseSimfileSource } from "../schema/parse.js";
-import { loadTraceRunReplay } from "./traceRunReplay.js";
+import { buildTraceRunTimeline, buildTraceRunTimelineFromLines, loadTraceRunReplay, readLedgerLines } from "./traceRunReplay.js";
 import { discoverWorkspace } from "./workspaceDiscovery.js";
 
 
@@ -41,5 +41,29 @@ describe("local trace runs in the console", () => {
 
   it("ignores directories that are not runs", async () => {
     assert.equal(await loadTraceRunReplay(os.tmpdir()), null);
+  });
+
+  it("reads a ledger line by line, lazily, and builds the same timeline as from whole text", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "simfile-trace-lines-"));
+    try {
+      const file = path.join(root, "ledger.jsonl");
+      await writeFile(file, '{"a":1}\r\n\n{"a":2}\n{"a":3}');
+      const lines: string[] = [];
+      for await (const line of readLedgerLines(file)) {
+        lines.push(line);
+        if (lines.length === 2) break;
+      }
+      assert.deepEqual(lines, ['{"a":1}', '{"a":2}']);
+
+      const { files, path: examplePath, source: sourceText } = await loadTramStreet();
+      const { simfile } = parseSimfileSource(sourceText, { files });
+      const outDir = path.join(root, "run");
+      await writeRunRecord({ outDir, runId: "tram-1", seed: "tram-street-1", simfile, sourcePath: examplePath, sourceText, ticks: 10 });
+      const ledger = path.join(outDir, "ledger.jsonl");
+      const streamed = await buildTraceRunTimelineFromLines("tram-1", readLedgerLines(ledger));
+      assert.deepEqual(streamed, buildTraceRunTimeline("tram-1", await readFile(ledger, "utf8")));
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 });

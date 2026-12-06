@@ -198,7 +198,10 @@ button.hud-pill:hover { background: rgba(255, 255, 255, 0.07); color: var(--ink)
 .cause-title { margin: 0; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .cause-title b { font-weight: 560; }
 .cause-text { color: var(--sub); }
-.cause-chain { margin: 0; overflow: hidden; color: var(--accent-hi); font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.cause-chain { margin: 0; max-height: 9.5em; overflow: auto; color: var(--accent-hi); font: 11px var(--mono); }
+.cause-tree { margin: 0; padding: 0 0 0 14px; list-style: none; }
+.cause-label + .cause-tree { display: inline-block; vertical-align: top; padding-left: 0; }
+.cause-gap { color: var(--faint); }
 .cause-label { color: var(--accent); }
 .cause-none { color: var(--faint); }
 @media (max-width: 680px) { .stage-hud-br .hud-legend { display: none; } }

@@ -1,4 +1,5 @@
 import type { TimelineEvent } from "../store/timeline.js";
+import { causeGapNote, causeTree, type CauseNode, type CauseTreeOptions } from "../../../src/cause-tree/causeTree.js";
 import { recordedTickOf } from "./variableModel.js";
 
 /** One recorded happening placed on the world clock. */
@@ -82,29 +83,40 @@ export interface CauseLink {
   readonly type: string;
 }
 
+/** One cause and the causes behind it; `note` says what the branch leaves out. */
+export interface CauseBranch {
+  readonly children: readonly CauseBranch[];
+  readonly link: CauseLink;
+  readonly note?: string;
+}
+
+/** The causes behind an event; `note` says what the event's own list leaves out. */
+export interface CauseForest {
+  readonly branches: readonly CauseBranch[];
+  readonly note?: string;
+}
+
 /**
- * The recorded cause chain of an event: its first named cause, that cause's
- * first cause, and so on. Only real event ids are followed; a cause the
- * record does not contain ends the chain.
+ * Every recorded cause of an event, siblings included, and the causes behind
+ * each (the shared traversal the site's panel uses too). Only real event ids
+ * are followed; a branch cut by the limits or naming an id the record does not
+ * contain carries a note instead of vanishing.
  */
-export const causeChain = <T extends { readonly causes?: readonly string[] }>(
+export const causeBranches = <T extends { readonly causes?: readonly string[] }>(
   startId: string,
   byId: ReadonlyMap<string, T>,
   describe: (event: T, id: string) => CauseLink,
-  depth = 4,
-): CauseLink[] => {
-  const chain: CauseLink[] = [];
-  const seen = new Set<string>([startId]);
+  options: CauseTreeOptions = { maxDepth: 4, maxNodes: 12 },
+): CauseForest => {
   const start = byId.get(startId);
-  let current: T | undefined = start;
-  while (current && chain.length < depth) {
-    const next: string | undefined = current.causes?.find((id) => byId.has(id) && !seen.has(id));
-    if (next === undefined) break;
-    seen.add(next);
-    current = byId.get(next);
-    if (current) chain.push(describe(current, next));
-  }
-  return chain;
+  if (!start) return { branches: [] };
+  const convert = (node: CauseNode<T>): CauseBranch => {
+    const note = causeGapNote(node);
+    return { children: node.children.map(convert), link: describe(node.event, node.id!), ...(note ? { note } : {}) };
+  };
+  const root = causeTree(start, startId, byId, (event) => event.causes, options);
+  const note = causeGapNote(root);
+  return { branches: root.children.map(convert), ...(note ? { note } : {}) };
 };
 
 /** The latest event at or before `cursor` that is activity rather than a clock mark. */

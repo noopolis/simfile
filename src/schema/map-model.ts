@@ -55,6 +55,8 @@ export interface MapPoint {
   readonly name?: string;
   readonly at: readonly [number, number, number];
   readonly heading?: number;
+  /** A presentation hint (home, library, cafe...): the engine ignores it, viewers may read it. */
+  readonly use?: string;
   readonly origin: IssuePath;
 }
 

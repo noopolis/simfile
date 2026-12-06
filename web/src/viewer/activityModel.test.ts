@@ -5,7 +5,7 @@ import type { TimelineEvent } from "../store/timeline.js";
 import {
   activityBuckets,
   bucketIndexAt,
-  causeChain,
+  causeBranches,
   latestActivityIndex,
   timelineActivity,
   timelineEventTicks,
@@ -50,7 +50,20 @@ describe("activity strip model", () => {
     const fired = event(3, "rule.fired", {}, ["e0", "missing"]);
     const clock = event(0, "clock.sync", {}, ["e5"]);
     const byId = new Map([["e5", left], ["e3", fired], ["e0", clock]]);
-    const chain = causeChain("e5", byId, (item, id) => ({ id, type: item.type }));
-    assert.deepEqual(chain.map((link) => link.type), ["rule.fired", "clock.sync"]);
+    const { branches } = causeBranches("e5", byId, (item, id) => ({ id, type: item.type }));
+    assert.deepEqual(branches.map((branch) => branch.link.type), ["rule.fired"]);
+    assert.deepEqual(branches[0]!.children.map((branch) => branch.link.type), ["clock.sync"]);
+    assert.equal(branches[0]!.note, "1 cause not in the record");
+  });
+
+  it("shows every sibling cause of a planner-assisted departure and marks what it cannot show", () => {
+    const left = event(9, "presence.left", {}, ["e2", "e4", "e6", "gone"]);
+    const byId = new Map([["e9", left], ["e2", event(2, "rule.fired")], ["e4", event(4, "instrument.answered", {}, ["e1"])], ["e1", event(1, "instrument.published")], ["e6", event(6, "clock.sync")]]);
+    const forest = causeBranches("e9", byId, (item, id) => ({ id, type: item.type }));
+    assert.deepEqual(forest.branches.map((branch) => branch.link.type), ["rule.fired", "instrument.answered", "clock.sync"]);
+    assert.deepEqual(forest.branches[1]!.children.map((branch) => branch.link.type), ["instrument.published"]);
+    assert.equal(forest.note, "1 cause not in the record");
+    const cut = causeBranches("e9", byId, (item, id) => ({ id, type: item.type }), { maxDepth: 1 });
+    assert.equal(cut.branches[1]!.note, "1 more cause not followed");
   });
 });

@@ -1,7 +1,7 @@
 // What the drawing needs from the Simfile, read with the engine's own parser (which
 // lowers its map): the walkable network, the service lines, the bodies and where each place
 // is, plus the city plan the console draws, built by the same code the console uses.
-import { parseSimfileSource, readSimfileStreetNames } from '../../../../../src/schema/parse.ts';
+import { parseSimfileSource, readSimfilePlaceUses, readSimfileStreetNames } from '../../../../../src/schema/parse.ts';
 import { buildViewerPlan } from '../../../../../src/runtime/viewer-plan.ts';
 import { placeSpotNodes } from '../../../../../src/runtime/place-spots.ts';
 import { trackPath, type PlanMapInput, type TrackPath } from '../../../../../src/plan-map/index.ts';
@@ -65,7 +65,7 @@ export const readGeometry = (source: string, files: Record<string, string> = {})
 
   const xs = [...nodes.map((n) => n[0]), ...lines.flatMap((l) => l.stops.flatMap((s) => s.path.map((p) => p[0])))];
   const zs = [...nodes.map((n) => n[2]), ...lines.flatMap((l) => l.stops.flatMap((s) => s.path.map((p) => p[2])))];
-  const plan: PlanMapInput = buildViewerPlan(simfile, readSimfileStreetNames(source, { files }))
+  const plan: PlanMapInput = buildViewerPlan(simfile, readSimfileStreetNames(source, { files }), readSimfilePlaceUses(source, { files }))
     ?? { links: [], lines: [], nodes: [], places: [] };
   const tracks = Object.fromEntries(plan.lines.map((line) => [line.id, trackPath(line.track)]));
   return {

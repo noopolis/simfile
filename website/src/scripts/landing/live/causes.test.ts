@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RuntimeTraceEvent } from 'simfile/browser';
-import { causeChain, clockText, describeEvent, ruleInputs } from './causes.ts';
+import { causeChain, causeTreeOf, clockText, describeEvent, ruleInputs } from './causes.ts';
 
 const event = (id: number, kind: string, causes: number[], extra: Partial<RuntimeTraceEvent> = {}): RuntimeTraceEvent => ({
   event_id: `simfile:live:${id}`, kind, cause_event_ids: causes.map((c) => `simfile:live:${c}`), ...extra,
@@ -23,6 +23,16 @@ test('stops at a cause id it has not seen, and never repeats an event', () => {
   assert.equal(causeChain(orphan, byId).length, 1);
   const loop = event(41, 'rule.fired', [41]);
   assert.equal(causeChain(loop, new Map([[loop.event_id!, loop]])).length, 1);
+});
+
+test('follows every sibling cause of a departure and marks a cause the record lacks', () => {
+  const answered = event(37, 'instrument.answered', [34]);
+  const planned = event(38, 'presence.left', [35, 37, 99], { actor: 'cy' });
+  const all = new Map([tick, fired, left, answered, planned].map((e) => [e.event_id!, e]));
+  assert.deepEqual(causeChain(planned, all).map((s) => [s.event.kind, s.depth]),
+    [['presence.left', 0], ['rule.fired', 1], ['clock.sync', 2], ['instrument.answered', 1]]);
+  assert.equal(causeTreeOf(planned, all).withheld, 1);
+  assert.equal(causeTreeOf(planned, all, 1).children[0]!.truncated, 1);
 });
 
 test('describes events in plain words', () => {

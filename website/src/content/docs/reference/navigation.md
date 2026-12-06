@@ -93,7 +93,12 @@ coordinate system (`crs`), or whose positions all fit within one unit and look
 like longitude and latitude, is refused: convert it to local metres first.
 
 - A `Point` feature is a point. Its `id` property is the id the Simfile uses;
-  it may carry `heading` (degrees) and a human `name`.
+  it may carry `heading` (degrees) and a human `name`, and a presentation-only
+  `use` hint (`home`, `library`, `cafe`, `works`, `market`, `park` or any text).
+  The engine ignores `use`; a viewer may read it to draw a place's plan. A place
+  takes the `use` of the point it stands at (its `at`), else of a point named
+  like it (`oak` or `oak-1`); with no `use`, or one the viewer does not know, it
+  draws a neutral plan. A place's name never decides how it is drawn.
 - A `LineString` feature is a way through its coordinates. Its optional
   properties are `name`, `section`, `lanes`, `width`, `oneway`, `bridge` and
   `tunnel`. It is two-way unless `oneway` is `true`, `yes` or `1` (coordinate

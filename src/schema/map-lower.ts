@@ -226,3 +226,22 @@ export const mapStreetNames = (document: unknown, files?: SimfileFiles): MapStre
     return [{ name: way.name, points: [at(way.hops[0]!.from), ...way.hops.map((hop) => at(hop.to))] }];
   });
 };
+
+/**
+ * The presentation hint (`use`) a map file gives each place, for viewers that draw places
+ * differently. A place takes the hint of the point it stands at, else of a point named like
+ * it (`oak` or `oak-1`). The engine never sees hints; this reads them beside the lowering.
+ */
+export const mapPlaceUses = (document: unknown, files?: SimfileFiles): Record<string, string> => {
+  if (!isRecord(document) || document.map === undefined || !isRecord(document.places)) return {};
+  const points = readMapSource(document.map, files).points;
+  const uses: Record<string, string> = {};
+  for (const [id, place] of Object.entries(document.places)) {
+    const at = isRecord(place) && typeof place.at === "string" ? place.at : undefined;
+    const own = new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(-\\d+)?$`, "u");
+    const found = points.find((point) => point.use !== undefined && point.name !== undefined && point.name === at)
+      ?? points.find((point) => point.use !== undefined && point.name !== undefined && own.test(point.name));
+    if (found?.use !== undefined) uses[id] = found.use;
+  }
+  return uses;
+};
