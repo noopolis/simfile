@@ -21,6 +21,8 @@ export interface LightWorldInput {
   readonly roomPaths: readonly RoomPath[];
   readonly roomScale: number;
   readonly rooms: readonly RoomGeometry[];
+  /** Run seed for viewer-only on-demand crowd placement. */
+  readonly seed?: string;
   readonly spatialSamples: readonly ViewerSpatialSample[];
   readonly tickDurationMs: number;
 }
@@ -84,6 +86,10 @@ export interface LightBody {
 export interface LightFrame {
   readonly actors: readonly LightActor[];
   readonly bodies: readonly LightBody[];
+  /** Read-only crowd counts at this tick, for viewer-only on-demand placement. */
+  readonly crowd?: { readonly at: Readonly<Record<string, number>>; readonly travelling: number };
+  readonly crowdSeed?: string;
+  readonly crowdTick?: number;
   /** Occupant count per place id at this tick. */
   readonly occupancy: ReadonlyMap<string, number>;
 }
@@ -261,7 +267,8 @@ export const placeLightFrame = (
     const sampled = sample?.occupancy[place.id];
     const inside = loose.filter((actor) => !actor.moving
       && Math.abs(actor.x - place.x) <= place.halfW && Math.abs(actor.y - place.y) <= place.halfH).length;
-    occupancy.set(place.id, sampled !== undefined ? sampled.length : roster.length + inside);
+    const crowdAt = sample?.crowd?.at[place.id] ?? 0;
+    occupancy.set(place.id, (sampled !== undefined ? sampled.length : roster.length + inside) + crowdAt);
   }
   actors.push(...loose);
 
@@ -278,7 +285,12 @@ export const placeLightFrame = (
       y: object.position[1],
     });
   }
-  return { actors, bodies, occupancy };
+  return {
+    actors,
+    bodies,
+    ...(sample?.crowd ? { crowd: sample.crowd, crowdSeed: input.seed ?? "", crowdTick: tick } : {}),
+    occupancy,
+  };
 };
 
 /** True when the world has anything to place on a map: places, streets or sampled objects. */

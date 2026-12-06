@@ -4,6 +4,7 @@ import {
   type LabelInk, type LabelRequest, type Point, type WalkerState,
 } from "../../../../src/plan-map/index.js";
 import { toScreen } from "./lightCamera.js";
+import { placeVisibleCrowd, visibleWorldBounds } from "./crowdPlacement.js";
 import type { LightDrawInput } from "./lightDraw.js";
 import type { LightHitTargets } from "./lightHitTest.js";
 import type { PlanLayer } from "./planScene.js";
@@ -128,6 +129,28 @@ export const drawPlanMoment = (ctx: CanvasRenderingContext2D, input: LightDrawIn
 
   const count = frame.actors.length;
   const radius = Math.max(2.2, Math.min(4.5, camera.scale * 0.5)) * agentScale;
+  // Viewer-only on-demand placement for crowd counts currently inside the camera bounds.
+  if (frame.crowd) {
+    const visible = placeVisibleCrowd({
+      bounds: visibleWorldBounds(camera, viewport),
+      crowd: frame.crowd,
+      links: plan.streetSegments,
+      places: scene.places,
+      planPlaces: plan.planPlaces,
+      recordedMoving: frame.actors.filter((actor) => actor.moving || actor.waiting).length,
+      seed: frame.crowdSeed ?? "",
+      tick: frame.crowdTick ?? 0,
+    });
+    if (visible.count > 0) {
+      const crowdXY = new Float64Array(visible.count * 2);
+      for (let i = 0; i < visible.count; i += 1) {
+        const [sx, sy] = toScreen(camera, visible.xy[i * 2]!, visible.xy[i * 2 + 1]!);
+        crowdXY[i * 2] = sx;
+        crowdXY[i * 2 + 1] = sy;
+      }
+      drawWalkers(ctx, crowdXY, visible.states, Math.max(1.8, radius * 0.8));
+    }
+  }
   const actorXY = new Float64Array(count * 2);
   const states: WalkerState[] = [];
   frame.actors.forEach((actor, index) => {

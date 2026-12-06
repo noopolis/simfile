@@ -232,6 +232,15 @@ export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): View
 export const buildViewerSpatialSamples = (simfile: Simfile, trace: RuntimeTrace): ViewerSpatialSample[] => {
   if (Object.keys(simfile.places).length === 0) return [];
   return trace.samples.map((sample) => ({
+    ...(sample.crowd === undefined ? {} : {
+      crowd: {
+        at: Object.fromEntries(Object.entries(sample.crowd.at).map(([place, count]) => [
+          spatialRoomId(simfile, place),
+          count
+        ])),
+        travelling: sample.crowd.travelling
+      }
+    }),
     occupancy: Object.fromEntries(Object.entries(sample.occupancy).map(([place, agents]) => [
       spatialRoomId(simfile, place),
       [...agents]
