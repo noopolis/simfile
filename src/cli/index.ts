@@ -6,6 +6,7 @@ import { runObserveCommand } from "../observe/observeCommand.js";
 import { runViewCommand } from "../view/index.js";
 import type { LinkedComposedRunCommand } from "./composedRunCommand.js";
 import { formatCliError, simfileCliUsage } from "./cliShared.js";
+import { runMigrateCommand } from "./migrateCommand.js";
 import { runRecoverCli } from "./recover.js";
 import { runSimfileCommand } from "./runCommand.js";
 import { runValidateCommand } from "./validateCommand.js";
@@ -21,6 +22,7 @@ export const runCli = async (
     return command === undefined ? 1 : 0;
   }
   if (command === "validate") return runValidateCommand(rest);
+  if (command === "migrate") return runMigrateCommand(rest);
   if (command === "run") return runSimfileCommand(rest, dependencies);
   if (command === "verify-streams") return runVerifyStreamsCommand(rest);
   if (command === "recover") {

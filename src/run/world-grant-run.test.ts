@@ -319,7 +319,7 @@ test("a declared typo against an exported surface fails the run and aborts its r
   assert.notEqual(result.code, 0);
   assert.match(
     result.stderr,
-    /world\.grants\.alpha\.senses\[0\] is not declared by the checked world surface/u
+    /actors\.alpha\.senses sense:\S+ is not declared by the checked world surface/u
   );
   await assert.rejects(() => access(project.out), { code: "ENOENT" });
   await assert.rejects(

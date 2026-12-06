@@ -1,14 +1,14 @@
 ---
 title: Simfile Schema
-description: The exact Simfile v0.1 world schema accepted by the current validator and kernel.
+description: The exact Simfile 0.2 world schema accepted by the current validator and kernel, and how 0.1 files still read.
 ---
 
-Simfile v0.1 is a strict, genre-neutral YAML or JSON schema. Unknown keys are rejected. IDs name authored concepts; the schema never assigns domain meaning to them.
+Simfile 0.2 is a strict, genre-neutral YAML or JSON schema. Unknown keys are rejected. IDs name authored concepts; the schema never assigns domain meaning to them.
 
 ## Minimal file
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: tiny-world
 
 clock:
@@ -22,7 +22,7 @@ clock:
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `simfile_version` | yes | Exactly `"0.1"`. |
+| `simfile_version` | yes | `"0.2"`. `"0.1"` files still read; see [versions](#versions). |
 | `name` | yes | A Simfile identifier. |
 | `spawnfile` | no | Project-relative Spawnfile link. Validation and explicit local runs retain it without resolving or starting Spawnfile; a default linked run resolves it and delegates lifecycle through Spawnfile when the project binding and operator prerequisites exist. |
 | `clock` | yes | Run seed, tick duration, optional simulation rate and phases. |
@@ -34,20 +34,69 @@ clock:
 | `bodies` | no | Map of body ID to a physical body. See [movement](/reference/navigation#parking-stalls). |
 | `presence` | no | Map of agent ID to its initial place; defaults to `{}`. |
 | `movement` | no | `walk_speed`, the default speed of walks derived from the map. See [walks without routes](/reference/navigation#walks-without-routes). |
-| `actors` | no | Map of actor ID to its walking speed, policy, grants and goals. See [actors and goals](/reference/goals). |
+| `access` | no | Map of access set ID to `{senses, affordances}`, named by actors and cohorts. See [access](#access). |
+| `actors` | no | Map of actor ID to its walking speed, policy, access, senses, affordances, entity and goals. See [actors and goals](/reference/goals). |
 | `policies` | no | Map of policy ID to a built-in policy (`goal_seeker`). See [actors and goals](/reference/goals#the-goal_seeker-policy). |
 | `instruments` | no | Map of instrument ID to a world service actors read as a sense (`route_planner`). See [route planners](/reference/goals#route-planners). |
 | `cohorts` | no | Map of cohort ID to a group with a count, drawn from the seed: no member is written in the file. See [cohorts](/reference/goals#cohorts). |
 | `variables` | no | Map of variable ID to variable record; defaults to `{}`. |
 | `generators` | no | Map of generator ID to generator record; defaults to `{}`. |
 | `rules` | no | Map of rule ID to rule record; defaults to `{}`. |
-| `world` | no | World identity and participant grants for an authored sidecar. |
+| `world` | no | `{id}`: the world's identity for an authored sidecar. Its participants are the actors with an `entity`. |
 | `world_sidecar` | no | Trusted project-relative binding and composer modules for linked composition. |
 | `dynamics` | no | Project-relative deterministic dynamics provider and JSON configuration. |
 | `ledger` | no | Ledger store configuration. |
 | `telemetry` | no | Snapshot sampling configuration. |
 | `markers` | no | Map of marker ID to marker record; defaults to `{}`. |
 | `probes` | no | Map of probe ID to probe record; defaults to `{}`. |
+
+## Access
+
+Every sense and affordance anyone holds is written in one place: on an actor or
+a cohort. `access` names sets of them, so a shared set is written once.
+
+```yaml
+access:
+  commuter: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+actors:
+  analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }
+  cy: { policy: commuter, access: commuter, goals: [{ at: works, by: "09:00" }] }
+cohorts:
+  residents: { count: 800, policy: commuter, access: commuter, anchors: { home: [oak] }, goals: [{ at: works, by: "09:00" }] }
+```
+
+| Key | On | Value |
+| --- | --- | --- |
+| `access.<id>` | top level | `{senses?, affordances?}`, each a list of unique references. Unknown keys are rejected. |
+| `access` | actor, cohort | The name of an access set. An unknown name is an error. |
+| `senses`, `affordances` | actor, cohort | References it holds besides its access set. They add to the set. |
+| `entity` | actor | A local `entity:<id>`. The world server seats this actor as a participant; the world must declare an `id`. |
+
+The goal engine serves its own references: `sense:agenda`, `sense:here`,
+`sense:instrument/<id>` and `affordance:go`. Every other `sense:<id>` and
+`affordance:<id>` is a world-surface resource, served by the world server to an
+actor with an `entity` and checked against the world surface when it binds. An
+actor without an entity cannot hold one, and a cohort never does. An agent
+(`policy: agent`) with a `presence` has a body the goal engine moves; one
+without a presence is a mind the world server seats, needs an `entity`, and
+holds no goals.
+
+## Versions
+
+| Version | Status |
+| --- | --- |
+| `"0.2"` | Current. The [changelog](https://github.com/noopolis/simfile/blob/main/CHANGELOG.md) lists every key it holds. |
+| `"0.1"` | Still read. It is lowered to 0.2 as it is read; trace worlds run to the same bytes as before (dynamics worlds seal the installed package's type surface into their provider build receipt). |
+
+A 0.1 file writes grants in two places: `grants: {senses, affordances}` on an
+actor or cohort, and `world.grants.<id>: {entity, senses, affordances}`. Read as
+0.2, an actor's or cohort's `grants` become its own `senses` and
+`affordances`; grants two or more holders share through a YAML anchor become an
+`access` set named after the anchor; and each `world.grants.<id>` becomes the
+actor `<id>` with that `entity`, adding its senses and affordances to the
+actor's own (with `policy: agent` when it has no policy and no presence). A
+0.1 file may not use 0.2 keys, and a 0.2 file may not use `grants`.
+[`simfile migrate`](/reference/cli#simfile-migrate) rewrites a 0.1 file as 0.2.
 
 ## Map
 

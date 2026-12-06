@@ -1,0 +1,99 @@
+# Changelog
+
+This file records changes to the Simfile language, the `simfile_version` a
+file declares. Package releases follow their own numbers.
+
+## Simfile 0.2
+
+0.2 names the language as it now is, and gives every permission one place.
+Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads
+it, and an existing 0.1 trace world runs to the same bytes as before (dynamics
+worlds seal the installed package's `simfile/dynamics` type surface into their
+provider build receipt and closure digest).
+`simfile migrate <file>` rewrites a 0.1 file as 0.2, and `--check` fails in CI
+while a file still needs it.
+
+### One permission place
+
+- Every sense and affordance anyone holds is written on an actor or a cohort.
+  AI agents are actors too: `policy: agent`, with an `entity` when the world
+  server seats them.
+- `access` (top level) names permission sets: `{ senses, affordances }`.
+  An actor or a cohort names one with `access: <name>`; `senses` and
+  `affordances` written on it add to that set. Unknown keys and unknown set
+  names are refused. Access sets replace YAML anchors for shared grants.
+- `actors.<id>.entity` seats an actor in the world server. Its world-surface
+  senses and affordances (every reference but the engine's own
+  `sense:agenda`, `sense:here`, `sense:instrument/<id>` and `affordance:go`)
+  are served there; an actor without an entity cannot hold one, and a cohort
+  never does.
+- An agent with a presence has a body the goal engine moves; an agent without
+  one is a mind the world server seats, and holds no goals.
+- Removed: `world.grants` (`world` is now only its `id`), and the `grants` key
+  on actors and cohorts. The world server, MCP observe and act, run records,
+  observe reports and the goal engine all read the actors.
+
+```yaml
+simfile_version: "0.2"
+access:
+  commuter: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+actors:
+  analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }
+  cy: { policy: commuter, access: commuter, goals: [{ at: works, by: "09:00" }] }
+cohorts:
+  residents: { count: 800, policy: commuter, access: commuter }
+```
+
+### How 0.1 reads as 0.2
+
+- An actor's or cohort's `grants: { senses, affordances }` becomes its own
+  `senses` and `affordances`. Grants that two or more holders share through a
+  YAML anchor become an `access` set named after the anchor.
+- Each `world.grants.<id>` becomes the actor `<id>` with that `entity`, its
+  senses and affordances added to the actor's own. A participant with no policy
+  and no presence gets `policy: agent`.
+- A 0.1 file may not use 0.2 keys; a 0.2 file may not use `grants`.
+- A run record keeps the version its source declared.
+
+### JavaScript API changes
+
+- Removed: `parsed.simfile.world.grants` (`parsed.simfile.world` holds only
+  `id`), `simfileWorldGrantSchema`, `SimfileActorGrants`, and
+  `actorGrantsSchema`.
+- Use `worldAccess(parsed.simfile)` (and `worldParticipants(parsed.simfile)`)
+  for world-server participant grants, and `holderGrants()`, `engineGrants()`,
+  and `simfileAccessSetSchema` for actor and cohort permissions.
+
+### Keys added under 0.1, now part of 0.2
+
+Each of these first shipped while files still said `"0.1"`:
+
+- `map`: named points and ways, inline or as a GeoJSON file beside the
+  Simfile, lowered to `navigation`; map places may carry a presentation `use`
+  hint, and ways a `name`.
+- `places.<id>.at`, `movement.walk_speed` and walks derived from the map
+  without routes.
+- `navigation` (nodes, links, sections, changes, foot spacing, single-file
+  sections, `foot_detail`, `foot_interest`, `trip_detail`), `services` with
+  stops, terminals, capacity and hours, `bodies`, and route `walk`, `ride`
+  and `clearance` courses.
+- `actors` with `walk_speed`, `policy` and `goals` (`at`, `by`, `early`,
+  `late`, `give_up`, `not_before`, `days`, `stay`, `takes`, `through`).
+- `policies` with the built-in `goal_seeker` (`estimate`, `planner`,
+  `margin`, `learn`, `modes`, `replan`).
+- `instruments` with the `route_planner` kind.
+- `cohorts`: a count, a seed, a start anchor, bounded `params`, weighted
+  anchors and goals with spreads; member ids `<cohort>.<index>`.
+- `markov` generators, and `normal` and `exponential` draws with expression
+  parameters.
+- `meta`, `dynamics`, `world` and `world_sidecar`.
+- Goal, instrument and travel events (`goal.met`, `goal.late`,
+  `goal.missed`, `instrument.published`, `instrument.answered`,
+  `presence.rerouted`, `service.boarded`, `service.alighted`,
+  `navigation.closed`, `navigation.opened`) for rules and probes.
+
+## Simfile 0.1
+
+The kernel: `clock`, `places`, `presence`, `routes`, `variables`,
+`generators`, `rules`, `markers`, `probes`, `ledger`, `telemetry` and the
+`spawnfile` pointer.

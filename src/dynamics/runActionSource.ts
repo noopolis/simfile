@@ -184,7 +184,7 @@ export const parseDynamicsRunActionSourceDeclaration = (
   for (const participant of participants) {
     if (!declaredParticipants.has(participant)) {
       throw new Error(
-        `dynamics run action source participant ${participant} is not declared in world.grants`
+        `dynamics run action source participant ${participant} is not a world participant (an actor with an entity)`
       );
     }
   }

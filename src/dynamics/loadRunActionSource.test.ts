@@ -13,16 +13,8 @@ import {
 
 const withGrants = (simfile: Simfile): Simfile => ({
   ...simfile,
-  world: {
-    id: "counter" as NonNullable<Simfile["world"]>["id"],
-    grants: {
-      blue: {
-        entity: "entity:blue",
-        senses: [],
-        affordances: []
-      }
-    }
-  } as unknown as NonNullable<Simfile["world"]>
+  world: { id: "counter" as NonNullable<Simfile["world"]>["id"] } as NonNullable<Simfile["world"]>,
+  actors: { blue: { policy: "agent", entity: "entity:blue" as never } }
 });
 
 const sourceExport = (body: string): string => `
@@ -154,7 +146,7 @@ test("rejects source participants when world grants are absent", async (t) => {
   });
   await assert.rejects(
     loadDynamicsRunActionSource(project.simfile, project.options),
-    /not declared in world\.grants/u
+    /not a world participant/u
   );
   await assertPathMissing(path.join(project.scratchRoot, "dynamics"));
 });

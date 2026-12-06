@@ -1,5 +1,6 @@
 import { types } from "node:util";
 
+import { worldParticipants } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
 import {
   parseWorldSurfaceDefinition,
@@ -67,7 +68,7 @@ const loadActionSource = (
   if (rawSource === undefined) return undefined;
   return parseDynamicsRunActionSourceDeclaration(
     rawSource,
-    new Set(Object.keys(simfile.world?.grants ?? {}))
+    new Set(worldParticipants(simfile))
   );
 };
 

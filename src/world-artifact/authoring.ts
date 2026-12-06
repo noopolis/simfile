@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { SimfileWorld } from "../schema/model.js";
+import type { SimfileWorldAccess } from "../schema/access.js";
 import {
   compileCapabilityManifests,
   type CapabilityManifestArtifact,
@@ -75,7 +75,7 @@ export const createWorldSidecarAuthoringBinding = (
 export interface CompileAuthoredWorldCapabilitiesInput {
   readonly run_id: string;
   readonly world_instance_id: string;
-  readonly world: SimfileWorld;
+  readonly world: SimfileWorldAccess;
   readonly surface_registry: WorldSurfaceRegistry;
   readonly principal_resolver: WorldGrantPrincipalResolver;
 }

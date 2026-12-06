@@ -12,12 +12,18 @@ import { simfileInstrumentsSchema } from "./instruments.js";
 import { simfileCohortsSchema } from "./cohorts.js";
 // Named here so declaration output refers to these types directly, not through the package barrel.
 import type { LocalResourceReference, WorldId } from "../world/addresses.js";
-import { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
+import { simfileAccessSchema, simfileWorldSchema } from "./access.js";
 import { navigationSchema, simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
-export { simfileWorldGrantSchema, simfileWorldSchema } from "./world-grants.js";
+export { simfileAccessSchema, simfileAccessSetSchema, simfileWorldSchema, holderGrants, engineGrants, worldAccess, worldParticipants, isEngineReference } from "./access.js";
+export type { AccessHolder, HolderGrants, SimfileAccessSet, SimfileWorld, SimfileWorldAccess, SimfileWorldGrant } from "./access.js";
 export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
+
+/** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
+export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
+export type SimfileVersion = typeof SIMFILE_VERSIONS[number];
+export const CURRENT_SIMFILE_VERSION: SimfileVersion = "0.2";
 
 const simfileDurationSchema = z.string().regex(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:ms|s|m|h|d|w)$/u, {
   message: "expected duration string (e.g. 20s, 1.5m, 2h)"
@@ -328,13 +334,14 @@ export const simfileProbeSchema = z.object({
 }).strict();
 
 export const simfileSchema = z.object({
-  simfile_version: z.literal("0.1"),
+  simfile_version: z.enum(SIMFILE_VERSIONS),
   name: simfileIdentifierSchema.optional(),
   meta: simfileMetaSchema.optional(),
   spawnfile: z.string().optional(),
   clock: simfileClockSchema,
   places: z.record(simfileIdentifierSchema, simfilePlaceSchema).default({}),
   movement: simfileMovementSchema.optional(),
+  access: simfileAccessSchema.optional(),
   actors: simfileActorsSchema.optional(),
   policies: simfilePoliciesSchema.optional(),
   instruments: simfileInstrumentsSchema.optional(),
@@ -373,5 +380,5 @@ export type SimfilePlace = z.infer<typeof simfilePlaceSchema>; export type Simfi
 export type SimfileGenerator = z.infer<typeof simfileGeneratorSchema>; export type SimfileDynamics = z.infer<typeof simfileDynamicsSchema>;
 export type SimfileRule = z.infer<typeof simfileRuleSchema>; export type SimfileLedger = z.infer<typeof simfileLedgerSchema>;
 export type SimfileProbe = z.infer<typeof simfileProbeSchema>; export type SimfileRuleAction = z.infer<typeof simfileRuleActionSchema>;
-export type SimfileVariable = z.infer<typeof simfileVariableSchema>; export type SimfileWorld = z.infer<typeof simfileWorldSchema>;
-export type SimfileWorldGrant = z.infer<typeof simfileWorldGrantSchema>; export type SimfileWorldSidecar = z.infer<typeof simfileWorldSidecarSchema>;
+export type SimfileVariable = z.infer<typeof simfileVariableSchema>;
+export type SimfileWorldSidecar = z.infer<typeof simfileWorldSidecarSchema>;

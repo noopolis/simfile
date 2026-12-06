@@ -16,13 +16,15 @@ policies:
     margin: 5m
     modes:
       tram: 2
+access:
+  commuter:
+    senses: [sense:agenda, sense:here]
+    affordances: [affordance:go]
 actors:
   hal:
     policy: commuter
     walk_speed: 1.3
-    grants:
-      senses: [sense:agenda, sense:here]
-      affordances: [affordance:go]
+    access: commuter
     goals:
       - at: works
         by: "09:00"
@@ -36,7 +38,9 @@ presence:
 ```
 
 An actor with goals needs a `policy` and a place in `presence` to start
-from. Its walks come from the map at its `walk_speed`
+from. What it may sense and do is written on it, in the one place every
+permission lives: an [`access` set](/reference/simfile#access) it names, and any
+`senses` and `affordances` it adds. Its walks come from the map at its `walk_speed`
 ([walks without routes](/reference/navigation#walks-without-routes)); its rides
 and other declared routes stay available as routes.
 
@@ -48,7 +52,23 @@ and other declared routes stay available as routes.
 | --- | --- |
 | `walk_speed` | Its own walking speed in metres per second, 0.3 to 3. |
 | `policy` | A policy id from `policies`, or `agent` for an external agent. |
-| `grants` | `senses` (`sense:agenda`, `sense:here`, and `sense:instrument/<id>` for a [route planner](#route-planners)) and `affordances` (`affordance:go`) it holds. |
+| `access` | The name of an [access set](/reference/simfile#access) it holds. |
+| `senses` | Senses it holds besides its access set: `sense:agenda`, `sense:here`, `sense:instrument/<id>` for a [route planner](#route-planners), and world-surface senses when it has an `entity`. |
+| `affordances` | Affordances it holds besides its access set: `affordance:go`, and world-surface affordances when it has an `entity`. |
+| `entity` | A local `entity:<id>`: the world server seats this actor, an AI agent's mind, as a participant. |
+
+An AI agent is an actor like any other: `policy: agent`. With a place in
+`presence` it has a body here, holds goals and acts through `go`. Without one it
+is a mind the world server seats through its `entity`, holding only
+world-surface senses and affordances and no goals.
+
+```yaml
+actors:
+  ana: { policy: agent, entity: entity:ana, access: commuter, goals: [{ at: works, by: "09:00" }] }
+  analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }
+presence:
+  ana: home
+```
 | `goals` | A list of goals, in the order it pursues them each day. |
 
 ## Goals
@@ -392,7 +412,7 @@ cohorts:
   residents:
     count: 5000
     policy: commuter
-    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    access: commuter
     params:
       walk_speed: { uniform: [1.1, 1.7] }
       margin: { uniform: [10s, 60s] }
@@ -410,7 +430,7 @@ cohorts:
 | `seed` | The name of its draw streams; defaults to the cohort id. Two cohorts may not share one. |
 | `policy` | A mechanical policy from `policies`; never `agent`. |
 | `start` | The anchor each member is at on day 0; defaults to the first anchor. |
-| `grants` | The senses and affordances every member holds, checked against the policy like an actor's. |
+| `access` | The [access set](/reference/simfile#access) every member holds; `senses` and `affordances` on the cohort add to it. Checked against the policy like an actor's; never a world-surface resource. |
 | `params` | The policy's own parameters, each drawn once per member. |
 | `anchors` | Named places, as a list (equal weights) or a weight per place, drawn once per member. An anchor may not share a place's id. |
 | `goals` | Goals every member holds. `at` is a place, an anchor (each member's own) or weighted places drawn per day; `by`, `not_before` and `stay` may be distributions, drawn per member per day. |

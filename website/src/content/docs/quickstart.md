@@ -30,7 +30,7 @@ for that setup.
 The smallest valid `Simfile` is:
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: tiny-world
 
 clock:

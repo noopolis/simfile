@@ -1,4 +1,4 @@
-import type { SimfileWorld } from "../schema/model.js";
+import type { SimfileWorldAccess } from "../schema/access.js";
 import { parseSimfileIdentifier } from "../schema/identifier.js";
 import type { WorldSurfaceRegistry } from "../world-surface/index.js";
 import {
@@ -65,7 +65,7 @@ const uniqueReferences = (
   const parsed: LocalResourceReference[] = [];
   const seen = new Set<string>();
   for (const [index, value] of references.entries()) {
-    const path = `world.grants.${participant}.${kind}s[${index}]`;
+    const path = `actors.${participant}.${kind}s ${String(value)}`;
     const reference = declaredReference(localReferenceOfKind(value, kind, path), declarations, path);
     if (seen.has(reference)) throw new TypeError(`${path} duplicates a ${kind} grant`);
     seen.add(reference);
@@ -86,7 +86,7 @@ const resolvedReferences = (
  * This is deliberately independent of organization/principal identity binding.
  */
 export const resolveWorldGrants = (
-  world: SimfileWorld,
+  world: SimfileWorldAccess,
   surfaceRegistry: WorldSurfaceRegistry
 ): readonly ResolvedWorldGrant[] => {
   const worldId = parseWorldId(world.id);
@@ -95,7 +95,7 @@ export const resolveWorldGrants = (
 
   for (const participant of Object.keys(grants).map(parseSimfileIdentifier).sort()) {
     const grant = grants[participant]!;
-    const entityPath = `world.grants.${participant}.entity`;
+    const entityPath = `actors.${participant}.entity`;
     const entityReference = declaredReference(
       localReferenceOfKind(grant.entity, "entity", entityPath),
       surfaceRegistry.entities,

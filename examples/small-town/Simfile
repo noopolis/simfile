@@ -1,4 +1,4 @@
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: small-town
 # A small town at the start of the day: forty residents leave their rows for work, the
 # market and the cafe, four named people go about their morning, and two trams run one
@@ -33,13 +33,17 @@ navigation:
 policies:
   commuter: { kind: goal_seeker, margin: 30s, modes: { tram: 2 } }
 
+# What every commuter may sense and do, written once and named by the residents, Dee and Hal.
+access:
+  commuter: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+
 # The residents: forty members drawn from the seed, each with its own home, work, pace,
 # margin and start time. No member is written in the file.
 cohorts:
   residents:
     count: 40
     policy: commuter
-    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    access: commuter
     params:
       walk_speed: { uniform: [1.1, 1.7] }
       margin: { uniform: [10s, 60s] }
@@ -52,8 +56,8 @@ cohorts:
 # Four named people: Dee and Hal commute by tram; Ana and Jo move by rules, as story beats.
 presence: { ana: oak, dee: oak, hal: library, jo: cafe }
 actors:
-  dee: { policy: commuter, grants: &commuter { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: works, by: "00:03" }] }
-  hal: { policy: commuter, grants: *commuter, goals: [{ at: works, by: "00:02" }] }
+  dee: { policy: commuter, access: commuter, goals: [{ at: works, by: "00:03" }] }
+  hal: { policy: commuter, access: commuter, goals: [{ at: works, by: "00:02" }] }
 
 # One way round the ring. Each leg runs along the track to the next stop.
 services:

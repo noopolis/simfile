@@ -92,7 +92,7 @@ reports, and optional patches to the authored world.
    scopes (`room:<network>:<room>`, `team:<team>`, `pair:<a>:<b>`) so ledger
    events join memory scopes directly; the compiler's status subjects use a
    provider-prefixed form (`room:moltnet:<network>:<room>`), and unifying the
-   two grammars is an open question. Use `*_version: "0.1"`, snake_case keys, the shared
+   two grammars is an open question. Use quoted `*_version` strings (`simfile_version: "0.2"`), snake_case keys, the shared
    error taxonomy (`validation_error`, `compile_error`, and related kinds), and
    the same CLI philosophy: thin commands, logic in modules, one primary happy
    path. Since `simfile/` lives inside this workspace, the repository rules
@@ -199,7 +199,7 @@ The first Simfile schema is kernel-only. Domain words below are authored
 values, never schema keys.
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: office-world
 
 spawnfile: ./Spawnfile
@@ -328,7 +328,7 @@ probes:
 The minimum viable world is a clock and nothing else:
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: tiny-world
 
 clock:
@@ -341,6 +341,13 @@ with no organization is a legitimate mechanical fixture (a predator-prey
 demo needs no minds), and it makes the two-fixtures rule easier to satisfy
 honestly. The file grows with world
 richness, never with boilerplate.
+
+Permissions live in one place. Every sense and affordance a participant holds
+is written on its actor or cohort, directly or by naming a shared `access`
+set; an AI agent is an actor with `policy: agent`, and an `entity` when the
+world server seats it. The goal engine, the world server and every record read
+them there, so there is never a second grant table to drift from the first
+(`CHANGELOG.md`, Simfile 0.2).
 
 Two sections are configuration, not primitives, and add no world semantics:
 `markers` configures the tracer (probe support), and `telemetry` plus

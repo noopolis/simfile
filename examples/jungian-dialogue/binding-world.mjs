@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadDynamicsSession } from "simfile/dynamics";
-import { parseSimfileSource } from "simfile/schema";
+import { parseSimfileSource, worldAccess } from "simfile/schema";
 import {
   captureWorldCheckpoint,
   createWorldServiceContract,
@@ -52,7 +52,8 @@ export const loadKernel = async (runId, seed) => {
   const parsed = parseSimfileSource(await readFile(exampleSimfile, "utf8"), {
     path: exampleSimfile,
   });
-  if (parsed.simfile.world === undefined) {
+  const world = worldAccess(parsed.simfile);
+  if (world === undefined) {
     throw new TypeError("jungian dialogue world declaration is missing");
   }
   const session = await loadDynamicsSession(parsed.simfile, {
@@ -64,10 +65,10 @@ export const loadKernel = async (runId, seed) => {
   const runtimeInput = composeWorldRuntimeInput({
     principalResolver, runId, session,
     surfaceRegistry: parseWorldSurfaceDefinition(createWorldSurfaceDefinition()),
-    world: parsed.simfile.world, worldInstanceId,
+    world, worldInstanceId,
   });
   return { checkpoint: captureWorldCheckpoint(createWorldRuntime(runtimeInput)),
-    parsed, runtimeInput, session };
+    parsed, runtimeInput, session, world };
 };
 
 export const replayAdapter = (runId, seed) => Object.freeze({

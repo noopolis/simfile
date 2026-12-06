@@ -1,4 +1,5 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
+import { holderGrants, isEngineActor } from "./access.js";
 import { INSTRUMENT_SENSE_PREFIX, throughPlace, type GoalSeekerPolicy } from "./goals.js";
 import type { Simfile } from "./model.js";
 
@@ -19,7 +20,7 @@ const worldModes = (simfile: Simfile): Set<string> => new Set(["walk",
 export const validateGoals = (simfile: Simfile): string[] => {
   const warnings: string[] = [];
   // In a world whose actors act by go, `walk` is the derived walk's way id. Older worlds keep their routes.
-  const going = Object.values(simfile.actors ?? {}).some((actor) => actor.policy !== undefined);
+  const going = Object.keys(simfile.actors ?? {}).some((id) => isEngineActor(simfile, id));
   if (going && Object.hasOwn(simfile.routes, "walk"))
     throw new Error("route id walk is reserved for the walk derived from the map in a world with policies; give the route another id");
   const modes = worldModes(simfile);
@@ -37,9 +38,10 @@ export const validateGoals = (simfile: Simfile): string[] => {
     if (actor.policy !== undefined && actor.policy !== "agent" && !simfile.policies?.[actor.policy])
       throw new Error(`actor ${id} uses unknown policy ${actor.policy}`);
     if (actor.goals && actor.policy === undefined) throw new Error(`actor ${id} holds goals but has no policy`);
-    if (actor.policy !== undefined && simfile.presence[id] === undefined)
+    if (actor.policy !== undefined && !isEngineActor(simfile, id) && (actor.goals || actor.entity === undefined))
       throw new Error(`actor ${id} has a policy but no presence to start from`);
-    for (const sense of actor.grants?.senses ?? [])
+    const granted = holderGrants(simfile, actor);
+    for (const sense of granted.senses)
       if (sense.startsWith(INSTRUMENT_SENSE_PREFIX) && !simfile.instruments?.[sense.slice(INSTRUMENT_SENSE_PREFIX.length)])
         throw new Error(`actor ${id} is granted ${sense}, but no instrument ${sense.slice(INSTRUMENT_SENSE_PREFIX.length)} is declared`);
     for (const [index, goal] of (actor.goals ?? []).entries()) {
@@ -50,11 +52,10 @@ export const validateGoals = (simfile: Simfile): string[] => {
       const giveUp = goal.give_up === undefined ? DEFAULT_GIVE_UP_SECONDS : parseDurationSeconds(goal.give_up);
       if (giveUp < late) throw new Error(`actor ${id} goal ${index} gives up before it counts as late; give_up must be at least late`);
     }
-    if (actor.policy === "agent" && actor.goals && !actor.grants?.affordances.includes("affordance:go"))
+    if (actor.policy === "agent" && actor.goals && !granted.affordances.includes("affordance:go"))
       warnings.push(`actor "${id}" is an agent with goals but is not granted affordance:go, so it can never act on them`);
     const policy = actor.policy === undefined || actor.policy === "agent" ? undefined : simfile.policies?.[actor.policy];
     if (!policy) continue;
-    const granted = actor.grants ?? { senses: [], affordances: [] };
     const needs = policyNeeds(policy);
     for (const sense of needs.senses)
       if (!(granted.senses as readonly string[]).includes(sense)) throw new Error(`policy ${actor.policy} reads ${sense}, which actor ${id} is not granted`);

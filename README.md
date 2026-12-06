@@ -12,7 +12,7 @@
 
 Write a world in one file: its clock, rules, places, transport and crowds. Simfile runs it. The mechanics repeat exactly from a seed, every event lists the events that caused it, and probes measure the run from outside.
 
-Anything in a world can sense and act. The world's `grants` give each participant its senses and affordances, so it sees only what its senses give it: an observer program (ants, cells, flocks or evolved circuits written in Observerfile), a mechanical body, or a [Spawnfile](https://spawnfile.com) team of AI agents, whose decisions are recorded with the run, not repeated.
+Anything in a world can sense and act. Each actor holds its senses and affordances in one place, so it sees only what its senses give it: an observer program (ants, cells, flocks or evolved circuits written in Observerfile), a mechanical body, or a [Spawnfile](https://spawnfile.com) team of AI agents, whose decisions are recorded with the run, not repeated.
 
 ## Try it
 
@@ -49,6 +49,8 @@ movement: { walk_speed: 1.55 }   # metres per second
 
 A walk needs no route: it takes the shortest way from where a walker stands to the place's point, at the walker's speed. Simfile derives the tram's course along its track, curves included, and lowers the map to the navigation network the engine runs. A small map can also be written inline. See [maps](https://simfile.org/reference/navigation/#maps).
 
+[`examples/ants`](examples/ants/README.md) is the same language with no town in it: sixty desert ants forage from one nest, each holding goals (a food source, then home) and leaving by its own estimate.
+
 Run it again and the ledger is byte for byte the same. Add `--seed another-seed` and the market fills at a different tick. The same file runs live on [simfile.org](https://simfile.org), in the browser, through `simfile/browser`.
 
 ## What you get
@@ -59,6 +61,7 @@ Run it again and the ledger is byte for byte the same. Add `--seed another-seed`
 - **Measurement from outside:** probes score a run; `simfile observe` rebuilds causal chains from a sealed run.
 - **Movement:** walkers keep their distance, trams and buses keep timetables, closures force detours.
 - **Goals:** actors hold a place and a time and decide when to leave, by built-in policy or as agents, with the same senses and acts.
+- **One permission place:** every sense and affordance is written on an actor or a cohort, or in a named `access` set it shares.
 - **A replay console:** `simfile view` scrubs a run backward and forward, map, events and variables together.
 - **A browser engine:** `simfile/browser` steps the same world one tick at a time in a web page.
 
@@ -83,6 +86,10 @@ dynamics:
 ```
 
 A `dynamics` module is trusted local Node code. It runs with `simfile run --local` and linked runs, never in the browser: `simfile/browser` refuses any Simfile that declares one.
+
+## Versions
+
+Files declare `simfile_version: "0.2"`. Simfile still reads `"0.1"` files and runs trace worlds to the same bytes (dynamics worlds seal the installed package's type surface into their provider build receipt); `simfile migrate ./Simfile` rewrites one as 0.2, and `--check` fails in CI while a file still needs it. [CHANGELOG.md](CHANGELOG.md) lists what each version holds.
 
 ## Learn more
 

@@ -51,7 +51,9 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
   const offenders: string[] = [];
   for (const [name, declarations] of [
     ["places", simfile.places],
-    ["actors", simfile.actors ?? {}],
+    // Actors the world server seats (an entity, no body, no goals) are a dynamics world's participants.
+    ["actors", Object.fromEntries(Object.entries(simfile.actors ?? {}).filter(([, actor]) => actor.entity === undefined
+      || actor.goals !== undefined || actor.walk_speed !== undefined || (actor.policy !== undefined && actor.policy !== "agent")))],
     ["policies", simfile.policies ?? {}],
     ["instruments", simfile.instruments ?? {}],
     ["routes", simfile.routes],

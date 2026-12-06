@@ -1,4 +1,4 @@
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: jungian-dialogue
 
 spawnfile: ./org/Spawnfile
@@ -16,17 +16,13 @@ dynamics:
     lost_child: 0.8
     dread: 0.72
 
+# Two minds the world server seats: each senses the dream through its entity.
+actors:
+  analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }
+  daimon: { policy: agent, entity: entity:daimon, senses: [sense:dream] }
+
 world:
   id: dream-consulting-room
-  grants:
-    analyst:
-      entity: entity:analyst
-      senses: [sense:dream]
-      affordances: []
-    daimon:
-      entity: entity:daimon
-      senses: [sense:dream]
-      affordances: []
 
 world_sidecar:
   binding: ./binding.mjs

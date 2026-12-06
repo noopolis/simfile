@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { worldAccess } from "../schema/access.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import {
   parseWorldSurfaceDefinition,
@@ -44,7 +45,7 @@ const surface = () => parseWorldSurfaceDefinition({
   }
 });
 
-const world = (sense = "sense:open") => parseSimfileSource(`
+const world = (sense = "sense:open") => worldAccess(parseSimfileSource(`
 simfile_version: "0.1"
 name: composition-test
 clock:
@@ -56,7 +57,7 @@ world:
     alpha:
       entity: entity:alpha
       senses: [${sense}]
-`).simfile.world!;
+`).simfile)!;
 
 test("composes resolved, locally bound grants into a participant manifest lookup", () => {
   const composition = composeWorldGrants({

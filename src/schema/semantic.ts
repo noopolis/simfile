@@ -3,6 +3,8 @@ import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
 import { validateGoals } from "./goals-semantic.js";
 import { validateCohorts } from "./cohorts-semantic.js";
+import { validateAccess } from "./access-semantic.js";
+import { isEngineActor } from "./access.js";
 import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -166,8 +168,10 @@ const validateWalking = (simfile: Simfile, warnings: string[]): void => {
     ...Object.values(simfile.cohorts ?? {}).map((cohort) => cohort.params.walk_speed)];
   if (nodes === undefined && speeds.some((speed) => speed !== undefined))
     throw new Error("walk_speed derives walks from a map or navigation, and the world has neither");
-  for (const actor of Object.keys(simfile.actors ?? {}))
-    if (simfile.presence[actor] === undefined) warnings.push(`actor "${actor}" has no presence`);
+  // An actor the world server seats has no body, so it needs no presence.
+  for (const [actor, spec] of Object.entries(simfile.actors ?? {}))
+    if (simfile.presence[actor] === undefined && (spec.entity === undefined || isEngineActor(simfile, actor)))
+      warnings.push(`actor "${actor}" has no presence`);
 };
 
 const canWalkTo = (simfile: Simfile, actor: string, place: string): boolean =>
@@ -180,6 +184,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   validateNavigation(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
+  warnings.push(...validateAccess(simfile));
   validateWalking(simfile, warnings);
   warnings.push(...validateGoals(simfile));
   warnings.push(...validateCohorts(simfile));

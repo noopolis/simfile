@@ -90,7 +90,7 @@ test("requires sorted unique declared participant ids", () => {
     [[], /non-empty ordinary array/u],
     [["red", "blue"], /code-point order/u],
     [["blue", "blue"], /unique/u],
-    [["blue", "other"], /not declared in world\.grants/u],
+    [["blue", "other"], /not a world participant/u],
     [[" blue", "red"], /non-empty trimmed string/u]
   ] as const) {
     assert.throws(

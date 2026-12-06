@@ -1,14 +1,15 @@
 # Simfile Working Guide
 
 This standalone repository is the reference implementation of the Simfile
-v0.1 world mechanics package. Spawnfile may be installed as a separate tool or
-checked out anywhere; never infer a sibling repository or import its source.
+0.2 world mechanics package; it still reads 0.1 files (see `CHANGELOG.md`).
+Spawnfile may be installed as a separate tool or checked out anywhere; never infer a sibling repository or import its source.
 
 ## Repository Structure
 
 ```text
 .
 ├── README.md              # Package overview and quickstart
+├── CHANGELOG.md           # Simfile language versions and what each holds
 ├── docs/                  # Design and research docs: DESIGN, VIEW_DESIGN,
 │                          # VIEW_STYLEGUIDE, SITE_DESIGN, SYSTEMS_VIEW,
 │                          # RESEARCH, COVERAGE, FOOT_INTEREST
@@ -26,6 +27,11 @@ checked out anywhere; never infer a sibling repository or import its source.
 
 - Keep Simfile aligned with `docs/DESIGN.md`.
 - Keep the schema genre-neutral. Domain concepts belong in fixtures, not keys.
+- Every permission lives in one place: senses and affordances on actors and
+  cohorts, or in a named `access` set. Never add a second grant table.
+- A language change bumps `simfile_version`, records it in `CHANGELOG.md`, keeps
+  reading older trace worlds byte-identically, and teaches `simfile migrate` to rewrite
+  them. `fixtures/` stays 0.1 on purpose: it is the compatibility corpus.
 - Named exports only. Maintained repository tooling must be strict TypeScript.
 - Keep historical plans and reviews in `archive/`; recorded test evidence belongs in `fixtures/`, while local runs remain ignored.
 - Add nested `AGENTS.md` files for implementation folders and compatibility `CLAUDE.md` symlinks pointing to them.

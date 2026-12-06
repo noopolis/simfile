@@ -8,7 +8,9 @@ observation, composed behind `WorldRuntime` (`runtime.ts`).
   world addresses. Authored input stays local; only resolution emits `world://`.
 - `addresses.test.ts` covers the public validation, path, collision, and isolation
   contract.
-- `grants.ts` resolves checked, declared world-surface grants and binds them to
+- `grants.ts` resolves checked, declared world-surface grants (the actors with
+  an `entity`, as `worldAccess` in `src/schema/access.ts` derives them; never a
+  table of its own) and binds them to
   injected, round-trippable issuer principals; it owns neither credentials nor
   bearer authentication.
 - `capabilityManifest.ts` emits and parses immutable, canonical capability

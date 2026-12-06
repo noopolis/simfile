@@ -1,12 +1,13 @@
 ---
 title: CLI
-description: Exact commands and flags implemented by the Simfile v0.1 CLI.
+description: Exact commands and flags implemented by the Simfile CLI.
 ---
 
-The current command set is `validate`, `run`, `observe`, `view`, and `recover`.
+The current command set is `validate`, `migrate`, `run`, `observe`, `view`, and `recover`.
 
 ```text
 simfile validate <path> [--json] [--spawnfile-report <path>|<json>]
+simfile migrate <path> [--check]
 simfile run <path> [--view] [--out <dir>] [--seed <seed>] [--run-id <id>]
 simfile run <path> --local --ticks <n> [--out <dir>] [--seed <seed>]
   [--run-id <id>] [--acts <path>] [--clock <iso>]
@@ -46,6 +47,28 @@ Validation performs strict structural checks and semantic checks such as declare
 ```
 
 Unknown flags, extra positional arguments, parse failures, or error-level binding diagnostics return exit status `1`.
+
+## `migrate`
+
+```bash
+simfile migrate ./Simfile
+simfile migrate ./Simfile --check
+```
+
+`migrate` rewrites a `simfile_version: "0.1"` file as 0.2, in place, the way
+0.1 is [read as 0.2](/reference/simfile#versions): grants move onto actors and
+cohorts, grants shared through a YAML anchor become an `access` set, and
+`world.grants` participants become actors with an `entity`. Only those keys and
+the version change in the text; every other line, comment and layout choice
+stays as written. For trace worlds, the result runs to the same bytes as the
+0.1 file, apart from the version and source digest in its manifest (dynamics
+worlds also seal the installed package's type surface into their provider build
+receipt). A file that already declares
+`"0.2"` is left untouched, so running it twice changes nothing. A path ending in
+`.json` is rewritten as JSON.
+
+`--check` writes nothing and exits `1` while the file still needs migrating, for
+CI. A missing path, an unknown flag or version, or an unreadable file exits `1`.
 
 ## `recover`
 

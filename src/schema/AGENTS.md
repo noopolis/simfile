@@ -1,6 +1,7 @@
 # Simfile Schema
 
-This folder owns the public Simfile v0.1 validation surface.
+This folder owns the public Simfile 0.2 validation surface, and reads 0.1 files by
+lowering them to 0.2.
 
 ## Files
 
@@ -9,9 +10,30 @@ This folder owns the public Simfile v0.1 validation surface.
 - `movement.ts` defines places, routes and individual or shared moves for the model.
   A place's optional `at` is the node it stands at (a point name before a map lowers).
 - `actors.ts` holds top-level `movement` (`walk_speed`, 0.3 to 3 m/s) and `actors`
-  (each actor's own `walk_speed`, `policy`, `grants` and `goals`).
-- `goals.ts` holds the goal record, the closed actor senses (`sense:agenda`,
-  `sense:here`, `sense:instrument/<id>`) and affordances (`affordance:go`), and
+  (each actor's own `walk_speed`, `policy`, `access`, `senses`, `affordances`,
+  `entity` and `goals`).
+- `access.ts` is the one permission place: the `access` sets, the permission
+  keys actors and cohorts share, the `world` id schema, and the readers every
+  consumer uses: `holderGrants` (a set plus inline additions), `engineGrants`
+  (the goal engine's own references), `worldAccess` and `worldParticipants`
+  (actors with an `entity`, holding their world-surface references, as the
+  world server binds them) and `isEngineActor` (a mechanical policy, or an
+  agent with a presence).
+- `access-semantic.ts` checks unused access sets for undeclared instrument or
+  world-surface references, refuses unknown access names, a world-surface
+  reference on an actor without an entity or on a cohort, and an entity in a
+  world with no id, and warns when a seat-only agent holds engine grants.
+- `version.ts` lowers a 0.1 document to 0.2 (one plan, applied to parsed data
+  by `parse.ts` and written into the source by `simfile migrate`), refuses
+  0.2 keys in a 0.1 file, guides 0.2 files away from removed `grants` keys,
+  refuses 0.1 `world.grants` naming engine-reserved references, and owns
+  `migrateSimfileSource` (re-parsing and verifying model parity before returning).
+  The versions themselves (`SIMFILE_VERSIONS`) live in `model.ts`.
+- `version-text.ts` writes a migration plan into the source text without
+  overlapping edits, handling aliased holders, empty block grants, and comments
+  inside rewritten `grants` blocks.
+- `goals.ts` holds the goal record, the goal engine's senses (`sense:agenda`,
+  `sense:here`, `sense:instrument/<id>`) and affordance (`affordance:go`), and
   `policies` with the one built-in kind, `goal_seeker`, and its closed
   parameters (`estimate: planner` names its `planner`).
 - Goals take `takes` (the actor's rule of thumb) and `through` (waypoints, each
@@ -19,15 +41,14 @@ This folder owns the public Simfile v0.1 validation surface.
 - `instruments.ts` holds top-level `instruments`: the one kind,
   `route_planner`, with `latency`, `refresh` and `error`.
 - `goals-semantic.ts` checks actors against policies, places, instruments and
-  grants: a policy that reads a sense (its planner's included) or uses an
+  their grants: a policy that reads a sense (its planner's included) or uses an
   affordance its actor is not granted is refused, as is a grant or policy
   naming an undeclared instrument.
 - `walking.ts` answers, from the source alone, an actor's walking speed and the
   node it stands at in a place (its `foot_places` spot, its `foot_starts` spot at
   its starting place, else the place's `at`). The runtime derives walks from it.
-- `world-grants.ts` holds the `world` id and participant grant schemas.
 - `cohorts.ts` holds top-level `cohorts` (count, seed, policy, start anchor,
-  grants, `params` checked against the policy's bounded parameter schema,
+  access and senses and affordances, `params` checked against the policy's bounded parameter schema,
   anchors, goals with spreads), the drawn-value forms, `trip_detail` values and
   member ids (`<cohort>.<index>`, `parseMemberId`).
 - `cohorts-semantic.ts` checks cohorts against policies, places, anchors and
@@ -97,7 +118,7 @@ gate markers and service courses stay the only form the engine sees.
   the same world written inline, and the sidecar rewrite of it must equal the
   fixture exactly. `map-lower.test.ts` is the tram-street golden equivalence and
   `map-determinism.test.ts` the source-order and inline-against-file test.
-- `parse.ts` parses YAML or JSON text, lowers any `map`, and validates the structural schema.
+- `parse.ts` parses YAML or JSON text, lowers a 0.1 file to 0.2 and any `map`, and validates the structural schema.
 - `dynamics.test.ts` covers the dynamics-specific schema and pure-validation boundary.
 - `semantic.ts` performs cross-field checks such as duplicate ids.
 - `index.ts` is the schema barrel.

@@ -4,6 +4,7 @@
 // example through the engine when the site builds.
 import { createBrowserWorld } from 'simfile/browser';
 import dialogue from '../../../../examples/jungian-dialogue/Simfile?raw';
+import { worldAccess } from '../../../../src/schema/access.ts';
 import { parseSimfileSource } from '../../../../src/schema/parse.ts';
 import { landingFacts } from '../../scripts/landing/facts';
 import { example } from '../../scripts/landing/live/example';
@@ -16,7 +17,7 @@ const strip = (perTick: number[], mark?: number) => {
   const max = Math.max(1, ...perTick);
   return perTick.map((n, t) => ({ h: n === 0 ? 1 : 3 + 13 * n / max, x: t * 2.5, mark: t === mark }));
 };
-const room = parseSimfileSource(dialogue).simfile.world;
+const room = worldAccess(parseSimfileSource(dialogue).simfile);
 const grants = Object.entries(room?.grants ?? {});
 ---
 <section class="sec" id="different">
@@ -71,7 +72,7 @@ const grants = Object.entries(room?.grants ?? {});
           </div>
           <figcaption>From <code>examples/jungian-dialogue</code>: two Spawnfile agents in one Moltnet room.</figcaption>
         </figure>
-        <p>A grant gives each participant its senses and affordances, whatever it is: an observer program written in Observerfile (ants, cells, flocks), a mechanical body, or a Spawnfile team of AI agents. The world never schedules or scripts an agent; agent decisions are recorded, not repeated.</p>
+        <p>Every actor holds its own senses and affordances, in one place, whatever it is: an observer program written in Observerfile (ants, cells, flocks), a mechanical body, or a Spawnfile team of AI agents. The world never schedules or scripts an agent; agent decisions are recorded, not repeated.</p>
       </article>
     </div>
   </div>

@@ -113,7 +113,7 @@ describe("one contract for every kind of actor", () => {
       /policy punctual reads sense:here, which actor ana is not granted/u);
     assert.throws(() => parseSimfileSource(world(`ana: { policy: punctual, grants: { senses: [sense:agenda, sense:here] }, ${NIGHT} }`)),
       /policy punctual acts by affordance:go, which actor ana is not granted/u);
-    assert.throws(() => parseSimfileSource(world(`ana: { policy: agent, grants: { senses: [sense:weather] }, ${NIGHT} }`)), /sense:agenda|sense:here/u);
+    assert.throws(() => parseSimfileSource(world(`ana: { policy: agent, grants: { senses: [sense:weather] }, ${NIGHT} }`)), /holds sense:weather, a world-surface resource, but has no entity/u);
     const session = createSimfileTraceSession(parseSimfileSource(world(`bo: { policy: agent, grants: { senses: [sense:here] }, ${NIGHT} }`)).simfile,
       { runId: "night", seed: "goals-1", ticks: 2 });
     session.step();

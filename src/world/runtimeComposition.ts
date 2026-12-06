@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { DynamicsSession } from "../dynamics/session.js";
-import type { SimfileWorld } from "../schema/model.js";
+import type { SimfileWorldAccess } from "../schema/access.js";
 import type { WorldSurfaceRegistry } from "../world-surface/index.js";
 import { composeWorldGrants } from "./grantComposition.js";
 import type { WorldGrantPrincipalResolver } from "./grants.js";
@@ -13,7 +13,7 @@ export interface ComposeWorldRuntimeInput {
   readonly runId: string;
   readonly principalResolver?: WorldGrantPrincipalResolver;
   readonly worldInstanceId: string;
-  readonly world: SimfileWorld;
+  readonly world: SimfileWorldAccess;
   readonly surfaceRegistry: WorldSurfaceRegistry;
   readonly session: DynamicsSession;
   readonly maxEntriesPerPrincipal?: number;

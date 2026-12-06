@@ -41,7 +41,9 @@ are *departure time choice* in *activity-based models* (MATSim, ActivitySim).
   `step-tick.ts`, `scheduled-services.ts`). Services have no rider capacity.
 - Walks take the shortest way between map points, with ordered `through`
   points. Places have only `label` and `kind`.
-- `world.grants` gives a participant an entity, senses and affordances; the
+- `world.grants` gives a participant an entity, senses and affordances (0.1;
+  in 0.2 a participant is an actor with an `entity`, see "One permission
+  place" below); the
   world server serves `world_observe` (a sense address, no query input),
   `world_affordances` and `world_act` over JSON and MCP and refuses ungranted
   senses. The only live act is `variable:set` on a `fed_by` variable.
@@ -415,10 +417,11 @@ habit and `affordance:go` run in `src/runtime/goal-*.ts`; the reference is
 
 - **Start.** A named actor starts from `presence`; `start` stays the cohort
   key.
-- **Grants.** An actor's contract grants are `actors.<id>.grants`
+- **Grants.** An actor's contract grants were `actors.<id>.grants`
   (`senses`, `affordances`), the actor form of a cohort's `grants`, checked
-  against the closed sets `sense:agenda`, `sense:here` and `affordance:go`.
-  `world.grants` stays the world server's participant grant.
+  against the closed sets `sense:agenda`, `sense:here` and `affordance:go`,
+  beside `world.grants` for the world server. Two grant systems diverged; 0.2
+  merged them (see "One permission place").
 - **Agents.** An agent sends `go` as a queued world act
   (`"action": "affordance:go"`, `input: {to, route?, mode?}`) through
   `--acts` or the browser's `step(acts)`; it reads senses through the
@@ -469,7 +472,7 @@ habit and `affordance:go` run in `src/runtime/goal-*.ts`; the reference is
 
 ## Cohorts
 
-A cohort is a group with a count, a seed, a start, grants and a mechanical
+A cohort is a group with a count, a seed, a start, an access set and a mechanical
 policy. No member is written in the file.
 
 - **Member ids** are `<cohort>.<index>` (`commuters.1432`). The dot is outside
@@ -479,8 +482,9 @@ policy. No member is written in the file.
   (default: its id).
 - **Start.** `start` names the anchor each member is at on day 0 (default: the
   first anchor), the cohort form of `presence`.
-- **Grants.** `grants` lists the senses and affordances every member holds,
-  checked like `world.grants`; each member's entity is its member id.
+- **Access.** `access` names the set of senses and affordances every member
+  holds (`senses` and `affordances` on the cohort add to it), checked against
+  its policy like an actor's; each member's entity is its member id.
 - **Parameters.** Every policy declares a bounded parameter schema. `params`
   must match it: unknown parameters are rejected. A range (`uniform`,
   `normal`) is drawn once per member, so 800 commuters get 800 margins from
@@ -729,6 +733,10 @@ top-level sections; `places.<id>.at`, `movement.walk_speed` and
 ### A deterministic commuter group
 
 ```yaml
+access:
+  commuter:
+    senses: [sense:agenda, sense:here]
+    affordances: [affordance:go]
 policies:
   punctual:
     kind: goal_seeker
@@ -738,9 +746,7 @@ cohorts:
     count: 800
     policy: punctual
     start: home
-    grants:
-      senses: [sense:agenda, sense:here]
-      affordances: [affordance:go]
+    access: commuter
     params:
       margin:
         uniform: [3m, 8m]
@@ -780,9 +786,8 @@ cohorts:
     count: 300
     policy: wandering
     start: base
-    grants:
-      senses: [sense:agenda, sense:here, sense:instrument/planner]
-      affordances: [affordance:go]
+    access: commuter
+    senses: [sense:instrument/planner]
     params:
       margin:
         normal: [10m, 5m]
@@ -807,9 +812,10 @@ cohorts:
 ### An LLM player with a goal
 
 Simfile holds Ana's body; her mind (identity, persona, tools) is a Spawnfile
-agent that reaches this body over the world server MCP. As built, an actor
-starts from `presence` and holds its contract grants under `actors`; the
-`world` grant is the world server's (slice 6).
+agent that reaches this body over the world server MCP. An actor starts from
+`presence`, and everything it may sense and do is written on it, once: its
+`entity` seats it in the world server, which reads the same grants (the MCP
+binding is slice 6).
 
 ```yaml
 presence:
@@ -817,10 +823,10 @@ presence:
 actors:
   ana:
     policy: agent
+    entity: entity:ana
     walk_speed: 1.4
-    grants:
-      senses: [sense:agenda, sense:here]
-      affordances: [affordance:go]
+    senses: [sense:agenda, sense:here, sense:instrument/planner]
+    affordances: [affordance:go]
     goals:
       - at: works
         by: "09:00"
@@ -829,12 +835,34 @@ actors:
         through: [park]
 world:
   id: tram-street
-  grants:
-    ana:
-      entity: entity:ana
-      senses: [sense:agenda, sense:here, sense:instrument/planner]
-      affordances: [affordance:go]
 ```
+
+## One permission place (0.2)
+
+0.1 grew two grant systems: an actor's or cohort's `grants` for the goal
+engine, and `world.grants` for the world server. They diverged, so Simfile 0.2
+keeps one (`CHANGELOG.md`):
+
+- Every sense and affordance is written on an actor or a cohort: its own
+  `senses` and `affordances`, added to a named `access` set it may name. Access
+  sets replace YAML anchors for shared grants.
+- An AI agent is an actor: `policy: agent`, with an `entity` when the world
+  server seats it. With a presence it has a body the engine moves; without one
+  it is a mind, holds no goals, and needs an entity.
+- The goal engine serves `sense:agenda`, `sense:here`,
+  `sense:instrument/<id>` and `affordance:go`; every other reference is a
+  world-surface resource the world server serves to an actor with an entity.
+  A cohort never holds one.
+- The world server, MCP observe and act, run records, observe reports and the
+  goal engine all read the actors (`src/schema/access.ts`). `world.grants` and
+  holder `grants` are refused in 0.2.
+- 0.1 files still read, lowered to 0.2 as they are read, and run to the same
+  bytes. `simfile migrate` rewrites one as 0.2, and `--check` guards CI.
+- `examples/ants` proves the goal keys outside towns: desert ants forage from a
+  nest to weighted food sources with nothing but places, a map, a cohort with
+  goals, a variable and a rule. Its README lists what foraging still needs that
+  the language does not say: food as a quantity, sensing food or trails, and
+  goals that repeat within a day.
 
 ## Minimal migration
 

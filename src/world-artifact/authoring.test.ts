@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { worldAccess } from "../schema/access.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { parseWorldSurfaceDefinition } from "../world-surface/index.js";
 import { createWorldServiceContract } from "./artifact.js";
@@ -157,7 +158,7 @@ test("two neutral authored projects produce stable bundles and track source/conf
 });
 
 test("authored capability helper owns resolve, principal binding, and compilation", () => {
-  const world = parseSimfileSource(`simfile_version: "0.1"
+  const world = worldAccess(parseSimfileSource(`simfile_version: "0.1"
 name: neutral-capabilities
 clock:
   seed: neutral-capabilities
@@ -169,7 +170,7 @@ world:
       entity: entity:member
       senses: [sense:status]
       affordances: [affordance:update]
-`).simfile.world!;
+`).simfile)!;
   const surface = parseWorldSurfaceDefinition({
     affordances: {
       "affordance:update": {

@@ -23,19 +23,6 @@ export type InstrumentSense = `sense:instrument/${string}`;
 export type ActorSense = typeof ACTOR_SENSES[number] | InstrumentSense;
 export type ActorAffordance = typeof ACTOR_AFFORDANCES[number];
 
-const instrumentSenseSchema = z.custom<InstrumentSense>((value) => typeof value === "string"
-  && value.startsWith(INSTRUMENT_SENSE_PREFIX) && simfileIdentifierSchema.safeParse(value.slice(INSTRUMENT_SENSE_PREFIX.length)).success,
-{ message: "expected sense:agenda, sense:here or sense:instrument/<instrument id>" });
-
-const unique = <T>(label: string) => (values: readonly T[], context: z.RefinementCtx): void => {
-  if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: `${label} grants must be unique` });
-};
-
-export const actorGrantsSchema = z.object({
-  senses: z.array(z.union([z.enum(ACTOR_SENSES), instrumentSenseSchema])).default([]).superRefine(unique("sense")),
-  affordances: z.array(z.enum(ACTOR_AFFORDANCES)).default([]).superRefine(unique("affordance"))
-}).strict();
-
 /** Days a goal repeats on: day `d` is kept when `d mod every` is listed in `on`. */
 const goalDaysSchema = z.object({
   every: z.number().int().min(1),
@@ -111,6 +98,5 @@ export const simfilePoliciesSchema = z.record(simfileIdentifierSchema, goalSeeke
   });
 
 export type SimfileGoal = z.infer<typeof simfileGoalSchema>;
-export type SimfileActorGrants = z.infer<typeof actorGrantsSchema>;
 export type GoalSeekerPolicy = z.infer<typeof goalSeekerPolicySchema>;
 export type GoalMargin = z.infer<typeof marginSchema>;

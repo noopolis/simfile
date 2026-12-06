@@ -77,7 +77,7 @@ evidence/replay path, not spontaneous model interpretation. The explicit
 ## Project map
 
 ```text
-Simfile                         finite dream world and two world grants
+Simfile                         finite dream world and its two seated agents
 binding.mjs                     public composed-project binding
 binding-world.mjs               deterministic kernel and replay adapter
 org/Spawnfile                   analyst + daimon and the consulting room
