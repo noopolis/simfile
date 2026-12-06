@@ -51,18 +51,24 @@ const assertNothingWithheldReacts = (simfile: Simfile, trace: RuntimeTrace): num
 
 describe("crowd streams", () => {
   it("records a goal outcome during a crowd trip when its own place is watched, and probes cite only written events", () => {
-    // Two goals with the same deadline: one met at work, the other missed at once at the mill.
+    // Two goals with the same deadline, 00:02: work, pursued first, and the mill, open from
+    // midnight and given up at once, which ends missed while many are still walking to work.
     const source = town0((world) => {
       world.cohorts.residents.count = 120;
+      // Homes and work away from the named people, so only the mill's watcher can record a trip.
+      world.cohorts.residents.anchors = { home: ["elm", "rose"], work: ["market"] };
+      // Slow walkers: most are still on their way to work when the mill is given up.
+      world.cohorts.residents.params.walk_speed = { uniform: [0.4, 0.6] };
       world.cohorts.residents.goals = [
-        { at: "work", by: "00:05", late: "1m" },
-        { at: "mill", by: "00:05", give_up: "0m" }
+        { at: "work", by: "00:02", late: "10m" },
+        { at: "mill", not_before: "00:00", by: "00:02", give_up: "0m" }
       ];
       world.probes["mill-missed"] = { when: { event: "goal.missed", target: "mill" }, expect: { at_least: 1 } };
     });
     const { simfile, trace } = run(source);
     const missed = trace.events.filter((event) => event.kind === "goal.missed" && event.target === "mill");
-    assert.ok(missed.length > 50, `${missed.length} missed at the mill`);
+    const onTheWay = missed.filter((event) => trace.samples[(event.payload as { tick: number }).tick]!.transit.some((entry) => entry.agent === event.actor && entry.to === "market"));
+    assert.ok(onTheWay.length > 5, `${onTheWay.length} of ${missed.length} missed at the mill on the way to work`);
     assert.ok(missed.every((event) => event.emitter?.stream_id === "world"));
     assertNothingWithheldReacts(simfile, trace);
     const written = new Set(trace.recorded!.events.map((event) => event.event_id));
@@ -101,6 +107,20 @@ describe("crowd streams", () => {
     assert.deepEqual(queued!.events.map(stableStringify), everyone!.events.map(stableStringify));
     assert.ok(queued!.events.some((event) => event.kind === "instrument.answered"), "planner users followed answers");
     assert.ok(queued!.events.some((event) => event.kind.startsWith("goal.") && (event.payload as { day: number }).day === 1), "day 1 goals ran");
+  });
+
+  it("runs exactly as reading every member every tick when a closure changes the planner's answers", async () => {
+    // fixtures/maps/closure-day with a cohort of planner users: the bridge closes at 05:00 and each
+    // learns of it from a snapshot, which must wake it to plan again.
+    const world = YAML.parse(await readFile(path.join(root, "fixtures/maps/closure-day/Simfile"), "utf8")) as Record<string, any>;
+    world.cohorts = { neighbours: { count: 30, policy: "planning", grants: world.actors.pla.grants,
+      params: { margin: { uniform: ["0s", "20m"] } }, anchors: { house: ["home"] },
+      goals: [{ at: "work", by: { uniform: ["08:30", "09:30"] }, late: "2m" }] } };
+    const parsed = parseSimfileSource(YAML.stringify(world)).simfile;
+    const [queued, everyone] = [{}, { diagnostics: { wakeEveryMember: true } }].map((options) =>
+      runSimfileTrace(parsed, { runId: "closure", seed: "closure-day-1", ticks: 660, tripDetail: "everyone", ...options }));
+    assert.deepEqual(queued!.events.map(stableStringify), everyone!.events.map(stableStringify));
+    assert.ok(queued!.events.filter((event) => event.kind === "presence.left" && event.actor.startsWith("neighbours.")).length === 30);
   });
 
   it("refuses a rule that moves a cohort member", () => {
