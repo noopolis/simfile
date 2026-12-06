@@ -602,8 +602,11 @@ kB at any count.
 Tick 0 is every member's first decision. The crowd ledger keeps most trips
 because the four named people stand at the homes and works most residents
 use (condition 2). With `foot_spacing` the cost is crowd physics, not the
-cohort: 1,000 bodily-spaced walkers in a town this small jam at its doors
-(FOOT_INTEREST_NUMBERS below).
+cohort: the same day with 1,000 bodily-spaced walkers took 179 ms per tick in
+the browser (peak 518 ms), as up to 865 of them queue at doors and crowd the
+few streets of a town this small, where interest regions at one minute a tick
+cover the whole town. Whether crowd members should keep bodily spacing
+against each other is an open question for the owner.
 
 ## Determinism and replay
 
