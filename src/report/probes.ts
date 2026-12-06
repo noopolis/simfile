@@ -64,6 +64,8 @@ export interface ProbeEvaluationResult {
   passed: boolean;
   evidence: string[];
   count: number;
+  /** Distinct fidelity levels observed when the evaluated run includes fidelity tagging. */
+  fidelity_levels?: ("full" | "coarse")[];
 }
 
 type ProbeExpectationMode =
@@ -266,10 +268,17 @@ export const evaluateProbe = (
     passed = matched.length > 0 && matched[matched.length - 1]?.evidenceId === baseOccurrences.at(-1)?.evidenceId;
   }
 
+  const levels = new Set<"full" | "coarse">();
+  for (const sample of artifact.samples ?? []) {
+    if (sample.fidelity !== undefined) levels.add(sample.fidelity);
+  }
+  const fidelityLevels = levels.size > 0 ? [...levels].sort() : undefined;
+
   return {
     probeId,
     passed,
     evidence,
-    count
+    count,
+    ...(fidelityLevels && { fidelity_levels: fidelityLevels })
   };
 };

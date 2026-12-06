@@ -12,7 +12,7 @@ export const simfileCliUsage = (): string => [
   "  simfile validate <path> [--json] [--spawnfile-report <path>|<json>]",
   "  simfile migrate <path> [--check]",
   "  simfile run <path> [--mode live|lifecycle-replay-smoke] [--view] [--out <dir>] [--seed <seed>] [--run-id <id>]",
-  "  simfile run <path> --local --ticks <n> [--out <dir>] [--seed <seed>] [--run-id <id>] [--acts <path>] [--clock <iso>] [--moltnet-artifact transcript|delivery] [--trip-detail crowd|everyone] [--spawnfile-report <path>|<json>]",
+  "  simfile run <path> --local --ticks <n> [--out <dir>] [--seed <seed>] [--run-id <id>] [--acts <path>] [--clock <iso>] [--moltnet-artifact transcript|delivery] [--trip-detail crowd|everyone] [--fidelity <spans>] [--spawnfile-report <path>|<json>]",
   "  simfile verify-streams <run-dir> <recompute-dir>",
   "  simfile observe <run-dir> [--json]",
   "  simfile view --state <path>",

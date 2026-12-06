@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { type MoltnetArtifactKind, writeRunRecord } from "../runtime/trace.js";
 import type { QueuedWorldAct } from "../runtime/types.js";
+import type { FidelityTickSpan } from "../schema/fidelity.js";
 import type { Simfile } from "../schema/model.js";
 import {
   bindProjectViewerExtensions,
@@ -24,6 +25,8 @@ export interface SimfileRunDriverOptions {
   ticks: number;
   /** `--trip-detail`: overrides the Simfile's `navigation.trip_detail` for this run. */
   tripDetail?: "crowd" | "everyone";
+  /** `--fidelity`: overrides temporal fidelity spans for this run. */
+  fidelitySchedule?: readonly FidelityTickSpan[];
 }
 
 export interface SimfileRunDriverResult {
@@ -100,6 +103,7 @@ export const executeSimfileRun = async (
       sourceText: options.sourceText,
       ticks: options.ticks,
       ...(options.tripDetail && { tripDetail: options.tripDetail }),
+      ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
       viewerExtensionsBytes: recordedViewerExtensions,
       worldActs
     });

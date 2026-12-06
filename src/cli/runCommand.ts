@@ -60,6 +60,7 @@ export const runSimfileCommand = async (
       runId, seed, simfile: result.simfile, simfilePath, sourceFiles: files, sourceText: source,
       ticks: options.ticks!,
       ...(options.tripDetail && { tripDetail: options.tripDetail }),
+      ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
     });
     process.stdout.write(`wrote run ${runId} to ${run.outDir}\n`);
     return 0;

@@ -1,4 +1,5 @@
 import type { ThroughEntry } from "../schema/goals.js";
+import type { FidelityLevel, FidelityTickSpan } from "../schema/fidelity.js";
 import type { LedgerEventEnvelope } from "../ledger/stable.js";
 import type { BodyPose } from "../schema/movement.js";
 
@@ -69,6 +70,8 @@ export interface RuntimeOptions {
   worldActs?: readonly QueuedWorldAct[];
   /** How much of the crowd's travel is recorded: overrides `navigation.trip_detail` (default `crowd`). */
   tripDetail?: "crowd" | "everyone";
+  /** Optional runtime fidelity schedule overrides (`from_tick..to_tick=full|coarse`). */
+  fidelitySchedule?: readonly FidelityTickSpan[];
   /** Diagnostics that must never change a run: `wakeEveryMember` reads every cohort member every tick. */
   diagnostics?: { wakeEveryMember?: boolean };
 }
@@ -108,6 +111,8 @@ export interface CrowdSample {
 }
 
 export interface RuntimeVariableSample {
+  /** Fidelity level of this tick when fidelity scheduling or coarse jumps are active. */
+  fidelity?: FidelityLevel;
   occupancy: Record<string, string[]>;
   /** With cohorts: the crowd as counts. Members at rest are never listed in `occupancy`. */
   crowd?: CrowdSample;
@@ -207,6 +212,8 @@ export interface RuntimeTrace {
   samples: RuntimeVariableSample[];
   diagnostics: string[];
   actResults: WorldActResult[];
+  /** Executed fidelity schedule when fidelity configuration, overrides, or coarse seeks ran. */
+  fidelitySchedule?: FidelityTickSpan[];
   /** With cohorts: what the run records. `events` and `samples` stay the whole run, which rules and probes saw. */
   recorded?: RecordedRun;
 }

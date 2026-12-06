@@ -1,5 +1,7 @@
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
+import type { FidelityLevel } from "../schema/fidelity.js";
 import type { ClockRuntime } from "./clock.js";
+import type { CoarseEncounters } from "./coarse-encounters.js";
 import { transitFootFields } from "./foot-journey.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 import { resolveClockState } from "./clock.js";
@@ -17,7 +19,7 @@ import { applyWorldActsAtTick } from "./world-act.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 import { occupancyFor, transitFor } from "./tick-sample.js";
 
-export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered" | "group.split" | "group.rejoined" | "profile.switched";
+export type SimfileEventKind = "clock.sync" | "fidelity.changed" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered" | "group.split" | "group.rejoined" | "profile.switched" | "encounter.met" | "encounter.talked" | "encounter.delayed";
 
 export const WORLD_ACTOR = "@world";
 
@@ -131,6 +133,16 @@ export interface StepSimfileTickContext {
   groups?: LinkedGroups;
   /** Place resting capacity and active profile switch tracker, when declared. */
   restTracker?: ProfileRestTracker;
+  /** Execution fidelity for this tick (`full` when omitted). */
+  fidelity?: FidelityLevel;
+  /** Fidelity tag stamped on telemetry samples when fidelity scheduling is active. */
+  fidelityTag?: FidelityLevel;
+  /** Transition metadata emitted as `fidelity.changed` right after `clock.sync`. */
+  fidelityTransition?: { from: FidelityLevel; to: FidelityLevel; reason: "schedule" | "seek" };
+  /** Skip building full sample payloads for discarded intermediate `seek()` ticks. */
+  skipSample?: boolean;
+  /** Seeded co-presence encounter tracker active during `coarse` spans. */
+  encounters?: CoarseEncounters;
 }
 
 export interface StepSimfileTickResult {
@@ -149,17 +161,26 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   const emitTickEvent = (event: RuntimeTraceEvent): void => {
     tickEvents.push(event);
     candidates.push({ kind: event.kind, actor: event.actor, target: event.target, scope: event.scope });
+    if (coarse && ctx.encounters && event.kind === "presence.left") ctx.encounters.onPlaceLeave(event.actor, event.target, tick);
   };
 
   let seq = ctx.seq;
+  const coarse = ctx.fidelity === "coarse";
   if (ctx.streams) ctx.streams.tick = tick;
   const clockSync = createTraceEvent(ctx.runId, seq, "clock.sync", simTime, WORLD_ACTOR, "global", "global", {
     tick,
     sim_time: simTime,
-    phase
+    phase,
+    ...(coarse && { fidelity: "coarse" })
   });
   emitTickEvent(clockSync);
   seq += 1;
+  if (ctx.fidelityTransition) {
+    emitTickEvent(createTraceEvent(ctx.runId, seq++, "fidelity.changed", simTime, WORLD_ACTOR, "global", "global", {
+      ...ctx.fidelityTransition,
+      tick
+    }, [clockSync.event_id]));
+  }
 
   const transitions = ctx.runtime.clearance?.services?.transitions;
   const emitServiceTransitions = (): void => {
@@ -199,13 +220,15 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(event);
     return event.event_id;
   });
-  ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
+  if (coarse) ctx.runtime.clearance?.advanceCoarse(tick, transit, simTime);
+  else ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
   if (transitions?.length) emitServiceTransitions();
   emitLifecycle();
   const arrivals: { actor: string; place: string; eventId: string; through?: readonly string[] }[] = [];
-  for (const state of [...transit.values()]
-    .filter((candidate) => candidate.arrivalTick === tick)
-    .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
+  const dueArrivals: TransitState[] = [];
+  for (const candidate of transit.values()) if (candidate.arrivalTick === tick) dueArrivals.push(candidate);
+  dueArrivals.sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0);
+  for (const state of dueArrivals) {
     const arrivalProfile = ctx.restTracker ? (state.profile ?? ctx.runtime.clearance?.profileOf?.(state.agent)?.id) : undefined;
     if (ctx.restTracker && !ctx.restTracker.hasRoom(state.to, arrivalProfile, 1)) {
       state.full = true;
@@ -213,7 +236,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       state.arrivalTick = tick + 1;
       continue;
     }
-    const placement = !state.at ? navigation?.placeFoot(state.agent, state.to) : undefined;
+    const placement = !coarse && !state.at ? navigation?.placeFoot(state.agent, state.to) : undefined;
     if (placement === false) {
       state.awaitingPlace = true;
       state.navigation = "crowded";
@@ -224,14 +247,15 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     ctx.restTracker?.onArrive(state.agent, state.to, arrivalProfile);
     transit.delete(state.agent);
     presence[state.agent] = state.to;
+    ctx.encounters?.onPlaceEnter(state.agent, tick);
     const slot = ledgerSlot(ctx.streams, state.agent, "presence.arrived", seq);
     emitTickEvent(createTraceEvent(ctx.runId, slot.seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick, ...(state.group && { group: state.group }), ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
-      ...(state.at && state.motion && { motion: state.motion }),
-      ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
-      ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
+      tick, ...(state.group && { group: state.group }), ...(!coarse && transitFootFields(state)), ...(placement && { at: placement, footPlacement: true }),
+      ...(!coarse && state.at && state.motion && { motion: state.motion }),
+      ...(state.body && { body: state.body, driver: state.driver, ...(!coarse && { motion: state.motion }) }),
+      ...(state.service && { service: state.service, board: state.board, alight: state.alight, ...(!coarse && { motion: state.motion }) })
     }, [clockSync.event_id], slot.stream));
     arrivals.push({ actor: state.agent, place: state.to, eventId: tickEvents.at(-1)!.event_id,
       ...(state.through && { through: state.through.map((mark) => mark.place) }) });
@@ -293,6 +317,16 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     }), range, ctx.precision);
   }
 
+  if (coarse && ctx.encounters) {
+    for (const enc of ctx.encounters.evaluateTick(tick, presence, ctx.runtime.clearance?.coarseMovement, transit, ctx.goals ? (p) => ctx.goals!.restingAt(p) : undefined)) {
+      emitTickEvent(createTraceEvent(ctx.runId, seq++, enc.kind, simTime, enc.actors[0], enc.actors[1], enc.location, {
+        actors: [...enc.actors], location: enc.location, location_kind: enc.locationKind, fidelity: "coarse", tick,
+        ...(enc.delayTicks !== undefined && { delay_ticks: enc.delayTicks }),
+        ...(enc.dwellTicks !== undefined && { dwell_ticks: enc.dwellTicks })
+      }, [clockSync.event_id]));
+    }
+  }
+
   const nextVariables = { ...tickState };
   for (const rule of ctx.runtime.rules) {
     seq = runRule(
@@ -317,7 +351,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitLifecycle();
   }
 
-  goals?.decide(tick, simTime, presence, transit);
+  goals?.decide(tick, simTime, presence, transit, coarse);
 
   for (const [id, value] of Object.entries(nextVariables)) {
     const range = ctx.runtime.ranges.get(id);
@@ -327,9 +361,19 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     ctx.state[id] = clampAndRound(value, range, ctx.precision);
   }
 
+  if (ctx.skipSample) {
+    return {
+      events: tickEvents,
+      sample: { ...(ctx.fidelityTag && { fidelity: ctx.fidelityTag }), occupancy: {}, transit: [], phase, sim_time: simTime, tick, variables: {} },
+      nextSeq: seq
+    };
+  }
+  if (coarse) ctx.runtime.clearance?.syncCoarse(tick, transit);
+
   return {
     events: tickEvents,
     sample: {
+      ...(ctx.fidelityTag !== undefined && { fidelity: ctx.fidelityTag }),
       ...(navigation && { closedSections: [...navigation.closed].sort() }),
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
       transit: transitFor(tick, transit),

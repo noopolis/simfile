@@ -5,9 +5,13 @@ export {
 } from "./browserWorld.js";
 export type {
   BrowserWorldOptions,
+  BrowserWorldSeek,
   BrowserWorldSession,
   BrowserWorldStep,
 } from "./browserWorld.js";
+export type { FidelityLevel, FidelityTickSpan, SimfileEncounters } from "../schema/fidelity.js";
+export type { HandoffVerification } from "../runtime/fidelity-handoff.js";
+export type { SeekOptions } from "../runtime/trace-session.js";
 export type {
   FootPose,
   FootSegment,
