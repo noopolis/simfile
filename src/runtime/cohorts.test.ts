@@ -127,6 +127,13 @@ describe("cohorts", () => {
     assert.deepEqual(lines(trace(YAML.stringify(shuffled), "everyone").events), lines(trace(YAML.stringify(world), "everyone").events));
   });
 
+  it("moves cohort walkers identically with interest management and at full detail", () => {
+    const world = YAML.parse(example) as Record<string, any>;
+    world.navigation.foot_detail = "full";
+    assert.deepEqual(lines(trace(example, "everyone").events), lines(trace(YAML.stringify(world), "everyone").events));
+    assert.deepEqual(trace(example, "everyone").samples.map(stableStringify), trace(YAML.stringify(world), "everyone").samples.map(stableStringify));
+  });
+
   it("steps in the browser exactly as the CLI records, crowd trips as counts", () => {
     const native = trace(example);
     const browser = createBrowserWorld(example, { runId: "cohorts", ticks: TICKS, files });

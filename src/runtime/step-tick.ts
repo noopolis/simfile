@@ -13,6 +13,7 @@ import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
 import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
+import { occupancyFor, transitFor } from "./tick-sample.js";
 
 export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered";
 
@@ -203,26 +204,6 @@ export interface StepSimfileTickResult {
   sample: RuntimeVariableSample;
   nextSeq: number;
 }
-
-const occupancyFor = (
-  placeIds: readonly string[],
-  presence: Readonly<Record<string, string>>
-): Record<string, string[]> => {
-  const occupancy: Record<string, string[]> = Object.fromEntries(
-    placeIds.map((placeId) => [placeId, []])
-  );
-  for (const [agentId, placeId] of Object.entries(presence).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)) {
-    (occupancy[placeId] ??= []).push(agentId);
-  }
-  return occupancy;
-};
-
-const transitFor = (
-  tick: number,
-  transit: ReadonlyMap<string, TransitState>
-): TransitSample[] => [...transit.values()]
-  .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-  .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
 
 /**
  * Advances the world by exactly one tick: resolve the clock, apply any
