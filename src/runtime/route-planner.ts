@@ -2,16 +2,13 @@ import { parseDurationSeconds } from "../kernel/duration.js";
 import { sha256Hex } from "../kernel/sha256.js";
 import { drawUnitForKey } from "../kernel/stochastic.js";
 import { stableStringify } from "../ledger/stable.js";
-import { shortestWay } from "../schema/map-shortest.js";
-import { distance, type Position } from "../schema/map-graph.js";
 import { throughEntrySchema, type ThroughEntry } from "../schema/goals.js";
 import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
-import { joinWalk, resolveThrough, walksWithoutRoutes, walkTicks } from "./derived-walk.js";
-import { DERIVED_WALK, freezeClone } from "./goal-types.js";
-import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
-import { actorBoundSet, declaredRouteClosed, linkSections, type LinkSections } from "./planner-closures.js";
+import { freezeClone } from "./goal-types.js";
+import { PlannerGraphCache } from "./planner-graph.js";
+import { earliestArrival, earliestArrivalGraph, latestDepartureBy, latestDepartureByGraph, type JourneyLeg } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
 
 /**
@@ -80,15 +77,41 @@ export interface PlannerLookup {
   snapshotEventId: string;
 }
 
+/** A mechanical policy's unhashed plan result; materializes its canonical lookup only on departure. */
+export interface PolicyPlanResult {
+  answer: PlannerAnswer;
+  materialize: () => PlannerLookup;
+}
+
 interface Snapshot {
   seq: number;
   tick: number;
   sampled: number;
   closed: string[];
+  closedKey: string;
+  closuresChanged: boolean;
   eventId: string;
+  view: Omit<PlannerObservation, "answer">;
   answers: Map<string, PlannerLookup | null>;
   /** How many answers each asker has left in `answers`. */
   cachedBy: Map<string, number>;
+}
+
+interface ActorProfile {
+  readonly public: Record<string, unknown>;
+  readonly speed?: number;
+  readonly spots: ReadonlyMap<string, number>;
+  readonly spotsKey: string;
+}
+
+interface ParsedQuery {
+  readonly from: string;
+  readonly to: string;
+  readonly arriveBy?: number;
+  readonly departAt?: number;
+  readonly mode?: string;
+  readonly through?: ThroughEntry[];
+  readonly profile: ActorProfile;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -106,15 +129,12 @@ export class RoutePlanner {
   readonly refreshTicks: number;
   private readonly errorSeconds: number;
   private readonly timetable: Timetable;
-  private readonly places: string[];
+  private readonly graphs: PlannerGraphCache;
+  private readonly worldModes: ReadonlySet<string>;
+  private readonly defaultSpots: Map<string, number>;
+  private readonly customSpotsActors: ReadonlySet<string>;
   private readonly history: { tick: number; closed: string[] }[] = [];
   private readonly snapshots: Snapshot[] = [];
-  private readonly ways = new Map<string, PlannerWay[]>();
-  private readonly lengths = new Map<string, { from: string; to: string; length: number }[]>();
-  private readonly links: { from: number; to: number; section?: string }[];
-  private readonly sections: LinkSections;
-  private readonly actorBound: ReadonlySet<string>;
-  private readonly positions: Position[];
 
   constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
     private readonly secondsPerTick: number, private readonly seed: string,
@@ -123,11 +143,23 @@ export class RoutePlanner {
     this.refreshTicks = Math.max(1, Math.ceil(parseDurationSeconds(spec.refresh) / secondsPerTick - 1e-9));
     this.errorSeconds = spec.error === undefined ? 0 : parseDurationSeconds(spec.error);
     this.timetable = new Timetable(simfile.services ?? {}, simfile.bodies ?? {}, secondsPerTick);
-    this.places = Object.keys(simfile.places).sort();
-    this.positions = (simfile.navigation?.nodes ?? []).map(([x, y, z]) => [x, y, z] as const);
-    this.links = (simfile.navigation?.links ?? []).map(([from, to, third]) => ({ from, to, ...(typeof third === "string" && { section: third }) }));
-    this.sections = linkSections(simfile);
-    this.actorBound = actorBoundSet(simfile);
+    this.graphs = new PlannerGraphCache(simfile, secondsPerTick);
+    this.worldModes = new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
+      ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])]);
+    this.defaultSpots = new Map();
+    for (const place of this.graphs.places) {
+      const at = simfile.places[place]!.at;
+      if (at !== undefined) this.defaultSpots.set(place, at);
+    }
+    this.customSpotsActors = new Set([
+      ...Object.keys(simfile.navigation?.foot_places ?? {}),
+      ...Object.keys(simfile.navigation?.foot_starts ?? {})
+    ]);
+  }
+
+  /** Whether this planner adds per-snapshot random noise to answer durations. */
+  get hasError(): boolean {
+    return this.errorSeconds > 0;
   }
 
   /** Notes the closures in force at `tick`; returns the snapshot to publish when the tick is a refresh. */
@@ -146,23 +178,33 @@ export class RoutePlanner {
 
   /** Makes a snapshot current once its `instrument.published` event is minted. Two are kept. */
   publish(view: Omit<PlannerObservation, "answer">, eventId: string): void {
-    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed: [...view.closed], eventId, answers: new Map(), cachedBy: new Map() });
+    const closed = [...view.closed];
+    const closedKey = closed.join("\u0000");
+    const prev = this.snapshots.at(-1);
+    const closuresChanged = prev === undefined || prev.closedKey !== closedKey;
+    const frozenView = freezeClone({ instrument: this.id, snapshot: view.snapshot, published_tick: view.published_tick, sampled_tick: view.sampled_tick, closed });
+    this.snapshots.push({ seq: view.snapshot, tick: view.published_tick, sampled: view.sampled_tick, closed, closedKey, closuresChanged, eventId, view: frozenView, answers: new Map(), cachedBy: new Map() });
     if (this.snapshots.length > 2) this.snapshots.shift();
+  }
+
+  /** Lightweight metadata of the current snapshot for wake decisions. */
+  currentMeta(): { seq: number; closuresChanged: boolean; closedKey: string } | undefined {
+    const current = this.snapshots.at(-1);
+    return current && { seq: current.seq, closuresChanged: current.closuresChanged, closedKey: current.closedKey };
+  }
+
+  /** Frozen snapshot view shared by internal engine reads without re-cloning. */
+  currentView(): Omit<PlannerObservation, "answer"> | undefined {
+    return this.snapshots.at(-1)?.view;
   }
 
   view(): Omit<PlannerObservation, "answer"> | undefined {
     const current = this.snapshots.at(-1);
-    return current && freezeClone({ instrument: this.id, snapshot: current.seq, published_tick: current.tick, sampled_tick: current.sampled, closed: current.closed });
+    return current && freezeClone(current.view);
   }
 
-  /** The modes ways in this world can have: `walk`, and every service's and route's. */
-  private get modes(): ReadonlySet<string> {
-    return new Set(["walk", ...Object.values(this.simfile.services ?? {}).map((service) => service.mode),
-      ...Object.values(this.simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])]);
-  }
-
-  /** The canonical query `actor` asks with `input` from `here` at tick `now`, and its hash; undefined when the input is malformed. */
-  private normalize(actor: string, here: string | undefined, now: number, input: unknown) {
+  /** Parses and validates a query without hashing it. */
+  private parseInput(actor: string, here: string | undefined, now: number, input: unknown): ParsedQuery | undefined {
     if (!isPlainObject(input) || Object.keys(input).some((key) => !QUERY_KEYS.has(key))) return undefined;
     const { to, arrive_by: arriveBy, depart_at: departAt, mode, through } = input;
     if (through !== undefined && (!Array.isArray(through) || through.length === 0 || through.some((entry) => !throughEntrySchema.safeParse(entry).success
@@ -170,22 +212,44 @@ export class RoutePlanner {
     const from = input.from ?? here;
     if (typeof from !== "string" || typeof to !== "string" || !Object.hasOwn(this.simfile.places, from) || !Object.hasOwn(this.simfile.places, to)) return undefined;
     if ((arriveBy !== undefined && !isTime(arriveBy)) || (departAt !== undefined && !isTime(departAt)) || (arriveBy !== undefined && departAt !== undefined)
-      || (mode !== undefined && (typeof mode !== "string" || !this.modes.has(mode)))) return undefined;
-    const profile = this.profile(actor);
-    const copiedThrough = through?.map((entry) => typeof entry === "string" ? entry : { ...entry });
-    const query: Record<string, unknown> = { from, to, ...(arriveBy !== undefined ? { arrive_by: arriveBy } : { depart_at: departAt ?? now * this.secondsPerTick }),
-      ...(mode !== undefined && { mode }), ...(copiedThrough !== undefined && { through: copiedThrough }), ...profile.public };
-    return { query, hash: sha256Hex(stableStringify(query)), profile };
+      || (mode !== undefined && (typeof mode !== "string" || !this.worldModes.has(mode)))) return undefined;
+    return {
+      from, to,
+      ...(arriveBy !== undefined ? { arriveBy } : { departAt: departAt ?? now * this.secondsPerTick }),
+      ...(mode !== undefined && { mode }),
+      ...(through !== undefined && { through }),
+      profile: this.profile(actor)
+    };
+  }
+
+  private canonicalQuery(parsed: ParsedQuery): { query: Record<string, unknown>; hash: string } {
+    const copiedThrough = parsed.through?.map((entry) => typeof entry === "string" ? entry : { ...entry });
+    const query: Record<string, unknown> = {
+      from: parsed.from, to: parsed.to,
+      ...(parsed.arriveBy !== undefined ? { arrive_by: parsed.arriveBy } : { depart_at: parsed.departAt }),
+      ...(parsed.mode !== undefined && { mode: parsed.mode }),
+      ...(copiedThrough !== undefined && { through: copiedThrough }),
+      ...parsed.profile.public
+    };
+    return { query, hash: sha256Hex(stableStringify(query)) };
+  }
+
+  /** The canonical query `actor` asks with `input` from `here` at tick `now`, and its hash; undefined when malformed. */
+  private normalize(actor: string, here: string | undefined, now: number, input: unknown) {
+    const parsed = this.parseInput(actor, here, now, input);
+    if (!parsed) return undefined;
+    const { query, hash } = this.canonicalQuery(parsed);
+    return { parsed, query, hash };
   }
 
   /** The answer to a canonical query against a snapshot: from the cache, else computed and, within the asker's share, cached. */
   private answerFor(snapshot: Snapshot, actor: string, asked: NonNullable<ReturnType<RoutePlanner["normalize"]>>): PlannerLookup | null {
-    const cacheKey = this.actorBound.has(actor) ? `${asked.hash}\u0000${actor}` : asked.hash;
+    const cacheKey = this.graphs.actorBound.has(actor) ? `${asked.hash}\u0000${actor}` : asked.hash;
     if (snapshot.answers.has(cacheKey)) {
       const cached = snapshot.answers.get(cacheKey)!;
       return cached && freezeClone(cached);
     }
-    const lookup = this.answer(snapshot, actor, asked.query, asked.hash, asked.profile);
+    const lookup = this.buildLookup(snapshot, actor, asked.parsed, asked.query, asked.hash);
     const cached = snapshot.cachedBy.get(actor) ?? 0;
     if (cached < CACHED_PER_ASKER) {
       snapshot.answers.set(cacheKey, lookup);
@@ -199,6 +263,33 @@ export class RoutePlanner {
     const current = this.snapshots.at(-1);
     const asked = current && this.normalize(actor, here, now, input);
     return asked && { lookup: this.answerFor(current!, actor, asked) };
+  }
+
+  /**
+   * Internal fast path for mechanical `goal_seeker` decisions: skips per-query SHA-256 hashing,
+   * snapshot cache pollution and defensive cloning until a journey is actually committed to a go act.
+   */
+  planForPolicy(actor: string, here: string | undefined, now: number, input: PlannerQueryInput): PolicyPlanResult | null {
+    const current = this.snapshots.at(-1);
+    if (!current) return null;
+    const parsed = this.parseInput(actor, here, now, input);
+    if (!parsed) return null;
+    if (this.errorSeconds > 0) {
+      const { query, hash } = this.canonicalQuery(parsed);
+      const lookup = this.buildLookup(current, actor, parsed, query, hash);
+      return lookup && { answer: lookup.answer, materialize: () => lookup };
+    }
+    const computed = this.computeLegs(current, actor, parsed);
+    if (!computed) return null;
+    const answer = this.formatAnswer(current, computed.legs, computed.through, "");
+    return {
+      answer,
+      materialize: () => {
+        const { query, hash } = this.canonicalQuery(parsed);
+        const full: PlannerAnswer = { ...answer, lookup: `${this.id}:${current.seq}:${hash.slice(0, 16)}` };
+        return { answer: full, query, snapshotEventId: current.eventId };
+      }
+    };
   }
 
   /** How many answers `actor` has left cached for the current snapshot. */
@@ -223,120 +314,71 @@ export class RoutePlanner {
   }
 
   /** The asker's own walking speed and where it stands at places, where that differs from the map: part of every query. */
-  private profile(actor: string): { public: Record<string, unknown>; speed?: number; spots: Map<string, number> } {
+  private profile(actor: string): ActorProfile {
     const speed = this.speedOf(actor);
+    if (!this.customSpotsActors.has(actor)) {
+      return { public: speed !== undefined ? { walk_speed: speed } : {}, ...(speed !== undefined && { speed }), spots: this.defaultSpots, spotsKey: "" };
+    }
     const spots = new Map<string, number>(), own: Record<string, number> = {};
-    for (const place of this.places) {
+    for (const place of this.graphs.places) {
       const node = standingNode(this.simfile, actor, place);
       if (node === undefined) continue;
       spots.set(place, node);
       if (node !== this.simfile.places[place]!.at) own[place] = node;
     }
-    return { public: { ...(speed !== undefined && { walk_speed: speed }), ...(Object.keys(own).length > 0 && { spots: own }) }, ...(speed !== undefined && { speed }), spots };
+    const ownKeys = Object.keys(own);
+    return {
+      public: { ...(speed !== undefined && { walk_speed: speed }), ...(ownKeys.length > 0 && { spots: own }) },
+      ...(speed !== undefined && { speed }), spots, spotsKey: ownKeys.length > 0 ? stableStringify(own) : ""
+    };
   }
 
-  private answer(snapshot: Snapshot, actor: string, query: Record<string, unknown>, hash: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerLookup | null {
-    const mode = query.mode as string | undefined;
-    const ways = query.through ? this.walkThrough(snapshot.closed, profile, query) : this.waysFor(snapshot.closed, actor, profile)
-      .filter((way) => mode === undefined || way.mode === "walk" || way.mode === mode);
-    const spt = this.secondsPerTick, from = query.from as string, to = query.to as string;
-    const legs = query.arrive_by !== undefined
-      ? latestDepartureBy(ways, from, to, Math.floor((query.arrive_by as number) / spt + 1e-9), this.timetable)
-      : earliestArrival(ways, from, to, Math.ceil((query.depart_at as number) / spt - 1e-9), this.timetable);
-    if (!legs || legs.length === 0) return null;
+  private computeLegs(snapshot: Snapshot, actor: string, parsed: ParsedQuery): { legs: JourneyLeg[]; through?: string[] } | null {
+    const spt = this.secondsPerTick;
+    if (parsed.through) {
+      const ways = this.graphs.walkThrough(snapshot.closedKey, snapshot.closed, parsed.from, parsed.to, parsed.through, parsed.profile.spots, parsed.profile.speed);
+      const legs = parsed.arriveBy !== undefined
+        ? latestDepartureBy(ways, parsed.from, parsed.to, Math.floor(parsed.arriveBy / spt + 1e-9), this.timetable)
+        : earliestArrival(ways, parsed.from, parsed.to, Math.ceil(parsed.departAt! / spt - 1e-9), this.timetable);
+      return legs && legs.length > 0 ? { legs, ...(ways[0]?.through && { through: ways[0].through }) } : null;
+    }
+    const graph = this.graphs.searchGraph(snapshot.closedKey, snapshot.closed, actor, parsed.mode, parsed.profile.spotsKey, parsed.profile.spots, parsed.profile.speed);
+    const legs = parsed.arriveBy !== undefined
+      ? latestDepartureByGraph(graph, parsed.from, parsed.to, Math.floor(parsed.arriveBy / spt + 1e-9), this.timetable)
+      : earliestArrivalGraph(graph, parsed.from, parsed.to, Math.ceil(parsed.departAt! / spt - 1e-9), this.timetable);
+    return legs && legs.length > 0 ? { legs } : null;
+  }
+
+  private formatAnswer(snapshot: Snapshot, legs: JourneyLeg[], through: string[] | undefined, lookupId: string,
+    arriveBy?: number, hash?: string): PlannerAnswer {
+    const spt = this.secondsPerTick;
     let depart = legs[0]!.depart, arrive = legs.at(-1)!.arrive;
     let error: number | undefined;
-    if (this.errorSeconds > 0) {
+    if (this.errorSeconds > 0 && hash !== undefined) {
       const unit = drawUnitForKey(`${this.seed.trim()}:${this.id}:${snapshot.seq}:${hash}:0`);
       const shift = Math.round((2 * unit - 1) * this.errorSeconds / spt);
       const duration = Math.max(1, arrive - depart + shift);
       error = (duration - (arrive - depart)) * spt;
-      if (query.arrive_by !== undefined) depart = arrive - duration;
+      if (arriveBy !== undefined) depart = arrive - duration;
       else arrive = depart + duration;
     }
-    const seconds = (leg: JourneyLeg): PlannerLeg => ({ from: leg.from, to: leg.to, way: leg.way, mode: leg.mode, depart: leg.depart * spt, arrive: leg.arrive * spt,
+    const seconds = (leg: JourneyLeg): PlannerLeg => ({
+      from: leg.from, to: leg.to, way: leg.way, mode: leg.mode, depart: leg.depart * spt, arrive: leg.arrive * spt,
       ...(leg.ride && { ride: { ...leg.ride, boards: leg.ride.boards * spt, wait: leg.ride.wait * spt } }),
-      ...(ways[0]?.through && { through: [...ways[0].through] }) });
-    const answer: PlannerAnswer = { lookup: `${this.id}:${snapshot.seq}:${hash.slice(0, 16)}`, instrument: this.id, snapshot: snapshot.seq,
-      depart: depart * spt, arrive: arrive * spt, duration: (arrive - depart) * spt, legs: legs.map(seconds), ...(error !== undefined && { error }) };
-    return { answer, query, snapshotEventId: snapshot.eventId };
-  }
-
-  /** Every way the planner knows for one asker under one set of closures: declared routes, then walks derived from the map. */
-  private waysFor(closed: readonly string[], actor: string, profile: ReturnType<RoutePlanner["profile"]>): PlannerWay[] {
-    const boundActor = this.actorBound.has(actor) ? actor : "";
-    const key = stableStringify([closed, boundActor, profile.public]);
-    const cached = this.ways.get(key);
-    if (cached) return cached;
-    const closedSet = new Set(closed);
-    let graph: ReturnType<RoutePlanner["openGraph"]> | undefined;
-    const openGraph = () => graph ??= this.openGraph(closedSet);
-    const ways: PlannerWay[] = [];
-    for (const id of Object.keys(this.simfile.routes).sort()) {
-      const route = this.simfile.routes[id]!;
-      const add = (from: string, to: string, reverse: boolean): void => {
-        if (declaredRouteClosed(this.sections, this.simfile, route, actor, reverse, closedSet, openGraph)) return;
-        const ride = route.ride && !("blocked" in route.ride) ? route.ride : undefined;
-        const mode = route.mode ?? (ride ? this.simfile.services?.[ride.line]?.mode : undefined) ?? (route.walk ? "walk" : "route");
-        ways.push({ from, to, way: id, mode, ticks: route.travel_ticks, ...(ride && { ride: reverse
-          ? { line: ride.line, board: ride.alight, alight: ride.board, access: ride.exit_ticks, exit: ride.access_ticks }
-          : { line: ride.line, board: ride.board, alight: ride.alight, access: ride.access_ticks, exit: ride.exit_ticks } }) });
-      };
-      add(route.from, route.to, false);
-      if (route.direction === "bidirectional") add(route.to, route.from, true);
-    }
-    if (profile.speed !== undefined && this.derives())
-      for (const { from, to, length } of this.lengthsFor(closed, profile.spots))
-        ways.push({ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick) });
-    if (this.ways.size >= 256) this.ways.clear();
-    this.ways.set(key, ways);
-    return ways;
-  }
-
-  /** Walk lengths between every two places, shared by every asker who stands at the same spots, whatever its speed. */
-  private lengthsFor(closed: readonly string[], spots: ReadonlyMap<string, number>): { from: string; to: string; length: number }[] {
-    const key = stableStringify([closed, [...spots]]);
-    const cached = this.lengths.get(key);
-    if (cached) return cached;
-    const graph = this.openGraph(new Set(closed));
-    const lengths: { from: string; to: string; length: number }[] = [];
-    for (const from of this.places) for (const to of this.places) {
-      const start = spots.get(from), end = spots.get(to);
-      if (from === to || start === undefined || end === undefined || start === end) continue;
-      const way = shortestWay(graph, start, end);
-      if (!way) continue;
-      lengths.push({ from, to, length: way.slice(1).reduce((sum, node, i) => sum + distance(this.positions[way[i]!]!, this.positions[node]!), 0) });
-    }
-    if (this.lengths.size >= 256) this.lengths.clear();
-    this.lengths.set(key, lengths);
-    return lengths;
-  }
-
-  /** With waypoints, the one walk through them that the snapshot leaves open; soft ones kept when worth their detour. */
-  private walkThrough(closed: readonly string[], profile: ReturnType<RoutePlanner["profile"]>, query: Record<string, unknown>): PlannerWay[] {
-    const from = query.from as string, to = query.to as string, entries = query.through as ThroughEntry[];
-    const start = profile.spots.get(from), end = profile.spots.get(to);
-    if (profile.speed === undefined || !this.derives() || start === undefined || end === undefined) return [];
-    const graph = this.openGraph(new Set(closed));
-    const lengthVia = (places: readonly string[]) => {
-      const stops = places.map((place) => profile.spots.get(place));
-      return stops.some((node) => node === undefined) ? undefined : joinWalk(graph, [start, ...stops as number[], end])?.length;
+      ...(through && { through: [...through] })
+    });
+    return {
+      lookup: lookupId, instrument: this.id, snapshot: snapshot.seq,
+      depart: depart * spt, arrive: arrive * spt, duration: (arrive - depart) * spt,
+      legs: legs.map(seconds), ...(error !== undefined && { error })
     };
-    const kept = resolveThrough(entries, profile.speed, lengthVia);
-    const length = lengthVia(kept);
-    return length === undefined ? [] : [{ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick), through: kept }];
   }
 
-  private derives(): boolean {
-    return walksWithoutRoutes(this.simfile);
-  }
-
-  /** The map's links less every closed section. */
-  private openGraph(closed: ReadonlySet<string>) {
-    const outgoing = this.positions.map(() => new Map<number, number>());
-    for (const link of this.links)
-      if (link.section === undefined || !closed.has(link.section)) outgoing[link.from]!.set(link.to, distance(this.positions[link.from]!, this.positions[link.to]!));
-    return { positions: this.positions, outgoing };
+  private buildLookup(snapshot: Snapshot, actor: string, parsed: ParsedQuery, query: Record<string, unknown>, hash: string): PlannerLookup | null {
+    const computed = this.computeLegs(snapshot, actor, parsed);
+    if (!computed) return null;
+    const answer = this.formatAnswer(snapshot, computed.legs, computed.through, `${this.id}:${snapshot.seq}:${hash.slice(0, 16)}`, parsed.arriveBy, hash);
+    return { answer, query, snapshotEventId: snapshot.eventId };
   }
 }
 
