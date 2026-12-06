@@ -472,7 +472,7 @@ habit and `affordance:go` run in `src/runtime/goal-*.ts`; the reference is
 
 ## Cohorts
 
-A cohort is a group with a count, a seed, a start, grants and a mechanical
+A cohort is a group with a count, a seed, a start, an access set and a mechanical
 policy. No member is written in the file.
 
 - **Member ids** are `<cohort>.<index>` (`commuters.1432`). The dot is outside
