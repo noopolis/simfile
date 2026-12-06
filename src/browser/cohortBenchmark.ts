@@ -1,0 +1,26 @@
+import YAML from "yaml";
+
+/**
+ * The cohort benchmark world: `examples/small-town` over a full simulated day at one minute a
+ * tick, its residents scaled to `count`, each going to work in the morning and home in the
+ * evening, a tenth of them asking a route planner. Pure text in, pure text out, browser-safe.
+ */
+export const scaledSmallTown = (source: string, count: number): string => {
+  const world = YAML.parse(source) as Record<string, any>;
+  world.clock.sim_per_tick = "1m";
+  world.instruments = { planner: { kind: "route_planner", latency: "5m", refresh: "10m" } };
+  world.policies.planned = { kind: "goal_seeker", estimate: "planner", planner: "planner", margin: "5m", modes: { tram: 2 } };
+  const residents = world.cohorts.residents;
+  const goals = [
+    { at: "work", by: { uniform: ["07:30", "09:30"] }, late: "10m", stay: { normal: ["8h", "30m"] } },
+    { at: "home", not_before: { uniform: ["16:30", "18:30"] } }
+  ];
+  const riders = Math.max(1, Math.round(count / 10));
+  world.cohorts = {
+    residents: { ...residents, count: count - riders, goals },
+    riders: { ...residents, count: riders, policy: "planned", goals,
+      grants: { senses: ["sense:agenda", "sense:here", "sense:instrument/planner"], affordances: ["affordance:go"] } }
+  };
+  world.actors.hal.goals = [{ at: "works", by: "09:00" }, { at: "library", not_before: "17:00" }];
+  return YAML.stringify(world);
+};

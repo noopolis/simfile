@@ -41,6 +41,18 @@ describe("validateCanonicalLedgerEvents", () => {
     assert.deepEqual(events.map((event) => event.emitter?.stream_id), ["world", "agent:alice", "world", "agent:alice"]);
   });
 
+  it("names events of other streams by stream and checks each cause against its own stream", () => {
+    const crowd = canonicalEvent(1, { streamId: "cohort:residents", causeEventIds: ["simfile:run-ledger:1"] });
+    assert.equal(crowd.event_id, "simfile:run-ledger:cohort:residents:1");
+    const cites = canonicalEvent(2, { causeEventIds: [crowd.event_id] });
+    assert.equal(validateCanonicalLedgerEvents([canonicalEvent(1), crowd, cites], { runId: "run-ledger" }).length, 3);
+    // A ledger that withholds a stream may not cite into it, nor ahead of what a stream holds.
+    assert.throws(() => validateCanonicalLedgerEvents([canonicalEvent(1), cites], { runId: "run-ledger" }), /non-prior cause/u);
+    assert.throws(() => validateCanonicalLedgerEvents([canonicalEvent(1), canonicalEvent(2, { causeEventIds: ["simfile:run-ledger:cohort:residents:2"] })],
+      { runId: "run-ledger" }), /non-prior cause/u);
+    assert.throws(() => validateCanonicalLedgerEvents([{ ...crowd, event_id: "simfile:run-ledger:1" }], { runId: "run-ledger" }), /invalid event_id/u);
+  });
+
   it("rejects malformed required fields", () => {
     assert.throws(
       () => validateCanonicalLedgerEvents([{ ...canonicalEvent(1), provenance: "unknown" }]),

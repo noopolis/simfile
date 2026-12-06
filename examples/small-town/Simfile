@@ -1,8 +1,8 @@
 simfile_version: "0.1"
 name: small-town
-# A small town at the start of the day: ten residents walk to the market, the
-# works and the park, and two trams run one way round the ring that circles it.
-# Pure YAML, no dynamics module, so it also runs in a web page.
+# A small town at the start of the day: forty residents leave their rows for work, the
+# market and the cafe, three named people go about their morning, and two trams run one
+# way round the ring that circles the town. Pure YAML, so it also runs in a web page.
 
 clock:
   seed: small-town-1
@@ -10,40 +10,49 @@ clock:
   sim_per_tick: 6s
 
 places:
-  oak: { label: Oak Row }
-  elm: { label: Elm Row }
-  rose: { label: Rose Row }
-  mill: { label: Mill Row }
-  library: { label: Library }
+  oak: { label: Oak Row, at: oak-2 }
+  elm: { label: Elm Row, at: elm-2 }
+  rose: { label: Rose Row, at: rose-2 }
+  mill: { label: Mill Row, at: mill-2 }
+  library: { label: Library, at: library-2 }
   works: { label: Works, at: works-3 }
   cafe: { label: Cafe, at: cafe-2 }
   market: { label: Market, kind: square, at: stall-1 }
   park: { label: Park, kind: square, at: bench-2 }
 
-presence: { ana: oak, dee: oak, bo: elm, fox: elm, cy: rose, gus: rose, eli: mill, ivy: mill, hal: library, jo: cafe }
-
-# Walks between places come from the map: metres per second, and a few slower walkers.
-movement: { walk_speed: 1.55 }
-
-# Four residents commute. Each holds a goal, a place and a time, never a departure order,
-# and leaves when its own estimate says: the timetable or the map at first, then habit.
-policies:
-  commuter: { kind: goal_seeker, margin: 30s, modes: { tram: 2 } }
-actors:
-  cy: { policy: commuter, grants: &commuter { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: library, by: "00:04" }] }
-  dee: { policy: commuter, grants: *commuter, goals: [{ at: works, by: "00:03" }] }
-  eli: { walk_speed: 1.3 }
-  fox: { walk_speed: 1.1, policy: commuter, grants: *commuter, goals: [{ at: works, by: "00:02" }] }
-  hal: { policy: commuter, grants: *commuter, goals: [{ at: works, by: "00:02" }] }
-  ivy: { walk_speed: 1.3 }
-
-# The streets, in metres, are a GeoJSON file beside this one.
+# The streets, in metres, are a GeoJSON file beside this one. Walks need no route: each
+# takes the shortest way to the place's point. Routes remain for the tram rides.
 map: ./town.geojson
-
+movement: { walk_speed: 1.55 }
 navigation:
   foot_spacing: 0.65
-  foot_starts: { ana: oak-1, dee: oak-2, bo: elm-1, fox: elm-2, cy: rose-1, gus: rose-2, eli: mill-1, ivy: mill-2, hal: library-1, jo: cafe-1 }
-  foot_places: { bo: { market: stall-2 }, eli: { market: stall-3 }, gus: { market: stall-4 } }
+  foot_starts: { ana: oak-1, hal: library-1, jo: cafe-1 }
+
+# Everyone with goals holds a place and a time, never a departure order, and leaves when
+# its own estimate says, preferring the tram.
+policies:
+  commuter: { kind: goal_seeker, margin: 30s, modes: { tram: 2 } }
+
+# The residents: forty members drawn from the seed, each with its own home, work, pace,
+# margin and start time. No member is written in the file.
+cohorts:
+  residents:
+    count: 40
+    policy: commuter
+    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    params:
+      walk_speed: { uniform: [1.1, 1.7] }
+      margin: { uniform: [10s, 60s] }
+    anchors:
+      home: [oak, elm, rose, mill]
+      work: { works: 3, library: 1, cafe: 1, market: 2 }
+    goals:
+      - { at: work, by: { uniform: ["00:03", "00:07"] }, late: 1m }
+
+# Three named people: Hal commutes by tram; Ana and Jo move by rules, as story beats.
+presence: { ana: oak, hal: library, jo: cafe }
+actors:
+  hal: { policy: commuter, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: works, by: "00:02" }] }
 
 # One way round the ring. Each leg runs along the track to the next stop.
 services:
@@ -61,8 +70,6 @@ bodies:
   tram-1: { at: library-platform, size: [24, 2.4, 2.4], service: { line: ring, start: library } }
   tram-2: { at: rose-platform, size: [24, 2.4, 2.4], service: { line: ring, start: rose } }
 
-# Walks need no route: each takes the shortest way from where the walker stands to the
-# place's point (or its foot_places spot). Routes remain for the tram rides.
 routes:
   library-works:
     from: library
@@ -94,26 +101,15 @@ generators:
   time: { kind: deterministic, variable: minutes, delta: 0.1 }
   mood: { kind: stochastic, variable: bustle, uniform: [-0.08, 0.1] }
 
-# Rules move the rest of the town: story beats, not commutes.
 rules:
   coffee:
     fire: once
     when: { variable: minutes, above: 1.2 }
-    do:
-      - { action: move, agent: ivy, to: cafe }
-      - { action: move, agent: jo, to: park }
-  market-opens:
-    fire: once
-    when: { variable: minutes, above: 1.5 }
-    do:
-      - { action: move, agent: ana, to: market }
-      - { action: move, agent: bo, to: market }
+    do: [{ action: move, agent: jo, to: park }]
   market-fills:
     fire: once
     when: { variable: bustle, above: 0.7 }
-    do:
-      - { action: move, agent: gus, to: market }
-      - { action: move, agent: eli, to: market }
+    do: [{ action: move, agent: ana, to: market }]
 
 probes:
   market-fills:

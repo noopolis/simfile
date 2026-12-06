@@ -59,6 +59,7 @@ export const runSimfileCommand = async (
       outDir: resolve(options.outDir ?? `runs/${runId}`),
       runId, seed, simfile: result.simfile, simfilePath, sourceFiles: files, sourceText: source,
       ticks: options.ticks!,
+      ...(options.tripDetail && { tripDetail: options.tripDetail }),
     });
     process.stdout.write(`wrote run ${runId} to ${run.outDir}\n`);
     return 0;

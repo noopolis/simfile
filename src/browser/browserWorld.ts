@@ -22,12 +22,18 @@ export interface BrowserWorldOptions {
    * `{ "./street.geojson": text }`. The browser reads no files itself.
    */
   files?: Readonly<Record<string, string>>;
+  /**
+   * How much of the crowd's travel each step hands back, overriding `navigation.trip_detail`:
+   * `crowd` (default) leaves out the events and transit of crowd trips and keeps the crowd as
+   * place counts in `sample.crowd`; `everyone` hands back every event. The run is the same either way.
+   */
+  tripDetail?: "crowd" | "everyone";
 }
 
 export interface BrowserWorldStep {
-  /** The stepped tick's clock, variables, occupancy, and transit. */
+  /** The stepped tick's clock, variables, occupancy, transit and, with cohorts, the crowd as counts. */
   sample: RuntimeVariableSample;
-  /** Every native event minted during the stepped tick, in seq order. */
+  /** The native events of the stepped tick its `trip_detail` records, in seq order: every one in a world without cohorts. */
   events: RuntimeTraceEvent[];
   /** One result per act submitted in this call, in submission order. */
   actResults: WorldActResult[];
@@ -53,7 +59,7 @@ export interface BrowserWorldSession {
   finish(): RuntimeTraceEvent[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
@@ -65,7 +71,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks, files } = options;
+  const { runId, seed, ticks, files, tripDetail } = options;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -79,7 +85,10 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     || Object.values(files).some((text) => typeof text !== "string"))) {
     throw new TypeError("createBrowserWorld files must map each referenced file to its text");
   }
-  return { runId, seed, ticks, files };
+  if (tripDetail !== undefined && tripDetail !== "crowd" && tripDetail !== "everyone") {
+    throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
+  }
+  return { runId, seed, ticks, files, ...(tripDetail && { tripDetail }) };
 };
 
 const readSource = (source: string): string => {
@@ -103,10 +112,10 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
-  const session = createSimfileTraceSession(simfile, { runId, seed, ticks }, RUNTIME_NAME);
+  const session = createSimfileTraceSession(simfile, { runId, seed, ticks, ...(tripDetail && { tripDetail }) }, RUNTIME_NAME);
   let faulted = false;
 
   const guard = <T>(run: () => T): T => {
@@ -132,7 +141,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     // advances, so a rejected call leaves the session exactly as it was.
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = session.step();
+      const { sample, events } = session.step().recorded;
       return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
     });
   };

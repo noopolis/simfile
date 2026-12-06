@@ -22,6 +22,8 @@ export interface SimfileRunDriverOptions {
   sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
+  /** `--trip-detail`: overrides the Simfile's `navigation.trip_detail` for this run. */
+  tripDetail?: "crowd" | "everyone";
 }
 
 export interface SimfileRunDriverResult {
@@ -94,6 +96,7 @@ export const executeSimfileRun = async (
       sourceFiles: options.sourceFiles,
       sourceText: options.sourceText,
       ticks: options.ticks,
+      ...(options.tripDetail && { tripDetail: options.tripDetail }),
       viewerExtensionsBytes: recordedViewerExtensions,
       worldActs
     });

@@ -15,6 +15,7 @@ export interface ParsedRunOptions {
   readonly spawnfileReport?: string;
   readonly targetContext?: string;
   readonly ticks?: number;
+  readonly tripDetail?: "crowd" | "everyone";
   readonly view: boolean;
 }
 
@@ -95,6 +96,14 @@ export const parseRunArguments = (argv: readonly string[]): ParsedRunOptions => 
       }
       options.moltnetArtifact = artifact.value;
       index += artifact.consumed;
+      continue;
+    }
+    const detail = flagValue(arg, argv, index, "--trip-detail");
+    if (detail !== undefined) {
+      if (options.tripDetail !== undefined) throw new TypeError("Duplicate flag --trip-detail");
+      if (detail.value !== "crowd" && detail.value !== "everyone") throw new TypeError("Invalid value for --trip-detail");
+      options.tripDetail = detail.value;
+      index += detail.consumed;
       continue;
     }
     const mode = flagValue(arg, argv, index, "--mode");

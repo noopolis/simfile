@@ -13,6 +13,7 @@ const composedForbidden = Object.freeze([
   ["clock", "--clock"],
   ["moltnetArtifact", "--moltnet-artifact"],
   ["spawnfileReport", "--spawnfile-report"],
+  ["tripDetail", "--trip-detail"],
 ] as const);
 
 /** Selects linked composition solely from the resolved authored Spawnfile link. */

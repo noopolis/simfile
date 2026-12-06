@@ -69,57 +69,63 @@ function touches(a: BodyPose, b: BodyPose, diameter: number, endDiameter: number
 }
 
 // Sparse buckets keep a city tick proportional to nearby walkers. Extremely long authored
-// segments still use a bounded scan, independent of their coordinate range.
+// segments still use a bounded scan, independent of their coordinate range. Cells are keyed by
+// number and visited in place, so a query allocates nothing.
+const COLUMN = 2 ** 26;
+const MAX_CELLS = 48;
+
 export class FootSpace {
-  private readonly cells = new Map<string, Sweep[]>();
+  private readonly cells = new Map<number, Sweep[]>();
   private readonly all: Sweep[] = [];
   private readonly large: Sweep[] = [];
+  private readonly unit: number;
   constructor(
     private readonly spacing: number,
     private readonly fixed?: FootSpace
-  ) {}
+  ) {
+    this.unit = 3 * spacing;
+  }
 
-  private keys(a: BodyPose, b: BodyPose, pad: number): string[] | undefined {
-    const unit = 3 * this.spacing;
+  /** The cell range a sweep padded by `pad` covers, or undefined when it is too large to bucket. */
+  private range(a: BodyPose, b: BodyPose, pad: number): [number, number, number, number] | undefined {
+    const unit = this.unit;
     const x = Math.floor((Math.min(a[0], b[0]) - pad) / unit),
       xx = Math.floor((Math.max(a[0], b[0]) + pad) / unit);
     const z = Math.floor((Math.min(a[2], b[2]) - pad) / unit),
       zz = Math.floor((Math.max(a[2], b[2]) + pad) / unit);
-    if (![x, xx, z, zz].every(Number.isSafeInteger) || (xx - x + 1) * (zz - z + 1) > 48) return;
-    const keys = [];
-    for (let i = x; i <= xx; i++) for (let j = z; j <= zz; j++) keys.push(i + "/" + j);
-    return keys;
+    if (!Number.isSafeInteger(x * COLUMN) || !Number.isSafeInteger(xx * COLUMN) || Math.abs(z) >= COLUMN / 2 || Math.abs(zz) >= COLUMN / 2
+      || (xx - x + 1) * (zz - z + 1) > MAX_CELLS) return;
+    return [x, xx, z, zz];
+  }
+
+  /** The first sweep in cell order, then large ones, that `hit` accepts. */
+  private find(a: BodyPose, b: BodyPose, hit: (sweep: Sweep) => boolean): Sweep | undefined {
+    const range = this.range(a, b, this.spacing);
+    if (!range) return this.all.find(hit);
+    const large = this.large.find(hit);
+    if (large) return large;
+    const [x, xx, z, zz] = range;
+    for (let i = x; i <= xx; i++) for (let j = z; j <= zz; j++) {
+      const bucket = this.cells.get(i * COLUMN + j);
+      if (!bucket) continue;
+      for (const sweep of bucket) if (hit(sweep)) return sweep;
+    }
+    return undefined;
   }
 
   blocker(owner: object, a: BodyPose, b: BodyPose, diameter: number, endDiameter = diameter): object | undefined {
-    const hit = (s: Sweep) => s.owner !== owner && touches(a, b, diameter, endDiameter, s);
     const fixed = this.fixed?.blocker(owner, a, b, diameter, endDiameter);
     if (fixed || !this.all.length) return fixed;
-    const keys = this.keys(a, b, this.spacing);
-    if (!keys) return this.all.find(hit)?.owner;
-    const large = this.large.find(hit);
-    if (large) return large.owner;
-    for (const key of keys) {
-      const contact = this.cells.get(key)?.find(hit);
-      if (contact) return contact.owner;
-    }
+    return this.find(a, b, (s) => s.owner !== owner && touches(a, b, diameter, endDiameter, s))?.owner;
   }
 
   // A body that steps from one spot to another may move away from a neighbour it already
   // touches, but never into contact or closer to one.
   closer(owner: object, from: BodyPose, to: BodyPose, diameter: number): object | undefined {
-    const hit = (s: Sweep) =>
-      s.owner !== owner && touches(to, to, diameter, diameter, s) && distance(to, to, s.a, s.b) < distance(from, from, s.a, s.b) - 1e-12;
     const fixed = this.fixed?.closer(owner, from, to, diameter);
     if (fixed) return fixed;
-    const keys = this.keys(to, to, this.spacing);
-    if (!keys) return this.all.find(hit)?.owner;
-    const large = this.large.find(hit);
-    if (large) return large.owner;
-    for (const key of keys) {
-      const contact = this.cells.get(key)?.find(hit);
-      if (contact) return contact.owner;
-    }
+    return this.find(to, to, (s) => s.owner !== owner && touches(to, to, diameter, diameter, s)
+      && distance(to, to, s.a, s.b) < distance(from, from, s.a, s.b) - 1e-12)?.owner;
   }
 
   free(owner: object, a: BodyPose, b: BodyPose, diameter: number, endDiameter = diameter): boolean {
@@ -129,12 +135,14 @@ export class FootSpace {
   occupy(owner: object, a: BodyPose, b: BodyPose, diameter: number, endDiameter = diameter): void {
     const sweep = { owner, a, b, diameter, endDiameter };
     this.all.push(sweep);
-    const keys = this.keys(a, b, 0);
-    if (!keys) {
+    const range = this.range(a, b, 0);
+    if (!range) {
       this.large.push(sweep);
       return;
     }
-    for (const key of keys) {
+    const [x, xx, z, zz] = range;
+    for (let i = x; i <= xx; i++) for (let j = z; j <= zz; j++) {
+      const key = i * COLUMN + j;
       const bucket = this.cells.get(key);
       if (bucket) bucket.push(sweep);
       else this.cells.set(key, [sweep]);
