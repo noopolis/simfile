@@ -192,8 +192,16 @@ const emitRuleActionEvents = (
     const party = from !== undefined && !action.with && spatial.groups
       ? spatial.groups.departureParty(action.agent, from, (id) => spatial.presence[id], spatial.transit, undefined, tick, causeEventIds)
       : { riders: [action.agent, ...(action.with ?? [])] };
-    const travel = from === undefined ? undefined : spatial.travel(party.riders, from, action.to, action.route);
-    return departParty(runId, seq, tick, simTime, { riders: party.riders, to: action.to, named: action.route !== undefined, travel, ...(party.groupId && { group: party.groupId }) }, causeEventIds, spatial, emit).seq;
+    let travel = from === undefined ? undefined : spatial.travel(party.riders, from, action.to, action.route);
+    let riders = party.riders;
+    if (travel?.excluded?.length) {
+      if (party.groupId && spatial.groups) {
+        spatial.groups.splitMembers(party.groupId, travel.excluded, "no_route", tick, from!, causeEventIds);
+        const dropped = new Set(travel.excluded);
+        riders = riders.filter((id) => !dropped.has(id));
+      } else travel = undefined;
+    }
+    return departParty(runId, seq, tick, simTime, { riders, to: action.to, named: action.route !== undefined, travel, ...(party.groupId && { group: party.groupId }) }, causeEventIds, spatial, emit).seq;
   }
 
   // Frozen-in-transit agents cannot receive agent-targeted effects. The

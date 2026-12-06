@@ -18,22 +18,11 @@ import type { PlannerAnswer, PlannerLookup, RoutePlanner } from "./route-planner
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
-/** What one tick lends the engine to move actors and mint events. */
 export interface GoalStepContext {
-  runId: string;
-  tick: number;
-  simTime: number;
-  clockSyncId: string;
-  spatial: SpatialActionContext;
-  emit: (event: RuntimeTraceEvent) => void;
+  runId: string; tick: number; simTime: number; clockSyncId: string; spatial: SpatialActionContext; emit: (event: RuntimeTraceEvent) => void;
 }
-
-/** Why a lookup a `go` cites was not recorded; the go still moves, without the cause. */
 export type LookupWarning = "lookup_expired";
-
-/** A `go` that set off (its events, not yet emitted) or why it could not. */
 export type GoAttempt = { seq: number; events: RuntimeTraceEvent[]; code?: undefined; warning?: LookupWarning } | { code: GoRefusal };
-
 export type ObserveResult =
   | { ok: true; observation: NonNullable<ActorObservations[ActorSense]> | null }
   | { ok: false; code: "unknown_actor" | "unknown_sense" | "not_granted" | "invalid_input" };
@@ -62,7 +51,8 @@ export class GoalEngine {
     private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
     private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams,
     private readonly groups?: LinkedGroups) {
-    this.modes = [...new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
+    this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
+      ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
     this.named = namedActors(simfile, planners);
     for (const actor of this.named) this.actors.set(actor.id, actor);
@@ -82,31 +72,16 @@ export class GoalEngine {
     }
   }
 
-  get size(): number {
-    return this.actors.size;
-  }
-
-  /** Whether an external `go` act from this actor is allowed: an agent granted `affordance:go`. */
-  mayGo(actor: string): boolean {
-    const entry = this.actors.get(actor);
-    return !!entry?.agent && entry.affordances.includes("affordance:go");
-  }
-
-  /** Whether a lookup id is of the form `<planner>:<snapshot>:<hash>` and names a planner this actor is granted. */
+  get size(): number { return this.actors.size; }
+  mayGo(actor: string): boolean { const entry = this.actors.get(actor); return !!entry?.agent && entry.affordances.includes("affordance:go"); }
   mayCite(actor: string, lookup: string): boolean {
     const match = /^(.+):[1-9][0-9]*:[0-9a-f]{16}$/u.exec(lookup);
     return !!match && this.planners.has(match[1]!) && !!this.actors.get(actor)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${match[1]}`);
   }
-
-  /** Members at rest, by place, and how many are travelling: the crowd as counts. */
   crowdCounts(): { at: Record<string, number>; travelling: number } {
     return { at: Object.fromEntries([...this.resting].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), travelling: this.moving.size };
   }
-
-  private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined {
-    return actor.resting ?? presence[actor.id];
-  }
-
+  private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined { return actor.resting ?? presence[actor.id]; }
   private placeOfId(id: string, presence: Readonly<Record<string, string>>): string | undefined {
     const entry = this.actors.get(id);
     return entry ? this.placeOf(entry, presence) : presence[id];
@@ -190,6 +165,12 @@ export class GoalEngine {
     const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
       : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
     if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
+    if (picked.travel.excluded?.length) {
+      if (!party.groupId) return { code: "no_way" };
+      this.groups!.splitMembers(party.groupId, picked.travel.excluded, "no_route", ctx.tick, from, causes);
+      const dropped = new Set(picked.travel.excluded);
+      party.riders = party.riders.filter((id) => !dropped.has(id));
+    }
     const lookup = input.lookup === undefined ? undefined : cited ?? this.lookupOf(actorId, input.lookup, input.query);
     if (lookup === "lookup_mismatch") return { code: "lookup_mismatch" };
     const first = typeof lookup === "object" ? lookup.answer.legs[0] : undefined;

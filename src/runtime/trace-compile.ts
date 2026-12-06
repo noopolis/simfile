@@ -62,6 +62,8 @@ export interface TravelRoute {
   reverse?: boolean;
   /** The waypoints a derived walk passes, with the progress at which it passes each. */
   through?: WalkMark[];
+  /** Companions in a party that lack a valid route or rest permission and split out if linked. */
+  excluded?: readonly string[];
 }
 
 /**
@@ -296,15 +298,22 @@ export const compileRuntime = (
     const profileId = riders[0] ? profileOf(riders[0]!).id : undefined;
     return profileId !== undefined ? { mode: profileId, profile: profileId } : {};
   };
+  const restExcluded = (riders: readonly string[], to: string): string[] | undefined => {
+    if (riders.length === 0) return [];
+    const classes = simfile.places[to]?.classes;
+    if (!placeRestAllowed(classes, profileOf(riders[0]!).restClasses)) return undefined;
+    return riders.slice(1).filter((rider) => !placeRestAllowed(classes, profileOf(rider).restClasses));
+  };
   const travel: TravelResolver = (riders, from, to, route) => {
     const declared = travelRoutes.get(routeKey(from, to, route));
     if (declared) {
-      if (riders.some((rider) => !placeRestAllowed(simfile.places[to]?.classes, profileOf(rider).restClasses))) return undefined;
-      return declared;
+      const excluded = restExcluded(riders, to);
+      if (excluded === undefined) return undefined;
+      return excluded.length > 0 ? { ...declared, excluded } : declared;
     }
     if (route !== undefined || !derived) return undefined;
     const walk = derived(riders, from, to);
-    return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...derivedMeta(riders) };
+    return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...derivedMeta(riders) };
   };
   const routeIds = Object.keys(simfile.routes).sort(compareIds);
   const travelOptions: TravelOptions = (riders, from, to, through) => {
@@ -312,17 +321,18 @@ export const compileRuntime = (
     if (through && through.length > 0) {
       const walk = derived?.(riders, from, to, through);
       return walk ? [{ option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
-        travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...meta } }] : [];
+        travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : [];
     }
-    const restOk = !riders.some((rider) => !placeRestAllowed(simfile.places[to]?.classes, profileOf(rider).restClasses));
-    const options = restOk ? routeIds.flatMap((id) => {
+    const excluded = restExcluded(riders, to);
+    const options = excluded !== undefined ? routeIds.flatMap((id) => {
       const declared = travelRoutes.get(routeKey(from, to, id));
       if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
       const mode = declared.mode ?? (declared.walk ? "walk" : "route");
-      return [{ option: { key: id, mode, ticks: declared.ticks }, travel: declared }];
+      return [{ option: { key: id, mode, ticks: declared.ticks }, travel: excluded.length > 0 ? { ...declared, excluded } : declared }];
     }) : [];
     const walk = derived?.(riders, from, to);
-    return walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks }, travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...meta } }] : options;
+    return walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
+      travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;
   };
   return {
     initialPresence: { ...simfile.presence },

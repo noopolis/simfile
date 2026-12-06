@@ -60,6 +60,8 @@ export interface DerivedWalk {
   walk: WalkingCourse;
   /** The waypoints it passes, in order, for a walk with `through`. */
   through?: WalkMark[];
+  /** Companions in a multi-rider party that lack a valid route or rest permission and must split out. */
+  excluded?: readonly string[];
 }
 
 /**
@@ -150,17 +152,27 @@ export const createDerivedWalking = (simfile: Simfile, secondsPerTick: number,
   const derive = (riders: readonly string[], from: string, to: string, through: readonly ThroughEntry[]): DerivedWalk | undefined => {
     const toPlace = simfile.places[to];
     const legs = [];
+    const excluded: string[] = [];
     let kept: string[] = [];
     for (const [i, rider] of riders.entries()) {
       const profile = profileOf(rider);
       const speed = speedOf(rider) ?? profile.speed;
       const start = nodeAt(rider, from);
-      if (speed === undefined || start === undefined) return undefined;
-      if (!placeRestAllowed(toPlace?.classes, profile.restClasses)) return undefined;
+      const restOk = placeRestAllowed(toPlace?.classes, profile.restClasses);
       const { key: filterKey, graph } = graphFor(profile.classes, profile.altitude);
-      if (i === 0) kept = keep(rider, filterKey, graph, start, to, through, speed);
+      if (i === 0) {
+        if (speed === undefined || start === undefined || !restOk) return undefined;
+        kept = keep(rider, filterKey, graph, start, to, through, speed);
+      } else if (speed === undefined || start === undefined || !restOk) {
+        excluded.push(rider);
+        continue;
+      }
       const leg = route(rider, filterKey, graph, start, to, kept);
-      if (!leg || (kept.length === 0 && leg.via.length < 2)) return undefined;
+      if (!leg || (kept.length === 0 && leg.via.length < 2)) {
+        if (i === 0) return undefined;
+        excluded.push(rider);
+        continue;
+      }
       legs.push({ rider, via: leg.via, marks: leg.marks, ticks: walkTicks(leg.length, speed, secondsPerTick) });
     }
     const [lead, ...others] = legs;
@@ -168,7 +180,8 @@ export const createDerivedWalking = (simfile: Simfile, secondsPerTick: number,
     const walk: WalkingCourse = { via: lead.via,
       ...(others.length > 0 && { by_agent: Object.fromEntries(others.map((leg) => [leg.rider, { via: leg.via }])) }) };
     return { ticks: Math.max(...legs.map((leg) => leg.ticks)), walk,
-      ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: lead.marks[i + 1]! })) }) };
+      ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: lead.marks[i + 1]! })) }),
+      ...(excluded.length > 0 && { excluded }) };
   };
   const derived = (riders: readonly string[], from: string, to: string, through: readonly ThroughEntry[] = []): DerivedWalk | undefined => {
     if (from === to && through.length === 0) return undefined;

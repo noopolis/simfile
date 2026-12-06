@@ -245,7 +245,7 @@ export class PlannerGraphCache {
     const derivedMode = profile?.id ?? "walk";
     const filterKey = profile ? profileFilterKey(profile.classes, profile.altitude) : "";
     const walks = speed !== undefined && this.derivesWalks
-      ? this.walksFor(state, spotsKey, spots, filterKey, profile?.classes, profile?.altitude, profile?.speed ?? speed)
+      ? this.walksFor(state, spotsKey, spots, filterKey, profile?.classes, profile?.altitude, speed)
       : undefined;
     return { places: this.places, placeIndex: this.placeIndex, adj, walks, speed, derivedMode, secondsPerTick: this.secondsPerTick };
   }
@@ -342,7 +342,9 @@ export class PlannerGraphCache {
 
   private walksFor(state: ClosureState, spotsKey: string, spots: ReadonlyMap<string, number>,
     filterKey = "", classes?: ReadonlySet<string>, altitude?: readonly [number, number], refSpeed = 1): WalkLengths {
-    const key = filterKey === "" && !this.openings.hasOpenings ? spotsKey : `${filterKey}\u0000${spotsKey}`;
+    const key = !this.openings.hasOpenings
+      ? (filterKey === "" ? spotsKey : `${filterKey}\u0000${spotsKey}`)
+      : `${filterKey}\u0000${refSpeed}\u0000${spotsKey}`;
     const cached = lruGet(state.walksBySpots, key);
     if (cached) return cached;
     const lengths = computeWalkLengths(

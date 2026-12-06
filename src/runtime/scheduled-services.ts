@@ -134,14 +134,19 @@ export class ScheduledServices {
         const st = transit.get(m)!;
         return st.stage === "waiting" || (b.walk ? b.walk.done : tick - b.departure >= b.binding.access_ticks);
       });
-      if (ready.length < booked.length && group.spec.split === "never") {
+      const readySet = new Set(ready);
+      const lagging = booked.filter((m) => !readySet.has(m));
+      if (lagging.length > 0 && group.spec.split !== "on_wait") {
         decision = { run: null, allowed: new Set(), waitCompanion: true };
       } else if (capacity === undefined) {
-        decision = { run: here[0] ?? null, allowed: new Set(ready) };
+        const chosen = here[0] ?? null;
+        if (chosen && lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
+        decision = { run: chosen, allowed: chosen ? readySet : new Set() };
       } else {
         const fitsAll = here.find((r) => capacity - r.passengers.size >= ready.length);
         if (fitsAll) {
-          decision = { run: fitsAll, allowed: new Set(ready) };
+          if (lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
+          decision = { run: fitsAll, allowed: readySet };
         } else if (group.spec.split === "on_capacity") {
           const partial = here.find((r) => capacity - r.passengers.size > 0);
           if (partial) {
