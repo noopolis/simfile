@@ -30,7 +30,7 @@ interface Body {
   id: string; size: BodySpec["size"]; at: BodyPose; place?: string; journey?: Journey;
   profile?: string; yieldPriority: number; classes?: ReadonlySet<string>; altitude?: readonly [number, number];
   trail?: BodyPose[]; motion?: number[]; waiting: boolean; footprint: Envelope;
-  heldAtStop?: boolean; skipped?: number; stall?: BodyPose; stalledTicks?: number; deadlock?: RoadDeadlockState;
+  heldAtStop?: boolean; skipped?: number; stall?: BodyPose; handoffDisplaced?: boolean; stalledTicks?: number; deadlock?: RoadDeadlockState;
 }
 
 export class ClearanceWorld {
@@ -92,8 +92,9 @@ export class ClearanceWorld {
     // or from its own stall, from which it first pulls into the bay.
     let steps = slicesPerTick * duration;
     if (!samePose(body.at, poseOnCourse(path, 0), .012)) {
-      if (!body.stall || !samePose(body.at, body.stall, .012) || binding.access || binding.exit) return false;
-      ({ path, via, steps } = fromStallCourse(body.stall, path, via, steps));
+      const pullFrom = body.handoffDisplaced ? body.at : body.stall && samePose(body.at, body.stall, .012) ? body.stall : undefined;
+      if (!pullFrom || (!body.handoffDisplaced && (binding.access || binding.exit))) return false;
+      if (!binding.access && !binding.exit) ({ path, via, steps } = fromStallCourse(pullFrom, path, via, steps));
     }
     const filterKey = profileFilterKey(body.classes, body.altitude);
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
@@ -115,8 +116,7 @@ export class ClearanceWorld {
         return false;
       }
     }
-    delete body.heldAtStop;
-    delete body.skipped;
+    delete body.heldAtStop; delete body.skipped; delete body.handoffDisplaced;
     body.journey = trip;
     if (!trip.foot?.approaching) delete body.place;
     body.waiting = trip.stopAt === 0;
@@ -127,6 +127,7 @@ export class ClearanceWorld {
   park(id: string, tick: number): void {
     const body = this.bodies.get(id);
     if (!body?.stall || body.journey || samePose(body.at, body.stall, .012)) return;
+    delete body.handoffDisplaced;
     body.journey = { path: [[0, ...body.at], [1, ...body.stall]], riders: [], destination: body.place!, departed: tick,
       progressSteps: 0, totalSteps: slicesPerTick, motion: [0] };
   }

@@ -288,7 +288,7 @@ export class ScheduledServices {
     }
   }
 
-  handoffSnapshot(): { lines: ReadonlyMap<string, { capacity?: number }>; runs: ReadonlyMap<string, { id: string; line: string; passengers: ReadonlySet<string>; moving: boolean; fraction: number }>; bookings: ReadonlyMap<string, { walk?: FootJourney; binding: RideSpec }>; waitQueues: [string, readonly ServiceWaitEntry[]][] } {
+  handoffSnapshot(): { lines: ReadonlyMap<string, { capacity?: number }>; runs: ReadonlyMap<string, { id: string; line: string; since: number; passengers: ReadonlySet<string>; moving: boolean; fraction: number }>; bookings: ReadonlyMap<string, { walk?: FootJourney; binding: RideSpec }>; waitQueues: [string, readonly ServiceWaitEntry[]][] } {
     return { lines: new Map([...this.lines].map(([id, l]) => [id, { capacity: l.spec.capacity }])), runs: this.runs, bookings: this.bookings, waitQueues: this.waitQueues.allQueues() };
   }
 

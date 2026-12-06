@@ -1,13 +1,12 @@
 import { poseOnCourse } from "../kernel/course.js";
 import type { Simfile } from "../schema/model.js";
-import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
-import { overlaps, sweptEnvelope } from "./clearance-geometry.js";
+import type { BodyPose } from "../schema/movement.js";
+import { overlaps } from "./clearance-geometry.js";
 import type { ClearanceWorld } from "./clearance-world.js";
-import type { CoarseBodyView } from "./coarse-bodies.js";
+import { materializeCoarseBodies } from "./coarse-bodies.js";
 import { setFoot, type FootJourney } from "./foot-journey.js";
 import type { FootTraffic } from "./foot-traffic.js";
 import type { LinkedGroups, LinkedGroupState } from "./linked-groups.js";
-import { segmentLength } from "./navigation-world.js";
 import type { ProfileRestTracker } from "./profile-rest.js";
 import type { TransitState } from "./types.js";
 
@@ -32,15 +31,6 @@ export interface HandoffContext {
   readonly groups?: LinkedGroups;
   readonly restTracker?: ProfileRestTracker;
 }
-
-const courseLength = (path: ClearanceCourse): number => {
-  let len = 0;
-  for (let i = 1; i < path.length; i += 1) {
-    const a = path[i - 1]!, b = path[i]!;
-    len += segmentLength([a[1], a[2], a[3], a[4]], [b[1], b[2], b[3], b[4]]);
-  }
-  return len;
-};
 
 const alignLinkedGroups = (
   groups: LinkedGroups,
@@ -95,63 +85,6 @@ const placeRestingActor = (feet: FootTraffic, actor: string, baseAt: BodyPose, d
     }
   }
   return false;
-};
-
-const materializeBodies = (clearance: ClearanceWorld, transit: Map<string, TransitState>): number => {
-  const { bodies } = clearance.bodiesForHandoff();
-  const placed: CoarseBodyView[] = [];
-  const moving: CoarseBodyView[] = [];
-
-  for (const id of [...bodies.keys()].sort()) {
-    const body = bodies.get(id)!;
-    if (!body.journey) {
-      body.footprint = sweptEnvelope(body.size, [body.at]);
-      placed.push(body);
-    } else {
-      moving.push(body);
-    }
-  }
-
-  // Sort moving bodies by (departed, id) so trailing bodies back off behind lead bodies without swapping.
-  moving.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  for (const body of moving) {
-    const trip = body.journey!;
-    let steps = Math.min(trip.totalSteps, Math.max(0, Math.round(trip.progressSteps)));
-    const len = Math.max(1e-3, courseLength(trip.path));
-    let at = poseOnCourse(trip.path, steps / Math.max(1, trip.totalSteps));
-    let footprint = sweptEnvelope(body.size, [at]);
-
-    for (let attempt = 0; attempt < 32; attempt += 1) {
-      const blocker = placed.find((other) => overlaps(footprint, other.footprint));
-      if (!blocker) break;
-      const backoffMeters = (body.size[0] + blocker.size[0]) / 2 + 0.5;
-      const backoffSteps = Math.max(1, Math.ceil((backoffMeters / len) * trip.totalSteps));
-      const nextSteps = Math.max(0, steps - backoffSteps);
-      if (nextSteps === steps) {
-        // Already at leg start: step back along reverse heading to clear a body standing at the start bay.
-        const h = at[3];
-        at = [at[0] - Math.cos(h) * backoffMeters, at[1], at[2] - Math.sin(h) * backoffMeters, h];
-        footprint = sweptEnvelope(body.size, [at]);
-        continue;
-      }
-      steps = nextSteps;
-      at = poseOnCourse(trip.path, steps / Math.max(1, trip.totalSteps));
-      footprint = sweptEnvelope(body.size, [at]);
-    }
-
-    trip.progressSteps = steps;
-    body.at = at;
-    body.footprint = footprint;
-    for (const rider of trip.riders) {
-      const tr = transit.get(rider);
-      if (tr) {
-        tr.progress = steps / Math.max(1, trip.totalSteps);
-        delete tr.corridor;
-      }
-    }
-    placed.push(body);
-  }
-  return moving.length;
 };
 
 const attachFootMover = (feet: FootTraffic, walk: FootJourney): void => {
@@ -306,12 +239,13 @@ export const handoffCoarseToFull = (ctx: HandoffContext): HandoffVerification =>
       walk.trip.progressSteps = Math.min(walk.trip.totalSteps, Math.max(0, Math.round(walk.trip.progressSteps)));
     }
     if (groups) alignLinkedGroups(groups, clearance.walkByActor, transit);
-    materializedBodies = materializeBodies(clearance, transit);
+    const serviceSnap = clearance.services?.handoffSnapshot();
+    const runSince = serviceSnap ? new Map([...serviceSnap.runs].map(([id, run]) => [id, run.since])) : undefined;
+    materializedBodies = materializeCoarseBodies(clearance.bodiesForHandoff().bodies, transit, runSince);
 
     const nav = clearance.navigation;
     const feet = nav?.feet;
     const crowd = nav?.crowdDetail;
-    const serviceSnap = clearance.services?.handoffSnapshot();
     const materializedWaiterSet = new Set<string>();
 
     if (nav && feet) {

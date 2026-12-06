@@ -7,6 +7,7 @@ import { handoffCoarseToFull } from "./fidelity-handoff.js";
 import { LinkedGroups } from "./linked-groups.js";
 import { compileRuntime } from "./trace-compile.js";
 import { runSimfileTrace } from "./trace-run.js";
+import { createSimfileTraceSession } from "./trace-session.js";
 import type { TransitState } from "./types.js";
 
 describe("coarse-to-full handoff and invariants", () => {
@@ -263,5 +264,65 @@ rules:
     assert.equal(expected[1]?.actor, "b_waiter", "b_waiter arrived at stop at tick 17 before a_returner at tick 18");
     assert.equal(expected[2]?.actor, "a_returner");
     assert.deepEqual(cfc, expected, "coarse -> full -> coarse clears boarded rider from waitQueues and preserves second-trip FIFO");
+  });
+
+  it("resolves co-located dwelling bodies at a shared stop deterministically on coarse->full handoff and departs cleanly in full", () => {
+    const { simfile } = parseSimfileSource(`
+simfile_version: "0.2"
+name: shared-stop-dwell
+clock: { seed: ssd-1, tick: 1s, sim_per_tick: 5s }
+places:
+  p_a: { at: n0 }
+  p_mid: { at: n1 }
+  p_b: { at: n2 }
+map:
+  points: { n0: [0, 0], n1: [80, 0], n2: [160, 0] }
+  ways: ["n0 - n1 - n2"]
+services:
+  line_a:
+    mode: bus
+    stops:
+      - { id: sa0, at: n0, dwell_ticks: 1, travel_ticks: 6 }
+      - { id: sa1, at: n1, dwell_ticks: 5, travel_ticks: 6 }
+  line_b:
+    mode: bus
+    stops:
+      - { id: sb0, at: n2, dwell_ticks: 1, travel_ticks: 6 }
+      - { id: sb1, at: n1, dwell_ticks: 5, travel_ticks: 6 }
+bodies:
+  bus_a: { at: n0, size: [12, 2.4, 2.4], service: { line: line_a, start: sa0 } }
+  bus_b: { at: n2, size: [12, 2.4, 2.4], service: { line: line_b, start: sb0 } }
+`);
+    // Tick 0: dwell at n0/n2. Tick 1: depart toward n1 (6 ticks). Tick 7: both arrive and dwell at n1 (dwell_ticks=5 -> ticks 7..11).
+    const s1 = createSimfileTraceSession(simfile, { runId: "ssd-1", seed: "ssd-1", ticks: 35 });
+    const s2 = createSimfileTraceSession(simfile, { runId: "ssd-1", seed: "ssd-1", ticks: 35 });
+
+    const r1 = s1.seek(9, { fidelity: "coarse" });
+    const r2 = s2.seek(9, { fidelity: "coarse" });
+    assert.equal(r1.handoff?.ok, true, "handoff resolves co-located dwelling bodies with zero overlaps");
+    assert.deepEqual(r1.sample.bodies, r2.sample.bodies, "stationary overlap resolution is deterministic");
+
+    const busA0 = r1.sample.bodies!.find((b) => b.id === "bus_a")!;
+    const busB0 = r1.sample.bodies!.find((b) => b.id === "bus_b")!;
+    assert.equal(busA0.stop, "sa1");
+    assert.equal(busB0.stop, "sb1");
+    assert.equal(
+      Math.hypot(busA0.at[0] - busB0.at[0], busA0.at[2] - busB0.at[2]) >= 12.5 - 1e-6,
+      true,
+      "co-located dwelling buses separated by at least body length + 0.5m"
+    );
+
+    // Stepping in full after handoff: both buses must depart cleanly and complete subsequent legs without getting stuck.
+    let busAReturned = false;
+    let busBReturned = false;
+    for (let t = 9; t < 30; t += 1) {
+      const step = s1.step();
+      const ba = step.sample.bodies!.find((b) => b.id === "bus_a")!;
+      const bb = step.sample.bodies!.find((b) => b.id === "bus_b")!;
+      if (ba.stop === "sa0") busAReturned = true;
+      if (bb.stop === "sb0") busBReturned = true;
+    }
+    assert.equal(busAReturned, true, "bus_a departed shared stop and reached sa0 in full mode");
+    assert.equal(busBReturned, true, "displaced bus_b pulled out cleanly and reached sb0 in full mode");
   });
 });
