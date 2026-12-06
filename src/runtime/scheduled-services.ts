@@ -1,5 +1,5 @@
 import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
-import { advanceCoarseServiceRuns, StopWaitQueues, updateCoarseServicePassenger, type ServiceWaitEntry } from "./coarse-services.js";
+import { advanceCoarseServiceRuns, advanceServiceRuns, stepServicePassengers, StopWaitQueues, updateCoarseServicePassenger, type ServiceWaitEntry } from "./coarse-services.js";
 import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
 import type { LinkedGroups } from "./linked-groups.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -102,6 +102,7 @@ export class ScheduledServices {
     for (const id of riders) {
       const booking: Booking = { binding: trip, board, alight, duration, departure: tick, reverse };
       if (trip.access) booking.walk = new FootJourney(this.navigation!, trip.access, reverse, trip.access_ticks, id, "wait");
+      this.waitQueues.remove(id);
       this.bookings.set(id, booking);
       const state = transit.get(id)!;
       Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
@@ -112,7 +113,7 @@ export class ScheduledServices {
     const coarse = !!this.navigation?.coarseMode;
     for (const { id, booking, state } of registered) {
       if (coarse) this.updateCoarseOne(id, booking, state, tick, transit, true, causes);
-      else this.updatePassenger(id, booking, state, tick, transit, causes);
+      else this.updatePassenger(id, booking, state, tick, transit, true, causes);
     }
   }
 
@@ -169,21 +170,26 @@ export class ScheduledServices {
     return { run: decision.allowed.has(id) ? decision.run ?? undefined : undefined, waitCompanion: decision.waitCompanion };
   }
 
-  private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>, causes?: readonly string[]): void {
+  private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>,
+    allowBoarding = true, causes?: readonly string[], carried?: { previous: number; footInterval?: FootInterval }): { previous: number; footInterval?: FootInterval } {
     const trip = booking.binding, line = this.lines.get(trip.line)!;
     delete state.exitBody;
-    const previous = state.progress ?? 0;
+    const previous = carried ? carried.previous : (state.progress ?? 0);
     const ridingMotion = state.stage === "riding" && booking.run?.motion;
-    let footInterval: FootInterval | undefined;
+    let footInterval: FootInterval | undefined = carried?.footInterval;
     let footOffset = 0, footDuration = trip.access_ticks;
     if (state.stage === "access") {
       if (booking.walk) {
         if (tick !== booking.departure) footInterval = booking.walk.advance(footSlices);
         setFoot(state, footInterval?.pose ?? booking.walk.pose);
       }
-      if (booking.walk ? booking.walk.done : tick - booking.departure >= trip.access_ticks) state.stage = "waiting";
-    } else if (state.stage === "waiting" && booking.walk) setFoot(state, booking.walk.pose);
-    if (state.stage === "waiting") {
+      if (booking.walk ? booking.walk.done : tick - booking.departure >= trip.access_ticks) {
+        state.stage = "waiting";
+        this.waitQueues.enqueue(trip.line, booking.board, id, tick);
+      }
+    } else if (state.stage === "waiting" && booking.walk && !carried) setFoot(state, booking.walk.pose);
+    if (state.stage === "waiting" && allowBoarding) {
+      this.waitQueues.enqueue(trip.line, booking.board, id, tick);
       const here = [...this.runs.values()].filter(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);
       const { run, waitCompanion } = this.selectBoardingRun(id, booking, here, line.spec.capacity, tick, transit);
       // Full while a full vehicle stands at the stop; waiting again once it has gone.
@@ -193,6 +199,7 @@ export class ScheduledServices {
         booking.run = run;
         state.stage = "riding"; state.body = run.id;
         run.passengers.add(id);
+        this.waitQueues.remove(id);
         this.transitions.push({ kind: "service.boarded", causes, agent: id, service: trip.line, body: run.id, stop: trip.board, ...footFields(state) });
         setFoot(state);
         booking.walk?.release();
@@ -254,7 +261,9 @@ export class ScheduledServices {
     if (state.stage === "egress" && state.stageProgress === 1) {
       state.arrivalTick = tick;
       this.bookings.delete(id);
+      this.waitQueues.remove(id);
     } else state.arrivalTick = tick + Math.max(1, Math.ceil(total - completed));
+    return { previous, footInterval };
   }
 
   /** The walk of a rider still walking to its stop or waiting there, which it can leave the ride from. */
@@ -271,6 +280,7 @@ export class ScheduledServices {
 
   /** Prepares active service bookings for `coarse` fidelity by releasing FootTraffic and seeding FIFO queues. */
   enterCoarse(tick: number, transit: ReadonlyMap<string, TransitState>): void {
+    this.waitQueues.prune((id) => this.bookings.has(id) && transit.get(id)?.stage === "waiting");
     for (const [id, booking] of this.bookings) {
       booking.walk?.release();
       const state = transit.get(id);
@@ -306,31 +316,16 @@ export class ScheduledServices {
     stalled: (id: string) => boolean = () => false,
     simTime?: number,
     park: (id: string) => void = () => {}): void {
-    for (const run of this.runs.values()) {
-      run.closed = !open(this.lines.get(run.line)!, simTime);
-      if (!run.closed) run.parked = false;
-    }
-    for (const run of this.runs.values()) {
-      delete run.motion;
-      if (!run.moving) continue;
+    advanceServiceRuns(this.runs, this.lines, tick, (line) => open(line as Line, simTime), (run) => {
       const steps = physicalMotion(run.id);
-      if (!steps) continue;
+      if (!steps) return undefined;
       run.motion = { origin: run.index, steps };
-      run.fraction = steps[steps.length - 1];
-      if (run.fraction < 1) continue;
-      // A run that skipped unreachable stops arrives further along its line.
-      const count = this.lines.get(run.line)!.spec.stops.length;
-      for (let step = 0; step <= skipped(run.id); step++) {
-        run.index = (run.index + 1) % count;
-        if (run.index === run.lapStop) {
-          if (run.visitedLapStop) run.lap++;
-          run.visitedLapStop = true;
-        }
-      }
-      run.since = tick; run.moving = false; run.fraction = 0;
-    }
+      return steps[steps.length - 1];
+    }, skipped);
     this.groupBoardings.clear();
-    for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick, transit);
+    stepServicePassengers(this.bookings, this.waitQueues, transit,
+      (id, booking, state) => this.updatePassenger(id, booking, state, tick, transit, false),
+      (id, booking, state, allow, carried) => { this.updatePassenger(id, booking, state, tick, transit, allow, undefined, carried); });
     this.departReadyRuns(tick, depart, stalled, park);
   }
 

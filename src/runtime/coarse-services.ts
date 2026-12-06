@@ -53,6 +53,13 @@ export class StopWaitQueues {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   }
 
+  /** Removes any queued actor that is no longer actively waiting. */
+  prune(isWaiting: (actorId: string) => boolean): void {
+    for (const actorId of [...this.actorStop.keys()]) {
+      if (!isWaiting(actorId)) this.remove(actorId);
+    }
+  }
+
   clear(): void {
     this.byStop.clear();
     this.actorStop.clear();
@@ -202,19 +209,58 @@ export const updateCoarseServicePassenger = (
   }
 };
 
-/** Advances scheduled service runs and FIFO passenger boarding in `coarse` fidelity. */
-export const advanceCoarseServiceRuns = (
-  runs: ReadonlyMap<string, CoarseServiceAdvanceRun>,
-  lines: ReadonlyMap<string, CoarseServiceLineView>,
-  bookings: ReadonlyMap<string, CoarseServiceBookingView>,
+/** Runs passenger access, alighting/egress, and strict FIFO stop-queue boarding for both full and coarse modes. */
+export const stepServicePassengers = <B, C>(
+  bookings: ReadonlyMap<string, B>,
   waitQueues: StopWaitQueues,
   transit: ReadonlyMap<string, TransitState>,
+  stepAccess: (id: string, booking: B, state: TransitState) => C,
+  stepOther: (id: string, booking: B, state: TransitState, allowBoarding: boolean, carried?: C) => void
+): void => {
+  const handled = new Set<string>();
+  const carried = new Map<string, C>();
+  for (const [id, booking] of bookings) {
+    const state = transit.get(id);
+    if (!state || state.stage !== "access") continue;
+    const carry = stepAccess(id, booking, state);
+    if ((state as TransitState).stage === "waiting") carried.set(id, carry);
+    else handled.add(id);
+  }
+  for (const [id, booking] of [...bookings]) {
+    if (handled.has(id)) continue;
+    const state = transit.get(id);
+    if (!state || state.stage === "waiting" || state.stage === "access") continue;
+    handled.add(id);
+    stepOther(id, booking, state, false);
+  }
+  for (const [, queue] of waitQueues.allQueues()) {
+    for (const entry of [...queue]) {
+      const booking = bookings.get(entry.actorId);
+      const state = transit.get(entry.actorId);
+      if (!booking || !state || state.stage !== "waiting") {
+        waitQueues.remove(entry.actorId);
+        continue;
+      }
+      handled.add(entry.actorId);
+      stepOther(entry.actorId, booking, state, true, carried.get(entry.actorId));
+    }
+  }
+  for (const [id, booking] of [...bookings]) {
+    if (handled.has(id)) continue;
+    const state = transit.get(id);
+    if (!state) continue;
+    stepOther(id, booking, state, true, carried.get(id));
+  }
+};
+
+/** Advances service run open/closed state and stop arrivals for both full and coarse modes. */
+export const advanceServiceRuns = (
+  runs: ReadonlyMap<string, CoarseServiceAdvanceRun>,
+  lines: ReadonlyMap<string, CoarseServiceLineView>,
   tick: number,
   isOpen: (line: CoarseServiceLineView) => boolean,
-  bodyProgress: (id: string) => number | undefined,
-  skipped: (id: string) => number,
-  clearGroupBoardings: () => void,
-  updateOne: (id: string, booking: CoarseServiceBookingView, state: TransitState, allowBoarding: boolean) => void
+  stepRun: (run: CoarseServiceAdvanceRun) => number | undefined,
+  skipped: (id: string) => number
 ): void => {
   for (const run of runs.values()) {
     run.closed = !isOpen(lines.get(run.line)!);
@@ -223,7 +269,7 @@ export const advanceCoarseServiceRuns = (
   for (const run of runs.values()) {
     delete run.motion;
     if (!run.moving) continue;
-    const frac = bodyProgress(run.id);
+    const frac = stepRun(run);
     if (frac === undefined) continue;
     run.fraction = frac;
     if (run.fraction < 1) continue;
@@ -239,26 +285,29 @@ export const advanceCoarseServiceRuns = (
     run.moving = false;
     run.fraction = 0;
   }
+};
+
+/** Advances scheduled service runs and FIFO passenger boarding in `coarse` fidelity. */
+export const advanceCoarseServiceRuns = (
+  runs: ReadonlyMap<string, CoarseServiceAdvanceRun>,
+  lines: ReadonlyMap<string, CoarseServiceLineView>,
+  bookings: ReadonlyMap<string, CoarseServiceBookingView>,
+  waitQueues: StopWaitQueues,
+  transit: ReadonlyMap<string, TransitState>,
+  tick: number,
+  isOpen: (line: CoarseServiceLineView) => boolean,
+  bodyProgress: (id: string) => number | undefined,
+  skipped: (id: string) => number,
+  clearGroupBoardings: () => void,
+  updateOne: (id: string, booking: CoarseServiceBookingView, state: TransitState, allowBoarding: boolean) => void
+): void => {
+  advanceServiceRuns(runs, lines, tick, isOpen, (run) => bodyProgress(run.id), skipped);
   clearGroupBoardings();
-  const handled = new Set<string>();
-  for (const [id, booking] of bookings) {
-    const state = transit.get(id);
-    if (!state || state.stage !== "access") continue;
-    updateOne(id, booking, state, false);
-  }
-  for (const [, queue] of waitQueues.allQueues()) {
-    for (const entry of [...queue]) {
-      const booking = bookings.get(entry.actorId);
-      const state = transit.get(entry.actorId);
-      if (!booking || !state) { waitQueues.remove(entry.actorId); continue; }
-      handled.add(entry.actorId);
-      updateOne(entry.actorId, booking, state, true);
-    }
-  }
-  for (const [id, booking] of [...bookings]) {
-    if (handled.has(id)) continue;
-    const state = transit.get(id);
-    if (!state || state.stage === "access") continue;
-    updateOne(id, booking, state, true);
-  }
+  stepServicePassengers(
+    bookings,
+    waitQueues,
+    transit,
+    (id, booking, state) => updateOne(id, booking, state, false),
+    (id, booking, state, allow) => updateOne(id, booking, state, allow)
+  );
 };

@@ -6,6 +6,7 @@ import { overlaps } from "./clearance-geometry.js";
 import { handoffCoarseToFull } from "./fidelity-handoff.js";
 import { LinkedGroups } from "./linked-groups.js";
 import { compileRuntime } from "./trace-compile.js";
+import { runSimfileTrace } from "./trace-run.js";
 import type { TransitState } from "./types.js";
 
 describe("coarse-to-full handoff and invariants", () => {
@@ -114,5 +115,153 @@ groups:
     // Stepping in full immediately after handoff must not trigger a spurious group.split.
     clearance.advance(5, transit, 25, presence);
     assert.equal(groups.transitions.length, 0, "no spurious group.split after handoff");
+  });
+
+  it("preserves FIFO stop wait-queue boarding order across full, coarse, coarse->full, and coarse->full->coarse", () => {
+    const { simfile } = parseSimfileSource(`
+simfile_version: "0.2"
+name: fifo-handoff
+clock: { seed: fifo-1, tick: 1s, sim_per_tick: 5s }
+places:
+  home_slow: { at: p0 }
+  home_fast: { at: p1 }
+  dest: { at: p2 }
+map:
+  points: { p0: [0, 0], p1: [0, 40], p2: [120, 0], s0: [0, 20], s1: [120, 20] }
+  ways: ["p0 - s0 - p1", "s0 - s1 - p2"]
+services:
+  shuttle:
+    mode: bus
+    capacity: 1
+    stops:
+      - { id: depot, at: s1, dwell_ticks: 1, travel_ticks: 5 }
+      - { id: main, at: s0, dwell_ticks: 1, travel_ticks: 5 }
+bodies:
+  bus_1: { at: s1, size: [10, 2.4, 2.4], service: { line: shuttle, start: depot } }
+routes:
+  slow_ride:
+    from: home_slow
+    to: dest
+    direction: one_way
+    travel_ticks: 12
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 5, exit_ticks: 1 }
+  fast_ride:
+    from: home_fast
+    to: dest
+    direction: one_way
+    travel_ticks: 8
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 1, exit_ticks: 1 }
+presence: { a_slow: home_slow, z_fast: home_fast }
+variables:
+  step: { scope: global, initial: 0, range: 0..100 }
+generators:
+  inc: { kind: deterministic, variable: step, delta: 1 }
+rules:
+  go_both:
+    fire: once
+    when: { variable: step, above: 1.5 }
+    do:
+      - { action: move, agent: a_slow, route: slow_ride, to: dest }
+      - { action: move, agent: z_fast, route: fast_ride, to: dest }
+`);
+
+    const boardingsOf = (fidelitySchedule?: { from_tick: number; to_tick: number; level: "full" | "coarse" }[]) => {
+      const trace = runSimfileTrace(simfile, { runId: "fifo", seed: "fifo-1", ticks: 30, fidelitySchedule });
+      return trace.events
+        .filter((e) => e.kind === "service.boarded")
+        .map((e) => ({ actor: e.actor, tick: (e.payload as { tick: number }).tick }));
+    };
+
+    const allFull = boardingsOf();
+    const allCoarse = boardingsOf([{ from_tick: 0, to_tick: 30, level: "coarse" }]);
+    const coarseToFull = boardingsOf([
+      { from_tick: 0, to_tick: 6, level: "coarse" },
+      { from_tick: 6, to_tick: 30, level: "full" }
+    ]);
+    const fullCoarseFull = boardingsOf([
+      { from_tick: 0, to_tick: 3, level: "full" },
+      { from_tick: 3, to_tick: 6, level: "coarse" },
+      { from_tick: 6, to_tick: 30, level: "full" }
+    ]);
+
+    assert.equal(allFull[0]?.actor, "z_fast", "z_fast reached stop at tick 2 before a_slow at tick 6");
+    assert.equal(allFull[0]?.tick, 6, "z_fast boards at tick 6");
+    assert.equal(allFull[1]?.actor, "a_slow", "a_slow boards on the next bus");
+    assert.deepEqual(allCoarse, allFull, "coarse boarding order and ticks match full");
+    assert.deepEqual(coarseToFull, allFull, "coarse -> full handoff preserves FIFO boarding order");
+    assert.deepEqual(fullCoarseFull, allFull, "full -> coarse -> full preserves FIFO boarding order");
+
+    // Re-entry test: rider who boarded in full must be removed from waitQueues so a later trip does not reuse a stale order.
+    const { simfile: reentryWorld } = parseSimfileSource(`
+simfile_version: "0.2"
+name: fifo-reentry
+clock: { seed: fr-1, tick: 1s, sim_per_tick: 5s }
+places:
+  orig: { at: p0 }
+  dest: { at: p2 }
+map:
+  points: { p0: [0, 0], p2: [120, 0], s0: [0, 20], s1: [120, 20] }
+  ways: ["p0 - s0 - s1 - p2"]
+services:
+  shuttle:
+    mode: bus
+    capacity: 1
+    stops:
+      - { id: depot, at: s1, dwell_ticks: 1, travel_ticks: 5 }
+      - { id: main, at: s0, dwell_ticks: 1, travel_ticks: 5 }
+bodies:
+  bus_1: { at: s1, size: [10, 2.4, 2.4], service: { line: shuttle, start: depot } }
+routes:
+  hop:
+    from: orig
+    to: dest
+    direction: bidirectional
+    travel_ticks: 8
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 1, exit_ticks: 1 }
+  back_walk:
+    from: dest
+    to: orig
+    direction: one_way
+    travel_ticks: 1
+presence: { a_returner: orig, b_waiter: orig }
+variables:
+  step: { scope: global, initial: 0, range: 0..100 }
+generators:
+  inc: { kind: deterministic, variable: step, delta: 1 }
+rules:
+  first_trip:
+    fire: once
+    when: { variable: step, above: 1.5 }
+    do: [{ action: move, agent: a_returner, route: hop, to: dest }]
+  walk_back:
+    fire: once
+    when: { variable: step, above: 14.5 }
+    do: [{ action: move, agent: a_returner, route: back_walk, to: orig }]
+  second_waiter:
+    fire: once
+    when: { variable: step, above: 16.5 }
+    do: [{ action: move, agent: b_waiter, route: hop, to: dest }]
+  returner_again:
+    fire: once
+    when: { variable: step, above: 17.5 }
+    do: [{ action: move, agent: a_returner, route: hop, to: dest }]
+`);
+    const reentryBoardings = (fidelitySchedule?: { from_tick: number; to_tick: number; level: "full" | "coarse" }[]) => {
+      const trace = runSimfileTrace(reentryWorld, { runId: "reentry", seed: "fr-1", ticks: 40, fidelitySchedule });
+      return trace.events
+        .filter((e) => e.kind === "service.boarded")
+        .map((e) => ({ actor: e.actor, tick: (e.payload as { tick: number }).tick }));
+    };
+    const expected = reentryBoardings();
+    // 0..5 coarse (a_returner enters waitQueues at tick 2), 5..18 full (a_returner boards at 6, returns, b_waiter waits at 17), 18..40 coarse (a_returner arrives at stop at 18 after b_waiter)
+    const cfc = reentryBoardings([
+      { from_tick: 0, to_tick: 5, level: "coarse" },
+      { from_tick: 5, to_tick: 18, level: "full" },
+      { from_tick: 18, to_tick: 40, level: "coarse" }
+    ]);
+    assert.equal(expected[0]?.actor, "a_returner");
+    assert.equal(expected[1]?.actor, "b_waiter", "b_waiter arrived at stop at tick 17 before a_returner at tick 18");
+    assert.equal(expected[2]?.actor, "a_returner");
+    assert.deepEqual(cfc, expected, "coarse -> full -> coarse clears boarded rider from waitQueues and preserves second-trip FIFO");
   });
 });
