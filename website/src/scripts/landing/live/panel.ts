@@ -1,7 +1,8 @@
 // The live panel: loads the real engine, steps the small-town world as the page
 // plays it, draws it, and answers "what caused this?" from recorded cause ids.
 import { PlanMapBase } from '../../../../../src/plan-map/index.ts';
-import { causeChain, clockText, describeEvent, ruleInputs, type Names } from './causes';
+import { causeGapNote, type CauseNode } from '../../../../../src/cause-tree/causeTree.ts';
+import { causeChain, causeTreeOf, clockText, describeEvent, ruleInputs, type Names } from './causes';
 import { drawWorld, fitView, hitTest, layoutFor, place, type Canvas, type Placed, type Selection, type View } from './draw';
 import { example } from './example';
 import { readGeometry, type Geometry } from './geometry';
@@ -90,11 +91,15 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     const counts = world.frames.map((frame) => frame.events.filter((e) => e.kind !== 'clock.sync').length);
     barsMax = Math.max(1, ...counts);
     bars.forEach((bar, t) => {
-      const count = counts[t];
+      const count = counts[t - world.first];
+      const gone = t < world.first;
       bar.classList.toggle('pending', count === undefined);
+      bar.disabled = gone;
       bar.firstElementChild!.setAttribute('style', `height:${count ? 14 + 86 * count / barsMax : 4}%`);
-      bar.title = count === undefined ? `tick ${t}: not run yet` : `tick ${t}: ${count} events`;
+      bar.title = gone ? `tick ${t}: dropped to keep memory bounded` : count === undefined ? `tick ${t}: not run yet` : `tick ${t}: ${count} events`;
     });
+    scrub.min = String(world.first);
+    el(root, 'status').textContent = world.dropped ? `live in this page · ticks before ${world.first} dropped` : 'live in this page';
   };
   let filled = 0;
 
@@ -159,11 +164,19 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
 
   const latestFor = (k: number, test: (e: RuntimeTraceEvent) => boolean): RuntimeTraceEvent | undefined => {
     for (let t = k; t >= 0; t--) {
-      const found = world.frames[t]?.events.filter(test).at(-1);
+      const found = world.frameAt(t)?.events.filter(test).at(-1);
       if (found) return found;
     }
     return undefined;
   };
+
+  const gap = (node: { truncated: number; withheld: number }) => {
+    const note = causeGapNote(node);
+    return note ? ` <i class="cause-gap">(${esc(note)})</i>` : '';
+  };
+  const causeList = (nodes: readonly CauseNode<RuntimeTraceEvent>[]): string => nodes.length
+    ? `<ul class="cause-tree">${nodes.map((node) => `<li>${esc(node.event.kind)}${node.event.kind === 'rule.fired' ? ` ${esc(String((node.event.payload as { rule?: string } | null)?.rule ?? ''))}` : ''}${gap(node)}${causeList(node.children)}</li>`).join('')}</ul>`
+    : '';
 
   const card = (event: RuntimeTraceEvent | undefined, who: string) => {
     if (!event) {
@@ -173,16 +186,16 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     }
     const steps = causeChain(event, world.byId);
     const t = tickOf(event);
-    const inputs = event.kind === 'rule.fired' && t !== undefined ? ruleInputs(event, world.frames[t]?.sample.variables ?? {}) : [];
-    const causes = steps.slice(1).map((step) => `${esc(step.event.kind)}${step.event.kind === 'rule.fired' ? ` ${esc(String((step.event.payload as { rule?: string } | null)?.rule ?? ''))}` : ''}`);
+    const inputs = event.kind === 'rule.fired' && t !== undefined ? ruleInputs(event, world.frameAt(t)?.sample.variables ?? {}) : [];
+    const root = causeTreeOf(event, world.byId);
     why.innerHTML = `<div class="event-meta"><span class="event-tag">event</span><span>${t !== undefined ? `tick ${t} · ` : ''}${clockText(event.sim_time ?? 0)}</span>${who}</div>`
       + `<p class="event-title">${esc(describeEvent(event, names))}${inputs.length ? ` <i>(${esc(inputs.join(', '))})</i>` : ''}</p>`
-      + `<p class="event-cause"><span>cause:</span> ${causes.length ? causes.join(' <i>←</i> ') : 'none recorded'}</p>`;
+      + `<div class="event-cause"><span>${root.children.length > 1 ? 'causes:' : 'cause:'}</span> ${root.children.length ? causeList(root.children) : 'none recorded'}${gap(root)}</div>`;
     highlight(steps.map((step) => step.event));
   };
 
   const renderWhy = (k: number) => {
-    const frame = world.frames[k]!;
+    const frame = world.frameAt(k) ?? world.frame(k);
     if (!picked || picked.kind === 'event') {
       const event = picked?.kind === 'event' ? world.byId.get(picked.id) : latestFor(k, (e) => e.kind !== 'clock.sync');
       card(event, '');
@@ -211,11 +224,12 @@ function run(root: HTMLElement, geometry: Geometry, world: LiveWorld): void {
     } else if (restartAt && now >= restartAt) {
       restartAt = 0; p = 0; setPlaying(true);
     }
+    if (p < world.first) p = world.first;
     const k = Math.min(Math.floor(p), TICKS - 1);
     const f = p >= TICKS ? 1 : p - Math.floor(p);
     const frame = world.frame(k);
-    if (world.frames.length !== filled) {
-      filled = world.frames.length;
+    if (world.stepped + world.first !== filled) {
+      filled = world.stepped + world.first;
       fillBars();
     }
     placed = place(view, frame, f, geometry, surface.layout);

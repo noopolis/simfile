@@ -8,9 +8,9 @@ import type { PlanMapStyle } from "./style.js";
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-/** Interior walls show from this many pixels per metre, furniture and door gaps from the next. */
+/** Interior walls show from this many pixels per metre, door gaps from the next. */
 export const roomScale = 1.6;
-export const furnitureScale = 3;
+export const doorScale = 3;
 /** Room names join the label pass from this scale. */
 export const roomNameScale = 9;
 
@@ -36,38 +36,26 @@ const circlePath = (ctx: Ctx, view: MapView, frame: PlanFrame, r: Rect): void =>
   ctx.arc(x, y, radius, 0, Math.PI * 2);
 };
 
-const itemColor = (style: PlanMapStyle, kind: PlanItemKind): string =>
-  kind === "lawn" ? style.lawn : kind === "tree" ? style.tree : kind === "stall" ? style.stall : kind === "bed" || kind === "sofa" ? style.softFurniture : style.furniture;
-
 const drawItems = (ctx: Ctx, view: MapView, place: MapPlace, style: PlanMapStyle, kinds: (kind: PlanItemKind) => boolean): void => {
-  const groups = new Map<string, MapPlace["plan"]["items"][number][]>();
-  for (const item of place.plan.items) if (kinds(item.kind)) groups.set(itemColor(style, item.kind), [...groups.get(itemColor(style, item.kind)) ?? [], item]);
-  for (const [color, items] of groups) {
-    ctx.beginPath();
-    for (const item of items) (item.kind === "tree" ? circlePath : rectPath)(ctx, view, place.frame, item.rect);
-    ctx.fillStyle = color;
-    ctx.fill();
-    if (items[0]!.kind === "tree" && view.scale >= 2.5) {
-      ctx.strokeStyle = style.treeEdge;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
+  const items = place.plan.items.filter((item) => kinds(item.kind));
+  if (items.length === 0) return;
+  ctx.beginPath();
+  for (const item of items) circlePath(ctx, view, place.frame, item.rect);
+  ctx.fillStyle = style.tree;
+  ctx.fill();
+  if (view.scale >= 2.5) {
+    ctx.strokeStyle = style.treeEdge;
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 };
 
-/** Open ground: lawns and trees in a park, stalls on a market, trees at a square's corners. */
+/** Open ground: trees at a square's corners, from the room scale in. */
 export const drawGroundPlan = (ctx: Ctx, view: MapView, place: MapPlace, style: PlanMapStyle): void => {
-  if (place.use === "park") {
-    ctx.beginPath();
-    rectPath(ctx, view, place.frame, { x0: 0, x1: place.plan.width, y0: 0, y1: place.plan.depth });
-    ctx.fillStyle = style.park;
-    ctx.fill();
-  }
-  drawItems(ctx, view, place, style, (kind) => kind === "lawn");
-  if (view.scale >= roomScale) drawItems(ctx, view, place, style, (kind) => kind !== "lawn");
+  if (view.scale >= roomScale) drawItems(ctx, view, place, style, () => true);
 };
 
-/** A building's rooms over its footprint: floors, walls, door gaps and, closer in, the furniture. */
+/** A building's rooms over its footprint: floors, walls and, closer in, door gaps. */
 export const drawBuildingPlan = (ctx: Ctx, view: MapView, place: MapPlace, style: PlanMapStyle): void => {
   const s = view.scale;
   if (s < roomScale || place.plan.rooms.length < 2) return;
@@ -76,16 +64,11 @@ export const drawBuildingPlan = (ctx: Ctx, view: MapView, place: MapPlace, style
   for (const room of place.plan.rooms) rectPath(ctx, view, place.frame, room.rect);
   ctx.fillStyle = style.floor;
   ctx.fill();
-  if (s >= furnitureScale) {
-    drawItems(ctx, view, place, style, () => true);
-    ctx.beginPath();
-    for (const room of place.plan.rooms) rectPath(ctx, view, place.frame, room.rect);
-  }
   ctx.strokeStyle = style.wall;
   ctx.lineWidth = wall;
   ctx.lineJoin = "miter";
   ctx.stroke();
-  if (s < furnitureScale) return;
+  if (s < doorScale) return;
   // Door gaps: a stroke of floor across the wall where each door opens.
   ctx.beginPath();
   for (const door of place.plan.doors) {

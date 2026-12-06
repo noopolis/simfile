@@ -1,6 +1,9 @@
-// One live session over the real engine, stepped on demand. Every stepped tick is
-// kept as a frame, so the scrubber can go back without re-running anything, and
-// going forward past the last frame steps the engine.
+// One live session over the real engine, stepped on demand. Stepped ticks are
+// kept as frames in a ring buffer of the latest `maxFrames`, so the scrubber can
+// go back over the retained window without re-running anything and memory stays
+// bounded however long the session runs; going forward past the last frame steps
+// the engine. Events leave `byId` with their frame, so a cause that fell out of
+// the window reads as not in the record.
 import type { BrowserWorldSession, RuntimeTraceEvent, RuntimeVariableSample, TransitSample } from 'simfile/browser';
 import type { Geometry, Pose } from './geometry';
 
@@ -41,20 +44,33 @@ const payloadPose = (event: RuntimeTraceEvent | undefined, key: string): Pose[] 
     ? (event.payload as Record<string, Pose[] | Pose | undefined>)[key]
     : undefined;
 
+/** Frames kept by default: far more than the landing's 32 ticks, so only a long session drops any. */
+export const defaultMaxFrames = 512;
+
 export class LiveWorld {
+  /** The retained window of frames; `frames[0]` is tick `first`. */
   readonly frames: Frame[] = [];
+  /** The tick of `frames[0]`: above 0 once earlier ticks have been dropped. */
+  first = 0;
   readonly byId = new Map<string, RuntimeTraceEvent>();
   private session!: BrowserWorldSession;
   private lastWalker: Record<string, Pose> = {};
   private lastBody: Record<string, Pose> = {};
 
-  constructor(
-    private readonly create: CreateWorld,
-    private readonly source: string,
-    private readonly geometry: Geometry,
-    readonly ticks: number,
-    private readonly files: Record<string, string> = {},
-  ) {
+  private readonly create: CreateWorld;
+  private readonly source: string;
+  private readonly geometry: Geometry;
+  readonly ticks: number;
+  private readonly files: Record<string, string>;
+  private readonly maxFrames: number;
+
+  constructor(create: CreateWorld, source: string, geometry: Geometry, ticks: number, files: Record<string, string> = {}, maxFrames = defaultMaxFrames) {
+    this.create = create;
+    this.source = source;
+    this.geometry = geometry;
+    this.ticks = ticks;
+    this.files = files;
+    this.maxFrames = maxFrames;
     this.reset();
   }
 
@@ -65,15 +81,42 @@ export class LiveWorld {
   reset(seed?: string): void {
     this.session = this.create(this.source, { runId: 'live', ticks: this.ticks, seed, files: this.files });
     this.frames.length = 0;
+    this.first = 0;
     this.byId.clear();
     this.lastWalker = { ...this.geometry.starts };
     this.lastBody = {};
   }
 
-  /** Steps the engine until `tick` has a frame. */
+  /** One past the latest stepped tick. */
+  get stepped(): number {
+    return this.first + this.frames.length;
+  }
+
+  /** True when earlier ticks fell out of the retained window. */
+  get dropped(): boolean {
+    return this.first > 0;
+  }
+
+  /** The retained frame of `tick`, if it is still in the window and has run. */
+  frameAt(tick: number): Frame | undefined {
+    return this.frames[tick - this.first];
+  }
+
+  /** Steps the engine until `tick` has a frame; a tick before the window gets the window's first frame. */
   frame(tick: number): Frame {
-    while (this.frames.length <= tick && !this.session.done) this.frames.push(this.toFrame());
-    return this.frames[Math.min(tick, this.frames.length - 1)]!;
+    while (this.stepped <= tick && !this.session.done) {
+      this.frames.push(this.toFrame());
+      this.evict();
+    }
+    return this.frames[Math.max(0, Math.min(tick - this.first, this.frames.length - 1))]!;
+  }
+
+  private evict(): void {
+    while (this.frames.length > this.maxFrames) {
+      const gone = this.frames.shift()!;
+      this.first += 1;
+      for (const event of gone.events) if (event.event_id) this.byId.delete(event.event_id);
+    }
   }
 
   private toFrame(): Frame {

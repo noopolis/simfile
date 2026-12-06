@@ -1,6 +1,7 @@
 // Turns recorded events into plain lines and follows their `cause_event_ids`.
 // Only recorded links are followed; nothing here infers a cause.
 import type { RuntimeTraceEvent } from 'simfile/browser';
+import { causeTree, flattenCauseTree, type CauseNode } from '../../../../../src/cause-tree/causeTree.ts';
 
 export interface Names {
   places: Record<string, { label: string }>;
@@ -58,25 +59,13 @@ export interface CauseStep {
   depth: number;
 }
 
-/** The event and everything its recorded cause ids lead to, depth first, each event once. */
-export const causeChain = (event: RuntimeTraceEvent, byId: ReadonlyMap<string, RuntimeTraceEvent>, maxDepth = 6): CauseStep[] => {
-  const steps: CauseStep[] = [];
-  const seen = new Set<string>();
-  const visit = (current: RuntimeTraceEvent, depth: number) => {
-    if (current.event_id) {
-      if (seen.has(current.event_id)) return;
-      seen.add(current.event_id);
-    }
-    steps.push({ event: current, depth });
-    if (depth >= maxDepth) return;
-    for (const id of current.cause_event_ids ?? []) {
-      const cause = byId.get(id);
-      if (cause) visit(cause, depth + 1);
-    }
-  };
-  visit(event, 0);
-  return steps;
-};
+/** The event and every cause its recorded ids lead to, siblings included: the one traversal the console uses too. */
+export const causeTreeOf = (event: RuntimeTraceEvent, byId: ReadonlyMap<string, RuntimeTraceEvent>, maxDepth = 6): CauseNode<RuntimeTraceEvent> =>
+  causeTree(event, event.event_id, byId, (e) => e.cause_event_ids, { maxDepth });
+
+/** The tree depth first, each event once. */
+export const causeChain = (event: RuntimeTraceEvent, byId: ReadonlyMap<string, RuntimeTraceEvent>, maxDepth = 6): CauseStep[] =>
+  flattenCauseTree(causeTreeOf(event, byId, maxDepth)).map(({ depth, node }) => ({ event: node.event, depth }));
 
 /** The variables a fired rule read, with their values on that tick. */
 export const ruleInputs = (event: RuntimeTraceEvent, variables: Record<string, number>): string[] => {

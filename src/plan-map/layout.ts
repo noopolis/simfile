@@ -1,5 +1,5 @@
 import { deriveBlocks, type Bounds } from "./faces.js";
-import { placeUse, type FloorPlan, type PlaceUse } from "./floorplan.js";
+import { footprintSize, placeSeed, placeUse, type FloorPlan, type PlaceUse } from "./floorplan.js";
 import { boxCorners, distance, type Box, type Point, type Segment } from "./geometry.js";
 import { sharedName, titleCase } from "./labels.js";
 import { buildingFrame, footprintFor, groundFrame, insideBox, placePlan, squareBox, type PlanFrame } from "./places.js";
@@ -162,14 +162,14 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   const places: MapPlace[] = [];
   for (const place of input.places) {
     const plaza = plazas.find((candidate) => candidate.place === place);
-    const use = placeUse(place.id, place.label, plaza !== undefined);
+    const use = placeUse(place.kind);
     if (plaza) {
       const frame = groundFrame(plaza.box);
       const crossing = paths.filter((path) => insideBox(path.a, plaza.box, 1) || insideBox(path.b, plaza.box, 1));
       places.push({ box: plaza.box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, crossing), square: true, use });
       continue;
     }
-    const box = footprintFor(place.at, streetsNear(place.at), sites, use);
+    const box = footprintFor(place.at, streetsNear(place.at), sites, footprintSize(placeSeed(place.id)));
     sites.add(box);
     const frame = buildingFrame(box, place.at);
     places.push({ box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, []), square: false, use });
