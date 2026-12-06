@@ -13,7 +13,7 @@ import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 import { actorWalkSpeed } from "../schema/walking.js";
-import { resolveMovementProfile } from "../schema/profiles.js";
+import { resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
 import { reactiveEventAtoms } from "../schema/event-atoms.js";
 import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
@@ -96,12 +96,36 @@ export const createSimfileTraceSession = (
 
   const clock = parseClockSpec(simfile.clock);
   const members = simfile.cohorts && Object.keys(simfile.cohorts).length > 0 ? new CohortMembers(simfile, options.seed) : undefined;
-  const profileOf = (id: string) => {
-    const setup = members && members.cohortOf(id) !== undefined ? members.setup(id) : undefined;
-    return resolveMovementProfile(simfile, id, setup?.speed, setup?.walkSpeed);
+  const cohortProfiles = new Map<string, ResolvedMovementProfile>();
+  const actorProfiles = new Map<string, ResolvedMovementProfile>();
+  const cohortProfile = (cohort: string, sampleMemberId: string): ResolvedMovementProfile => {
+    let cached = cohortProfiles.get(cohort);
+    if (!cached) {
+      cached = resolveMovementProfile(simfile, sampleMemberId);
+      cohortProfiles.set(cohort, cached);
+    }
+    return cached;
+  };
+  const profileOf = (id: string): ResolvedMovementProfile => {
+    const cohort = members?.cohortOf(id);
+    if (cohort !== undefined) return cohortProfile(cohort, id);
+    let cached = actorProfiles.get(id);
+    if (!cached) {
+      cached = resolveMovementProfile(simfile, id);
+      actorProfiles.set(id, cached);
+    }
+    return cached;
   };
   // A member's speed is its own drawn parameter, else its profile's, else the world's walk_speed.
-  const speedOf = (id: string) => profileOf(id).speed ?? actorWalkSpeed(simfile, id);
+  const speedOf = (id: string): number | undefined => {
+    const cohort = members?.cohortOf(id);
+    if (cohort !== undefined) {
+      const setup = members!.setup(id);
+      const base = cohortProfile(cohort, id);
+      return setup?.speed ?? (base.id !== undefined ? base.speed : undefined) ?? setup?.walkSpeed ?? base.speed ?? actorWalkSpeed(simfile, id);
+    }
+    return profileOf(id).speed ?? actorWalkSpeed(simfile, id);
+  };
   const runtime = compileRuntime(simfile, speedOf, profileOf);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();

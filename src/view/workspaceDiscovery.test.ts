@@ -63,6 +63,6 @@ describe("discoverWorkspace", () => {
     const workspace = await discoverWorkspace(fileURLToPath(new URL("../../examples", import.meta.url)));
     assert.ok(workspace !== null);
     assert.deepEqual(workspace.simfiles.map((simfile) => simfile.id).sort(),
-      ["ants/Simfile", "composed-development/Simfile", "jungian-dialogue/Simfile", "small-town/Simfile"]);
+      ["ants/Simfile", "apron/Simfile", "composed-development/Simfile", "jungian-dialogue/Simfile", "small-town/Simfile"]);
   });
 });
