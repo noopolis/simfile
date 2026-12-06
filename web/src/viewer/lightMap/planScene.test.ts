@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { boxCorners, framePoint, pointInPolygon, projectOnTrack, sectionHeading, trackPath } from "../../../../src/plan-map/index.js";
 import { runSimfileTrace } from "../../../../src/runtime/trace-run.js";
 import { buildViewerTrace } from "../../../../src/runtime/viewer-trace.js";
-import { parseSimfileSource, readSimfileStreetNames } from "../../../../src/schema/parse.js";
+import { parseSimfileSource, readSimfilePlaceUses, readSimfileStreetNames } from "../../../../src/schema/parse.js";
 import type { ViewerPlan, ViewerSpatialSample } from "../types.js";
 import type { LightWorldInput } from "./lightScene.js";
 import { buildPlanStaticScene, placePlanFrame } from "./planScene.js";
@@ -19,7 +19,7 @@ const [source, town] = await Promise.all([read("Simfile"), read("town.geojson")]
 const files = { "./town.geojson": town };
 const { simfile } = parseSimfileSource(source, { files });
 const viewer = buildViewerTrace(simfile, runSimfileTrace(simfile, { runId: "town", seed: "small-town-1", ticks: 40 }), [], [],
-  readSimfileStreetNames(source, { files }));
+  readSimfileStreetNames(source, { files }), readSimfilePlaceUses(source, { files }));
 const plan = viewer.plan as ViewerPlan;
 const input: LightWorldInput = {
   nodes: [], plan, presenceByAgent: {}, roomPaths: [], roomScale: 1, rooms: [],
@@ -48,16 +48,16 @@ describe("the console's city plan", () => {
     assert.ok(worst < 0.1, `sections turn at most ${worst} rad between frames`);
   });
 
-  it("stands the residents at home in the room kept for them", () => {
+  it("stands the residents at home in their living rooms", () => {
     const frame = placePlanFrame(input, scene, 0);
     const oak = scene.plan.layout.places.find((place) => place.label === "Oak Row")!;
-    const living = oak.plan.rooms.find((room) => room.id === oak.plan.rest)!.rect;
+    const living = oak.plan.rooms.find((room) => room.id === "living")!.rect;
     const corners = ([[living.x0, living.y0], [living.x1, living.y0], [living.x1, living.y1], [living.x0, living.y1]] as const)
       .map((corner) => framePoint(oak.frame, corner));
     const home = frame.actors.filter((actor) => actor.placeId === oak.id);
     assert.deepEqual(home.map((actor) => actor.id).sort(), ["ana", "dee"]);
     for (const actor of home) {
-      assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), corners), `${actor.id} stands in the resting room`);
+      assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), corners), `${actor.id} stands in the living room`);
       assert.ok(pointInPolygon(toPlan([actor.x, actor.y]), boxCorners(oak.box)));
     }
   });

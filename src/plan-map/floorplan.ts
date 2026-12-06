@@ -2,13 +2,14 @@ import { hashNumbers, seededRandom, type Point, type Segment } from "./geometry.
 import { furnish, type PlanItem } from "./furnish.js";
 
 /**
- * What a place is drawn as, read from its declared `kind` only (a room is a
- * building, a square is open ground): presentation only. A world declares no
- * rooms and no use; the maps draw a neutral plan from the kind, the footprint
- * size and a seed, so the same place always draws the same plan. Names never
- * decide the drawing.
+ * What a place is drawn as. A map file may give a place point a presentation
+ * hint, `use` (home, library, cafe, works, market, park); the engine ignores it
+ * and the renderer reads it. A place with no hint, or one this renderer does not
+ * know, is drawn as a neutral building (or a plain square), never guessed from
+ * its name. A world declares no rooms; the maps draw a plan from the use, the
+ * footprint and a seed, so the same place always draws the same plan.
  */
-export type PlaceUse = "building" | "square";
+export type PlaceUse = "building" | "cafe" | "home" | "library" | "market" | "park" | "square" | "works";
 
 /** An axis-aligned rectangle in plan coordinates: x along the front, y from the front inwards. */
 export interface Rect {
@@ -50,14 +51,19 @@ export interface FloorPlan {
 
 export type { PlanItem, PlanItemKind } from "./furnish.js";
 
-/** The use of a place, from its declared kind. */
-export const placeUse = (kind: "room" | "square"): PlaceUse => (kind === "square" ? "square" : "building");
+const known: ReadonlySet<string> = new Set(["cafe", "home", "library", "market", "park", "works"]);
 
-/**
- * The footprint a building takes, frontage by depth, in metres: a neutral size
- * that varies with the place's seed, so a town is not a row of identical boxes.
- */
-export const footprintSize = (seed: number): readonly [number, number] => [12 + (seed % 7), 8 + (Math.floor(seed / 7) % 4)];
+/** The use of a place: its declared kind and, when given, the map's `use` hint; squares draw as squares unless the hint says market or park. */
+export const placeUse = (kind: "room" | "square", hint?: string): PlaceUse => {
+  const use = hint?.trim().toLowerCase() ?? "";
+  if (kind === "square") return use === "market" || use === "park" ? use : "square";
+  return known.has(use) && use !== "market" && use !== "park" ? (use as PlaceUse) : "building";
+};
+
+/** The footprint a building of this use takes, frontage by depth, in metres; a neutral building's size varies with its seed. */
+export const footprintSize = (use: PlaceUse, seed = 0): readonly [number, number] =>
+  use === "library" ? [24, 15] : use === "works" ? [26, 16] : use === "cafe" ? [12, 9] : use === "home" ? [12, 9]
+    : use === "building" ? [12 + (seed % 7), 8 + (Math.floor(seed / 7) % 4)] : [14, 9];
 
 /** A stable number for a place id, to seed its plan. */
 export const placeSeed = (id: string): number => hashNumbers([...id].map((c) => c.codePointAt(0)!));
@@ -100,6 +106,42 @@ const entrance = (room: PlanRoom, width = 1.2): PlanDoor =>
 
 type Scheme = { cuts: Cut[]; doors: Array<readonly [string, string, number?]>; entry: string; rest: string };
 
+const roomPlans: Partial<Record<PlaceUse, Scheme>> = {
+  cafe: {
+    cuts: [["dining", "Dining room", 0, 0, 1, 0.62], ["kitchen", "Kitchen", 0, 0.62, 0.66, 1], ["wc", "WC", 0.66, 0.62, 1, 1]],
+    doors: [["dining", "kitchen", 0.7], ["dining", "wc"]],
+    entry: "dining",
+    rest: "dining",
+  },
+  home: {
+    cuts: [
+      ["living", "Living room", 0, 0, 0.44, 0.56], ["kitchen", "Kitchen", 0, 0.56, 0.44, 1], ["hall", "Hall", 0.44, 0, 0.58, 1],
+      ["bedroom-2", "Bedroom", 0.58, 0, 1, 0.42], ["bath", "Bath", 0.58, 0.42, 1, 0.64], ["bedroom-1", "Bedroom", 0.58, 0.64, 1, 1],
+    ],
+    doors: [["hall", "living", 0.6], ["hall", "kitchen", 0.4], ["hall", "bedroom-2", 0.5], ["hall", "bath"], ["hall", "bedroom-1", 0.4], ["living", "kitchen", 0.78]],
+    entry: "hall",
+    rest: "living",
+  },
+  library: {
+    cuts: [
+      ["reading", "Reading room", 0, 0, 0.4, 1], ["lobby", "Lobby", 0.4, 0, 0.6, 0.38],
+      ["office", "Office", 0.6, 0, 1, 0.38], ["stacks", "Stacks", 0.4, 0.38, 1, 1],
+    ],
+    doors: [["lobby", "reading"], ["lobby", "office"], ["lobby", "stacks", 0.17], ["reading", "stacks", 0.5]],
+    entry: "lobby",
+    rest: "reading",
+  },
+  works: {
+    cuts: [
+      ["reception", "Reception", 0, 0, 0.24, 0.5], ["office", "Open office", 0.24, 0, 1, 0.5],
+      ["workshop", "Workshop", 0, 0.5, 0.66, 1], ["meeting", "Meeting room", 0.66, 0.5, 1, 1],
+    ],
+    doors: [["reception", "office"], ["office", "workshop", 0.6], ["office", "meeting"]],
+    entry: "reception",
+    rest: "office",
+  },
+};
+
 /** Footprints from this area (square metres) get three rooms off the hall instead of two. */
 const largeArea = 150;
 
@@ -128,12 +170,12 @@ const buildingScheme = (width: number, depth: number): Scheme => width * depth >
 export const floorPlan = (use: PlaceUse, width: number, depth: number, seed: number, clear: readonly Segment[] = []): FloorPlan => {
   const random = seededRandom(seed);
   const mirror = random() < 0.5;
-  const scheme = use === "building" ? buildingScheme(width, depth) : undefined;
+  const scheme = use === "building" ? buildingScheme(width, depth) : roomPlans[use];
   if (scheme === undefined || width < 6 || depth < 5) {
-    const open = use === "square";
+    const open = use === "market" || use === "park" || use === "square";
     const room: PlanRoom = { id: open ? "ground" : "hall", name: open ? "" : "Hall", rect: rect(0, 0, width, depth) };
     const doors = open ? [] : [entrance(room)];
-    return { depth, doors, items: furnish(use, [room], width, depth, clear, doors), rest: room.id, rooms: [room], use, width };
+    return { depth, doors, items: furnish(use, [room], width, depth, random, clear, doors), rest: room.id, rooms: [room], use, width };
   }
   const rooms = lay(width, depth, scheme.cuts, mirror);
   const byId = new Map(rooms.map((room) => [room.id, room]));
@@ -142,7 +184,7 @@ export const floorPlan = (use: PlaceUse, width: number, depth: number, seed: num
     const door = doorBetween(byId.get(a)!, byId.get(b)!, k ?? 0.5, mirror);
     if (door) doors.push(door);
   }
-  return { depth, doors, items: furnish(use, rooms, width, depth, clear, doors), rest: scheme.rest, rooms, use, width };
+  return { depth, doors, items: furnish(use, rooms, width, depth, random, clear, doors), rest: scheme.rest, rooms, use, width };
 };
 
 const inside = (p: Point, r: Rect, pad = 0): boolean => p[0] >= r.x0 + pad && p[0] <= r.x1 - pad && p[1] >= r.y0 + pad && p[1] <= r.y1 - pad;
@@ -161,7 +203,7 @@ export const restSpots = (plan: FloorPlan, count: number, spacing = 1.1): Point[
   for (let x = x0 + 0.7; x <= x1 - 0.7 + 1e-9; x += spacing) {
     for (let y = y0 + 0.7; y <= y1 - 0.7 + 1e-9; y += spacing) {
       const p: Point = [x, y];
-      if (!plan.items.some((item) => inside(p, item.rect, -0.35))) spots.push(p);
+      if (!plan.items.some((item) => item.kind !== "lawn" && inside(p, item.rect, -0.35))) spots.push(p);
     }
   }
   if (spots.length === 0) spots.push(middle);

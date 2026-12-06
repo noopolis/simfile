@@ -1,6 +1,6 @@
 import YAML from "yaml";
 
-import { lowerSimfileMap, mapStreetNames, type MapStreetName, type SimfileFiles } from "./map-lower.js";
+import { lowerSimfileMap, mapPlaceUses, mapStreetNames, type MapStreetName, type SimfileFiles } from "./map-lower.js";
 import { simfileSchema, type Simfile } from "./model.js";
 import { validateSimfileSemantics } from "./semantic.js";
 
@@ -39,5 +39,14 @@ export const readSimfileStreetNames = (source: string, options: ParseSimfileOpti
     return mapStreetNames(parseRawDocument(source, options.path), options.files);
   } catch {
     return [];
+  }
+};
+
+/** The presentation `use` hint a Simfile's map file gives each place; none when it gives none or does not read. */
+export const readSimfilePlaceUses = (source: string, options: ParseSimfileOptions = {}): Record<string, string> => {
+  try {
+    return mapPlaceUses(parseRawDocument(source, options.path), options.files);
+  } catch {
+    return {};
   }
 };

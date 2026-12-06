@@ -13,29 +13,39 @@ const within = (r: Rect, outer: Rect) => r.x0 >= outer.x0 - eps && r.x1 <= outer
 const holds = (r: Rect, p: Point) => p[0] >= r.x0 - eps && p[0] <= r.x1 + eps && p[1] >= r.y0 - eps && p[1] <= r.y1 + eps;
 const onEdge = (r: Rect, p: Point) => holds(r, p) && (Math.abs(p[0] - r.x0) < eps || Math.abs(p[0] - r.x1) < eps || Math.abs(p[1] - r.y0) < eps || Math.abs(p[1] - r.y1) < eps);
 
-const uses: PlaceUse[] = ["building", "square"];
+const uses: PlaceUse[] = ["home", "library", "works", "cafe", "building", "market", "park", "square"];
 const sizes: Array<[number, number]> = [[12, 9], [24, 15], [26, 16], [10, 8], [40, 30]];
 const plans = (): FloorPlan[] => uses.flatMap((use) => sizes.flatMap(([w, d]) => [1, 7, 42, placeSeed("oak")].map((seed) => floorPlan(use, w, d, seed))));
 
 describe("floor plans", () => {
-  it("reads a place's use from its declared kind and never from its name", () => {
+  it("reads a place's use from the map's `use` hint, never from its name", () => {
+    assert.equal(placeUse("room", "home"), "home");
+    assert.equal(placeUse("room", " Library "), "library");
+    assert.equal(placeUse("room", "cafe"), "cafe");
+    assert.equal(placeUse("room", "works"), "works");
+    assert.equal(placeUse("room", "spaceport"), "building", "an unknown use is neutral");
     assert.equal(placeUse("room"), "building");
+    assert.equal(placeUse("room", "market"), "building", "a room is never a market");
+    assert.equal(placeUse("square", "market"), "market");
+    assert.equal(placeUse("square", "park"), "park");
     assert.equal(placeUse("square"), "square");
-    // The layout passes only the kind: a place called Cafe, Library or Market is as neutral as any other.
-    for (const seed of [placeSeed("cafe"), placeSeed("library"), placeSeed("market"), placeSeed("oak")]) {
-      const plan = floorPlan(placeUse("room"), ...footprintSize(seed), seed);
-      assert.ok(plan.rooms.every((room) => room.name === "Hall" || room.name === "Room"), "rooms are generic");
-      assert.equal(plan.items.length, 0, "a building holds no guessed furniture");
-    }
   });
 
-  it("sizes a building's plan by its footprint, not its name", () => {
-    const small = floorPlan("building", 12, 9, 1);
-    const large = floorPlan("building", 18, 11, 1);
-    assert.equal(small.rooms.length, 3);
-    assert.equal(large.rooms.length, 4);
+  it("draws a place named Cafe without a hint neutral, and Oak Row with use home as a home", () => {
+    const cafe = floorPlan(placeUse("room"), ...footprintSize(placeUse("room"), placeSeed("cafe")), placeSeed("cafe"));
+    assert.ok(cafe.rooms.every((room) => room.name === "Hall" || room.name === "Room"), "no name guessing");
+    assert.equal(cafe.items.length, 0);
+    const home = placeUse("room", "home");
+    const oak = floorPlan(home, ...footprintSize(home, placeSeed("oak")), placeSeed("oak"));
+    assert.deepEqual(oak.rooms.map((room) => room.name).sort(), ["Bath", "Bedroom", "Bedroom", "Hall", "Kitchen", "Living room"]);
+    assert.ok(oak.items.some((item) => item.kind === "sofa"));
+  });
+
+  it("sizes a neutral building's plan by its footprint", () => {
+    assert.equal(floorPlan("building", 12, 9, 1).rooms.length, 3);
+    assert.equal(floorPlan("building", 18, 11, 1).rooms.length, 4);
     for (let seed = 0; seed < 60; seed += 1) {
-      const [w, d] = footprintSize(seed);
+      const [w, d] = footprintSize("building", seed);
       assert.ok(w >= 12 && w <= 18 && d >= 8 && d <= 11);
     }
   });
@@ -77,17 +87,20 @@ describe("floor plans", () => {
     }
   });
 
-  it("keeps items inside their room, apart, and clear of the paths across open ground", () => {
+  it("keeps furniture inside its room, apart, and clear of the paths across open ground", () => {
     for (const plan of plans()) {
       const rooms = new Map(plan.rooms.map((room) => [room.id, room]));
+      const solid = plan.items.filter((item) => item.kind !== "lawn");
       for (const item of plan.items) assert.ok(within(item.rect, rooms.get(item.room)!.rect), `${plan.use} ${item.kind} stays in ${item.room}`);
-      for (let i = 0; i < plan.items.length; i += 1) {
-        for (let j = i + 1; j < plan.items.length; j += 1) assert.ok(overlap(plan.items[i]!.rect, plan.items[j]!.rect) < eps, `${plan.use} items overlap`);
+      for (let i = 0; i < solid.length; i += 1) {
+        for (let j = i + 1; j < solid.length; j += 1) assert.ok(overlap(solid[i]!.rect, solid[j]!.rect) < eps, `${plan.use} furniture overlaps`);
       }
     }
-    const square = floorPlan("square", 60, 36, 3, [{ a: [30, 0], b: [30, 36] }]);
-    assert.equal(square.items.length, 4, "a square keeps a tree at each corner");
-    assert.ok(floorPlan("square", 60, 36, 3, [{ a: [2.5, 0], b: [2.5, 36] }]).items.length < 4, "a path through a corner keeps its tree off");
+    const market = floorPlan("market", 60, 36, 3, [{ a: [30, 0], b: [30, 36] }]);
+    assert.ok(market.items.length > 20, "a market has rows of stalls");
+    assert.ok(market.items.every((item) => item.rect.x1 < 30 - 1.5 || item.rect.x0 > 30 + 1.5), "stalls keep the walk through the market clear");
+    const park = floorPlan("park", 40, 30, 3);
+    assert.ok(park.items.some((item) => item.kind === "tree") && park.items.some((item) => item.kind === "lawn"));
   });
 
   it("stands occupants in the room kept for them, clear of furniture", () => {
@@ -97,14 +110,16 @@ describe("floor plans", () => {
       assert.equal(spots.length, 6);
       for (const spot of spots) {
         assert.ok(holds(room.rect, spot), `${plan.use} occupant stands in ${room.id}`);
-        assert.ok(!plan.items.some((item) => holds(item.rect, spot)), `${plan.use} occupant is not on furniture`);
+        assert.ok(!plan.items.some((item) => item.kind !== "lawn" && holds(item.rect, spot)), `${plan.use} occupant is not on furniture`);
       }
     }
-    assert.equal(floorPlan("building", 12, 9, 1).rest, "hall");
+    assert.equal(floorPlan("home", 12, 9, 1).rest, "living");
+    assert.equal(floorPlan("library", 24, 15, 1).rest, "reading");
+    assert.equal(floorPlan("works", 26, 16, 1).rest, "office");
   });
 
   it("draws the same plan for the same place every time", () => {
-    assert.deepEqual(floorPlan("building", 12, 9, placeSeed("oak")), floorPlan("building", 12, 9, placeSeed("oak")));
+    assert.deepEqual(floorPlan("home", 12, 9, placeSeed("oak")), floorPlan("home", 12, 9, placeSeed("oak")));
     assert.deepEqual(plans(), plans());
   });
 

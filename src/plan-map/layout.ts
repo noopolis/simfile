@@ -14,7 +14,7 @@ export interface PlanMapInput {
   }>;
   readonly links: ReadonlyArray<{ readonly from: number; readonly to: number; readonly width: number }>;
   readonly nodes: readonly Point[];
-  readonly places: ReadonlyArray<{ readonly at: Point; readonly id: string; readonly kind: "room" | "square"; readonly label: string }>;
+  readonly places: ReadonlyArray<{ readonly at: Point; readonly id: string; readonly kind: "room" | "square"; readonly label: string; readonly use?: string }>;
   /** Vehicles and the line each runs on, so a line's platforms are as long as its longest vehicle. */
   readonly bodies?: ReadonlyArray<{ readonly line?: string; readonly size: readonly [number, number] }>;
   /** Street names, when the map source gives them: each a named line through its points. */
@@ -162,14 +162,14 @@ export const buildPlanMap = (input: PlanMapInput): PlanMapLayout => {
   const places: MapPlace[] = [];
   for (const place of input.places) {
     const plaza = plazas.find((candidate) => candidate.place === place);
-    const use = placeUse(place.kind);
+    const use = placeUse(place.kind, place.use);
     if (plaza) {
       const frame = groundFrame(plaza.box);
       const crossing = paths.filter((path) => insideBox(path.a, plaza.box, 1) || insideBox(path.b, plaza.box, 1));
       places.push({ box: plaza.box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, crossing), square: true, use });
       continue;
     }
-    const box = footprintFor(place.at, streetsNear(place.at), sites, footprintSize(placeSeed(place.id)));
+    const box = footprintFor(place.at, streetsNear(place.at), sites, footprintSize(use, placeSeed(place.id)));
     sites.add(box);
     const frame = buildingFrame(box, place.at);
     places.push({ box, frame, id: place.id, label: place.label, plan: placePlan(place.id, use, frame, []), square: false, use });
