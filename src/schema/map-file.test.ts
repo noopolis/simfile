@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { DATA_FILE_MAX_CODE_UNITS } from "./data.js";
 import { readSimfileFiles } from "./map-file.js";
 import { MAP_FILE_MAX_CODE_UNITS } from "./map-model.js";
 import { collection, line, mapWorld, point } from "./map.test-helper.js";
@@ -64,6 +65,58 @@ describe("reading map files beside a Simfile", () => {
       const simfile = path.join(dir, "world", "Simfile");
       await assert.rejects(readSimfileFiles(simfile, world), refusedWith("map file ./street.geojson links outside the Simfile's folder"));
       assert.deepEqual(await readSimfileFiles(simfile, mapWorld("map: ./inside.geojson")), { "./inside.geojson": text });
+    });
+  });
+
+  it("reads data sidecars beside the Simfile, enforces confinement, size cap, and valid UTF-8", async () => {
+    await inTemp(async (dir) => {
+      const places = '{"home":{"label":"Home"}}';
+      const nav = '{"nodes":[[0,0,0,0],[5,0,0,0]],"links":[[0,1]]}';
+      const digest = "0".repeat(64);
+      await mkdir(path.join(dir, "world", "data"), { recursive: true });
+      await writeFile(path.join(dir, "world", "data", "places.json"), places);
+      await writeFile(path.join(dir, "world", "data", "nav.json"), nav);
+      const simfile = path.join(dir, "world", "Simfile");
+      const source = `simfile_version: "0.2"\nname: sidecar\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./data/places.json, sha256: ${digest} }\n  navigation: { path: ./data/nav.json, sha256: ${digest} }\n`;
+      assert.deepEqual(await readSimfileFiles(simfile, source), {
+        "./data/places.json": places,
+        "./data/nav.json": nav
+      });
+
+      await writeFile(path.join(dir, "outside.json"), places);
+      await symlink(path.join(dir, "outside.json"), path.join(dir, "world", "escape.json"));
+      const escapeSource = `simfile_version: "0.2"\nname: sidecar\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./escape.json, sha256: ${digest} }\n`;
+      await assert.rejects(readSimfileFiles(simfile, escapeSource), (error: { issues: { path: unknown[]; message: string }[] }) => {
+        assert.deepEqual(error.issues[0], {
+          code: "custom",
+          path: ["data", "places", "path"],
+          message: "data file ./escape.json links outside the Simfile's folder"
+        });
+        return true;
+      });
+
+      await writeFile(path.join(dir, "world", "huge.json"), "");
+      await truncate(path.join(dir, "world", "huge.json"), 2 ** 31 + 1);
+      const hugeSource = `simfile_version: "0.2"\nname: sidecar\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./huge.json, sha256: ${digest} }\n`;
+      await assert.rejects(readSimfileFiles(simfile, hugeSource), (error: { issues: { path: unknown[]; message: string }[] }) => {
+        assert.deepEqual(error.issues[0], {
+          code: "custom",
+          path: ["data", "places", "path"],
+          message: `data file ./huge.json exceeds ${DATA_FILE_MAX_CODE_UNITS} code units`
+        });
+        return true;
+      });
+
+      await writeFile(path.join(dir, "world", "bad-utf8.json"), Buffer.from([0xff, 0xfe, 0x00]));
+      const badUtf8Source = `simfile_version: "0.2"\nname: sidecar\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./bad-utf8.json, sha256: ${digest} }\n`;
+      await assert.rejects(readSimfileFiles(simfile, badUtf8Source), (error: { issues: { path: unknown[]; message: string }[] }) => {
+        assert.deepEqual(error.issues[0], {
+          code: "custom",
+          path: ["data", "places", "path"],
+          message: "cannot read data file ./bad-utf8.json"
+        });
+        return true;
+      });
     });
   });
 });
