@@ -41,16 +41,16 @@ describe("CoarseMovement", () => {
     coarse.trackWalk(walk, ["a"], 0, transit, () => { done = true; });
     assert.equal(walk.inFootTraffic, false, "coarse walks never attach to FootTraffic");
 
-    // Step through ticks: west takes 3 ticks (arrives at node 1 at tick 3, where opening is closed: open ticks 0,1,6,7).
-    // Must wait until tick 6 to enter east, then take 3 ticks on east, arriving at tick 9.
+    // Step through ticks: west takes 3 ticks (1, 2, 3 -> reaches node 1 at tick 3, where opening is closed: open ticks 0,1,6,7).
+    // Waits at ticks 4 and 5, then enters east on open tick 6 and takes 3 ticks (6, 7, 8), arriving at tick 8 (matching full FootJourney).
     for (let tick = 1; tick <= 10; tick += 1) {
       coarse.advance(tick, transit, () => { done = true; });
       if (tick === 4) {
         assert.equal(transit.get("a")?.navigation, "waiting", "waits at closed opening");
       }
       if (done) {
-        assert.equal(tick, 9, "arrives after opening wait plus second link duration");
-        assert.equal(transit.get("a")?.arrivalTick, 9);
+        assert.equal(tick, 8, "arrives at tick 8 after opening wait (4..5) plus second link ticks (6..8)");
+        assert.equal(transit.get("a")?.arrivalTick, 8);
         assert.equal(transit.get("a")?.at, undefined, "coarse transit omits physical pose");
         assert.equal(transit.get("a")?.motion, undefined, "coarse transit omits motion");
         break;

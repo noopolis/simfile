@@ -73,4 +73,37 @@ describe("CoarseEncounters", () => {
     assert.ok(emitted.every((e) => e.kind === "encounter.delayed" && e.location === "main_lane" && (e.delayTicks ?? 0) >= 1));
     assert.ok((transit.get("lead")?.arrivalTick ?? 0) > 10, "delayed encounter extends link arrival tick");
   });
+
+  it("emits link encounters for actors walking in opposite directions on the same undirected link", () => {
+    const world = new NavigationWorld({
+      nodes: [[0, 0, 0, 0], [100, 0, 0, 0]],
+      links: [[0, 1, "shared_street", { width: 3 }]]
+    });
+    world.coarseMode = true;
+    const coarse = new CoarseMovement(world);
+    const enc = new CoarseEncounters(
+      "opp-seed",
+      10,
+      { window: "20s", place_rate: 0, link_rate: 1, cooldown: "10m", kinds: ["met"] },
+      (actor) => actor === "eastbound" || actor === "westbound"
+    );
+    coarse.onLinkExit = (ev) => enc.onLinkExit(ev);
+
+    const transit = new Map<string, TransitState>();
+    const wEast = new FootJourney(world, { via: [[0, 0], [1, 1]] }, false, 10, "eastbound", "rest");
+    const wWest = new FootJourney(world, { via: [[0, 1], [1, 0]] }, false, 10, "westbound", "rest");
+    transit.set("eastbound", { agent: "eastbound", from: "a", to: "b", arrivalTick: 10, progress: 0 });
+    transit.set("westbound", { agent: "westbound", from: "b", to: "a", arrivalTick: 10, progress: 0 });
+    coarse.trackWalk(wEast, ["eastbound"], 0, transit, () => {});
+    coarse.trackWalk(wWest, ["westbound"], 0, transit, () => {});
+
+    const emitted = [];
+    for (let tick = 0; tick < 4; tick += 1) {
+      coarse.advance(tick, transit, () => {});
+      emitted.push(...enc.evaluateTick(tick, {}, coarse, transit));
+    }
+    assert.equal(emitted.length, 1);
+    assert.deepEqual(emitted[0]!.actors, ["eastbound", "westbound"]);
+    assert.equal(emitted[0]!.location, "shared_street");
+  });
 });

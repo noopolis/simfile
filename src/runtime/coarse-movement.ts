@@ -307,7 +307,7 @@ export class CoarseMovement {
     this.exitQueue.delete(tick);
     for (const state of due) {
       if (state.done || state.exitBucket !== tick) continue;
-      if (state.waitingOpening) { this.enterLink(state, tick, tick, transit, unregister, 1); continue; }
+      if (state.waitingOpening) { this.enterLink(state, tick - 1, tick, transit, unregister, 1); continue; }
       this.removeLoad(state, true);
       state.linkIndex += 1;
       this.enterLink(state, state.exitTime, tick, transit, unregister, 1);

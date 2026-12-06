@@ -21,6 +21,12 @@ interface Interval {
 
 const pairKey = (a: string, b: string): string => `${a}\u0000${b}`;
 const compareStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const undirectedLinkKey = (linkKey: string): string => {
+  const sep = linkKey.indexOf(">");
+  if (sep < 0) return linkKey;
+  const u = linkKey.slice(0, sep), v = linkKey.slice(sep + 1);
+  return u <= v ? `${u}-${v}` : `${v}-${u}`;
+};
 
 const pickKind = (
   eligible: readonly EncounterKind[],
@@ -106,10 +112,11 @@ export class CoarseEncounters {
     const start = Math.max(this.windowStart, event.enterTime);
     const end = event.exitTime;
     if (end <= start) return;
-    let bucket = this.windowLinkExits.get(event.linkKey);
+    const key = undirectedLinkKey(event.linkKey);
+    let bucket = this.windowLinkExits.get(key);
     if (!bucket) {
       bucket = { corridor: event.corridor, load: event.load, capacity: event.capacity, intervals: [] };
-      this.windowLinkExits.set(event.linkKey, bucket);
+      this.windowLinkExits.set(key, bucket);
     } else {
       bucket.load = Math.max(bucket.load, event.load);
     }
@@ -202,10 +209,11 @@ export class CoarseEncounters {
           const extra = Math.max(1, Math.floor(active.load - active.capacity));
           this.corridorDelayed.set(active.corridor, (this.corridorDelayed.get(active.corridor) ?? 0) + extra);
         }
-        let bucket = byLink.get(active.linkKey);
+        const key = undirectedLinkKey(active.linkKey);
+        let bucket = byLink.get(key);
         if (!bucket) {
           bucket = { corridor: active.corridor, load: active.load, capacity: active.capacity, intervals: [] };
-          byLink.set(active.linkKey, bucket);
+          byLink.set(key, bucket);
         } else {
           bucket.load = Math.max(bucket.load, active.load);
         }
