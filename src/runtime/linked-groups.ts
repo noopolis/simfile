@@ -189,9 +189,14 @@ export class LinkedGroups {
     tick: number
   ): void {
     if (this.groups.size === 0 || walkByActor.size === 0) return;
-    for (const walk of walkByActor.values()) delete walk.trip.cohesionStopAt;
+    const activeGroups = new Set<LinkedGroupState>();
+    for (const [actor, walk] of walkByActor) {
+      delete walk.trip.cohesionStopAt;
+      const state = this.byMember.get(actor);
+      if (state) activeGroups.add(state);
+    }
 
-    for (const state of this.groups.values()) {
+    for (const state of activeGroups) {
       const walking: { id: string; walk: FootJourney; progress: number; at: readonly [number, number, number, number]; to: string }[] = [];
       for (const member of state.linked) {
         const walk = walkByActor.get(member);
