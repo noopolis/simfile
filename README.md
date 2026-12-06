@@ -89,7 +89,7 @@ A `dynamics` module is trusted local Node code. It runs with `simfile run --loca
 
 ## Versions
 
-Files declare `simfile_version: "0.2"`. Simfile still reads `"0.1"` files and runs them to the same bytes; `simfile migrate ./Simfile` rewrites one as 0.2, and `--check` fails in CI while a file still needs it. [CHANGELOG.md](CHANGELOG.md) lists what each version holds.
+Files declare `simfile_version: "0.2"`. Simfile still reads `"0.1"` files and runs trace worlds to the same bytes (dynamics worlds seal the installed package's type surface into their provider build receipt); `simfile migrate ./Simfile` rewrites one as 0.2, and `--check` fails in CI while a file still needs it. [CHANGELOG.md](CHANGELOG.md) lists what each version holds.
 
 ## Learn more
 

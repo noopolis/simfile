@@ -60,8 +60,10 @@ simfile migrate ./Simfile --check
 cohorts, grants shared through a YAML anchor become an `access` set, and
 `world.grants` participants become actors with an `entity`. Only those keys and
 the version change in the text; every other line, comment and layout choice
-stays as written. The result runs to the same bytes as the 0.1 file, apart from
-the version and source digest in its manifest. A file that already declares
+stays as written. For trace worlds, the result runs to the same bytes as the
+0.1 file, apart from the version and source digest in its manifest (dynamics
+worlds also seal the installed package's type surface into their provider build
+receipt). A file that already declares
 `"0.2"` is left untouched, so running it twice changes nothing. A path ending in
 `.json` is rewritten as JSON.
 

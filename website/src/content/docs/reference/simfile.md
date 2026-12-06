@@ -86,7 +86,7 @@ holds no goals.
 | Version | Status |
 | --- | --- |
 | `"0.2"` | Current. The [changelog](https://github.com/noopolis/simfile/blob/main/CHANGELOG.md) lists every key it holds. |
-| `"0.1"` | Still read. It is lowered to 0.2 as it is read, and runs to the same bytes as before. |
+| `"0.1"` | Still read. It is lowered to 0.2 as it is read; trace worlds run to the same bytes as before (dynamics worlds seal the installed package's type surface into their provider build receipt). |
 
 A 0.1 file writes grants in two places: `grants: {senses, affordances}` on an
 actor or cohort, and `world.grants.<id>: {entity, senses, affordances}`. Read as

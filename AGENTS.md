@@ -30,7 +30,7 @@ Spawnfile may be installed as a separate tool or checked out anywhere; never inf
 - Every permission lives in one place: senses and affordances on actors and
   cohorts, or in a named `access` set. Never add a second grant table.
 - A language change bumps `simfile_version`, records it in `CHANGELOG.md`, keeps
-  reading older files byte-identically, and teaches `simfile migrate` to rewrite
+  reading older trace worlds byte-identically, and teaches `simfile migrate` to rewrite
   them. `fixtures/` stays 0.1 on purpose: it is the compatibility corpus.
 - Named exports only. Maintained repository tooling must be strict TypeScript.
 - Keep historical plans and reviews in `archive/`; recorded test evidence belongs in `fixtures/`, while local runs remain ignored.

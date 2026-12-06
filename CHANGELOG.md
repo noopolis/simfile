@@ -7,7 +7,9 @@ file declares. Package releases follow their own numbers.
 
 0.2 names the language as it now is, and gives every permission one place.
 Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads
-it, and an existing 0.1 world runs to the same bytes as before.
+it, and an existing 0.1 trace world runs to the same bytes as before (dynamics
+worlds seal the installed package's `simfile/dynamics` type surface into their
+provider build receipt and closure digest).
 `simfile migrate <file>` rewrites a 0.1 file as 0.2, and `--check` fails in CI
 while a file still needs it.
 
@@ -52,6 +54,15 @@ cohorts:
   and no presence gets `policy: agent`.
 - A 0.1 file may not use 0.2 keys; a 0.2 file may not use `grants`.
 - A run record keeps the version its source declared.
+
+### JavaScript API changes
+
+- Removed: `parsed.simfile.world.grants` (`parsed.simfile.world` holds only
+  `id`), `simfileWorldGrantSchema`, `SimfileActorGrants`, and
+  `actorGrantsSchema`.
+- Use `worldAccess(parsed.simfile)` (and `worldParticipants(parsed.simfile)`)
+  for world-server participant grants, and `holderGrants()`, `engineGrants()`,
+  and `simfileAccessSetSchema` for actor and cohort permissions.
 
 ### Keys added under 0.1, now part of 0.2
 
