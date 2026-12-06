@@ -141,9 +141,12 @@ export const departParty = (
   };
   const through = travel.through && { through: travel.through.map((mark) => mark.place) };
   for (const id of riders) {
+    const profileId = spatial.clearance?.hasProfiles ? (travel.profile ?? spatial.clearance.profileOf?.(id)?.id) : undefined;
     spatial.clearance?.navigation?.feet?.vacate(id);
     delete spatial.presence[id];
-    spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen, ...(travel.through && { through: travel.through }), arrivalTick: tick + travel.ticks,
+    spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen,
+      ...(profileId !== undefined && { profile: profileId }),
+      ...(travel.through && { through: travel.through }), arrivalTick: tick + travel.ticks,
       ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(id)!.pose) });
     if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
   }

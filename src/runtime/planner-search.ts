@@ -166,7 +166,7 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
         ways.push(bestWay[cur] ?? {
           from: later ? places[cur]! : places[prev]!,
           to: later ? places[prev]! : places[cur]!,
-          way: DERIVED_WALK, mode: "walk", ticks: bestWalkTicks[cur]!
+          way: DERIVED_WALK, mode: graph.derivedMode ?? "walk", ticks: bestWalkTicks[cur]!
         });
         cur = prev;
       }
@@ -186,27 +186,32 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
 
     if (walks && speed !== undefined) {
       const arrivedByWalk = place !== startIdx && bestWay[place] === undefined;
+      const walkEdgeTicks = (idx: number, len: number): number =>
+        walkTicks(len, speed, secondsPerTick) + (walks.wait ? Math.round(walks.wait[idx]!) : 0);
       if (walks.hasSharedSpots) {
         for (let far = 0; far < count; far += 1) {
           if (far === place || settled[far]) continue;
-          const len = walks.dist[(later ? far : place) * count + (later ? place : far)]!;
+          const idx = (later ? far : place) * count + (later ? place : far);
+          const len = walks.dist[idx]!;
           if (len < 0) continue;
-          const ticks = walkTicks(len, speed, secondsPerTick);
+          const ticks = walkEdgeTicks(idx, len);
           relax(place, far, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
         }
       } else if (!arrivedByWalk) {
         if (targetIdx !== place && !settled[targetIdx]) {
-          const len = walks.dist[(later ? targetIdx : place) * count + (later ? place : targetIdx)]!;
+          const idx = (later ? targetIdx : place) * count + (later ? place : targetIdx);
+          const len = walks.dist[idx]!;
           if (len >= 0) {
-            const ticks = walkTicks(len, speed, secondsPerTick);
+            const ticks = walkEdgeTicks(idx, len);
             relax(place, targetIdx, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
           }
         }
         for (const far of hubs) {
           if (far === place || far === targetIdx || settled[far]) continue;
-          const len = walks.dist[(later ? far : place) * count + (later ? place : far)]!;
+          const idx = (later ? far : place) * count + (later ? place : far);
+          const len = walks.dist[idx]!;
           if (len < 0) continue;
-          const ticks = walkTicks(len, speed, secondsPerTick);
+          const ticks = walkEdgeTicks(idx, len);
           relax(place, far, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
         }
       }
@@ -233,10 +238,11 @@ const directWalk = (graph: PlannerSearchGraph, fromIdx: number, toIdx: number, f
   time: number, later: boolean): JourneyLeg[] | undefined => {
   const { walks, speed, secondsPerTick } = graph;
   if (!walks || speed === undefined) return undefined;
-  const len = walks.dist[fromIdx * walks.placeCount + toIdx]!;
+  const idx = fromIdx * walks.placeCount + toIdx;
+  const len = walks.dist[idx]!;
   if (len < 0) return undefined;
-  const ticks = walkTicks(len, speed, secondsPerTick);
-  return [{ from, to, way: DERIVED_WALK, mode: "walk", depart: later ? time - ticks : time, arrive: later ? time : time + ticks }];
+  const ticks = walkTicks(len, speed, secondsPerTick) + (walks.wait ? Math.round(walks.wait[idx]!) : 0);
+  return [{ from, to, way: DERIVED_WALK, mode: graph.derivedMode ?? "walk", depart: later ? time - ticks : time, arrive: later ? time : time + ticks }];
 };
 
 /** Indexed earliest-arrival journey from `from` leaving at `depart`. */

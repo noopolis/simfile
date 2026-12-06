@@ -230,8 +230,8 @@ export class GoalEngine {
    */
   private goOnFoot(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): GoAttempt {
     if (!ctx.spatial.transit.has(actorId)) return { code: "no_way" };
-    // Changing course on the way is opted into by the act itself, so a world that never does keeps its course.
-    if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
+    const profileId = ctx.spatial.clearance?.hasProfiles ? ctx.spatial.clearance.profileOf?.(actorId)?.id : undefined;
+    if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode !== undefined && input.mode !== "walk" && input.mode !== profileId)) return { code: "already_travelling" };
     let slot: LedgerSlot | undefined;
     const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
       { runId: ctx.runId, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra,

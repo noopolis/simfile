@@ -208,6 +208,11 @@ export class ScheduledServices {
     for (const booking of this.bookings.values()) booking.walk?.syncDetail();
   }
 
+  /** Syncs timed-opening waits for every active rider walk at `tick`. */
+  syncOpenings(tick: number): void {
+    for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick);
+  }
+
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,

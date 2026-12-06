@@ -1,5 +1,6 @@
 import { parseRange } from "../kernel/range.js";
 import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, SimfileVariable } from "../schema/model.js";
+import { placeRestAllowed, resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
 import type { TransitState } from "./types.js";
 import type { RideBinding, RouteClearance } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
@@ -54,6 +55,7 @@ export interface TravelRoute {
   id: string;
   ticks: number;
   mode?: string;
+  profile?: string;
   clearance?: Record<string, RouteClearance>;
   ride?: RideBinding;
   walk?: Simfile["routes"][string]["walk"];
@@ -252,7 +254,11 @@ export const compileRules = (simfile: Simfile): RuleRuntime[] => {
  * Prepares a run. `speedOf` answers each walker's speed where the source alone cannot: a cohort
  * member's is drawn from the run seed.
  */
-export const compileRuntime = (simfile: Simfile, speedOf?: (rider: string) => number | undefined): CompiledTraceRuntime => {
+export const compileRuntime = (
+  simfile: Simfile,
+  speedOf?: (rider: string) => number | undefined,
+  profileOf: (rider: string) => ResolvedMovementProfile = (rider) => resolveMovementProfile(simfile, rider)
+): CompiledTraceRuntime => {
   const variables = parseVariableSpecs(simfile);
 
   const initialState: Record<string, number> = {};
@@ -283,34 +289,44 @@ export const compileRuntime = (simfile: Simfile, speedOf?: (rider: string) => nu
     index(route.from, route.to);
     if (route.direction === "bidirectional") index(route.to, route.from, true);
   }
-  // A world that declares no walking speed walks only its declared routes, exactly as before.
+  // A world that declares no walking speed or movement profiles walks only its declared routes, exactly as before.
   const walks = walksWithoutRoutes(simfile);
-  const derived = walks ? createDerivedWalking(simfile, parseClockSpec(simfile.clock).simPerTickSeconds, speedOf) : undefined;
+  const derived = walks ? createDerivedWalking(simfile, parseClockSpec(simfile.clock).simPerTickSeconds, speedOf, profileOf) : undefined;
+  const derivedMeta = (riders: readonly string[]) => {
+    const profileId = riders[0] ? profileOf(riders[0]!).id : undefined;
+    return profileId !== undefined ? { mode: profileId, profile: profileId } : {};
+  };
   const travel: TravelResolver = (riders, from, to, route) => {
     const declared = travelRoutes.get(routeKey(from, to, route));
-    if (declared || route !== undefined || !derived) return declared;
+    if (declared) {
+      if (riders.some((rider) => !placeRestAllowed(simfile.places[to]?.classes, profileOf(rider).restClasses))) return undefined;
+      return declared;
+    }
+    if (route !== undefined || !derived) return undefined;
     const walk = derived(riders, from, to);
-    return walk && { id: "", ticks: walk.ticks, walk: walk.walk };
+    return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...derivedMeta(riders) };
   };
   const routeIds = Object.keys(simfile.routes).sort(compareIds);
   const travelOptions: TravelOptions = (riders, from, to, through) => {
+    const meta = derivedMeta(riders);
     if (through && through.length > 0) {
       const walk = derived?.(riders, from, to, through);
-      return walk ? [{ option: { key: DERIVED_WALK, mode: "walk", ticks: walk.ticks },
-        travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through! } }] : [];
+      return walk ? [{ option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
+        travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...meta } }] : [];
     }
-    const options = routeIds.flatMap((id) => {
+    const restOk = !riders.some((rider) => !placeRestAllowed(simfile.places[to]?.classes, profileOf(rider).restClasses));
+    const options = restOk ? routeIds.flatMap((id) => {
       const declared = travelRoutes.get(routeKey(from, to, id));
       if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
       const mode = declared.mode ?? (declared.walk ? "walk" : "route");
       return [{ option: { key: id, mode, ticks: declared.ticks }, travel: declared }];
-    });
+    }) : [];
     const walk = derived?.(riders, from, to);
-    return walk ? [...options, { option: { key: DERIVED_WALK, mode: "walk", ticks: walk.ticks }, travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk } }] : options;
+    return walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks }, travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...meta } }] : options;
   };
   return {
     initialPresence: { ...simfile.presence },
-    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation) }),
+    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation, simfile.movement_profiles, profileOf) }),
     transit: new Map(),
     travelRoutes,
     travel,

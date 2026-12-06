@@ -16,6 +16,7 @@ export interface MemberSetup {
   anchors: ReadonlyMap<string, string>;
   margin?: number;
   walkSpeed?: number;
+  speed?: number;
   learn?: number;
 }
 
@@ -141,9 +142,10 @@ export class CohortMembers {
       const value = params[name];
       return value === undefined ? undefined : drawValue(value, form, () => this.unit("param", key, name), PARAM_BOUNDS[name]);
     };
-    const margin = param("margin", "duration"), walkSpeed = param("walk_speed", "number"), learn = param("learn", "number");
+    const margin = param("margin", "duration"), walkSpeed = param("walk_speed", "number"), speed = param("speed", "number"), learn = param("learn", "number");
     const setup: MemberSetup = { id, cohort: cohort.id, index: parsed!.index, key, start: anchors.get(cohort.start)!, anchors,
-      ...(margin !== undefined && { margin }), ...(walkSpeed !== undefined && { walkSpeed }), ...(learn !== undefined && { learn }) };
+      ...(margin !== undefined && { margin }), ...(walkSpeed !== undefined && { walkSpeed }),
+      ...(speed !== undefined && { speed }), ...(learn !== undefined && { learn }) };
     this.setups.set(id, setup);
     return setup;
   }

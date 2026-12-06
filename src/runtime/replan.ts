@@ -65,11 +65,13 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   const closures = hold === "blocked" ? here.blocking.flatMap((section) => clearance!.navigation!.closedBy.get(section) ?? []) : [];
   here.foot.release();
   if (here.riding) clearance!.services!.leave(request.actor);
-  else clearance!.walks.delete(here.foot);
-  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at);
-  clearance!.walks.set(journey, [request.actor]);
+  else clearance!.unregisterWalk(here.foot);
+  const profile = clearance!.hasProfiles ? clearance!.profileOf?.(request.actor) : undefined;
+  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at, profile);
+  clearance!.registerWalk(journey, [request.actor]);
   for (const field of TRIP_FIELDS) delete state[field];
   Object.assign(state, { to: request.to, route: DERIVED_WALK, departedAt: request.tick, progress: 0, arrivalTick: request.tick + walk.ticks,
+    ...(profile?.id !== undefined && { mode: profile.id, profile: profile.id }),
     ...(walk.through && { through: walk.through }) });
   setFoot(state, journey.pose);
   const slot = request.slot();

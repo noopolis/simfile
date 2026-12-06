@@ -53,6 +53,7 @@ export interface FootAccount {
   born: number;
   hold: boolean;
   diameter: number;
+  yieldPriority?: number;
   side: number;
   crowded?: boolean;
   yieldsTo?: object;

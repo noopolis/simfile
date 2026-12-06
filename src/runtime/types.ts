@@ -93,16 +93,26 @@ export type RuntimeTraceEventPayload = Record<string, unknown> | Array<unknown> 
  */
 export type RuntimeTraceEvent = LedgerEventEnvelope<RuntimeTraceEventPayload>;
 
+export interface FlowSample {
+  byProfile: Record<string, number>;
+  byCorridor: Record<string, number>;
+}
+
 /** A run's crowd as counts: cohort members at rest by place, and how many are travelling. */
 export interface CrowdSample {
   at: Record<string, number>;
   travelling: number;
+  byCohort?: Record<string, number>;
+  byProfile?: Record<string, number>;
+  byCorridor?: Record<string, number>;
 }
 
 export interface RuntimeVariableSample {
   occupancy: Record<string, string[]>;
   /** With cohorts: the crowd as counts. Members at rest are never listed in `occupancy`. */
   crowd?: CrowdSample;
+  /** With movement_profiles: active movers counted per profile and per corridor. */
+  flows?: FlowSample;
   transit: TransitSample[];
   bodies?: BodySample[];
   closedSections?: string[];
@@ -113,10 +123,11 @@ export interface RuntimeVariableSample {
 }
 
 export interface BodySample {
-  navigation?: "blocked" | "detour";
+  navigation?: "blocked" | "detour" | "waiting";
   id: string;
   at: BodyPose;
   place?: string;
+  profile?: string;
   waiting?: boolean;
   trail?: BodyPose[];
   service?: string;
@@ -138,7 +149,7 @@ export interface FootPose {
   awaitingEntry?: true;
   trail?: BodyPose[];
   trailTimes?: number[];
-  navigation?: "blocked" | "detour" | "crowded";
+  navigation?: "blocked" | "detour" | "crowded" | "waiting";
 }
 export interface FootSegment extends FootPose {
   stage: "access" | "egress";
@@ -174,6 +185,10 @@ export interface TransitSample extends Partial<FootPose> {
   full?: true;
   /** The waypoints a walk passes, with the progress at which it passes each. */
   through?: { place: string; progress: number }[];
+  /** Movement profile id, when the mover uses a declared movement profile. */
+  profile?: string;
+  /** Linked group id, when moving as part of a linked party. */
+  group?: string;
   ticksRemaining: number;
 }
 

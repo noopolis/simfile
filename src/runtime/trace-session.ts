@@ -13,6 +13,7 @@ import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 import { actorWalkSpeed } from "../schema/walking.js";
+import { resolveMovementProfile } from "../schema/profiles.js";
 import { reactiveEventAtoms } from "../schema/event-atoms.js";
 import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
@@ -94,9 +95,13 @@ export const createSimfileTraceSession = (
 
   const clock = parseClockSpec(simfile.clock);
   const members = simfile.cohorts && Object.keys(simfile.cohorts).length > 0 ? new CohortMembers(simfile, options.seed) : undefined;
-  // A member's walking speed is its own drawn parameter, else the world's.
-  const speedOf = members && ((id: string) => (members.cohortOf(id) !== undefined ? members.setup(id)!.walkSpeed : undefined) ?? actorWalkSpeed(simfile, id));
-  const runtime = compileRuntime(simfile, speedOf);
+  const profileOf = (id: string) => {
+    const setup = members && members.cohortOf(id) !== undefined ? members.setup(id) : undefined;
+    return resolveMovementProfile(simfile, id, setup?.speed, setup?.walkSpeed);
+  };
+  // A member's speed is its own drawn parameter, else its profile's, else the world's walk_speed.
+  const speedOf = (id: string) => profileOf(id).speed ?? actorWalkSpeed(simfile, id);
+  const runtime = compileRuntime(simfile, speedOf, profileOf);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
@@ -124,7 +129,7 @@ export const createSimfileTraceSession = (
     state[id] = clampAndRound(value, range, precision);
   }
 
-  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf);
+  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf, profileOf);
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams);
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
@@ -188,7 +193,11 @@ export const createSimfileTraceSession = (
       countEvent();
     }
     if (!streams) return { sample: result.sample, events: result.events, recorded: result };
-    const sample = { ...result.sample, crowd: engine.crowdCounts() };
+    const crowd = {
+      ...engine.crowdCounts(),
+      ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id) !== undefined))
+    };
+    const sample = { ...result.sample, crowd };
     if (tripDetail === "everyone") return { sample, events: result.events, recorded: { sample, events: result.events } };
     const recordedTrip = (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
     return { sample, events: result.events, recorded: {

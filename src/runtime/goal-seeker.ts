@@ -1,7 +1,7 @@
 import { parseDurationSeconds } from "../kernel/duration.js";
 import { normalQuantile } from "../kernel/stochastic.js";
 import { throughPlace, type GoalSeekerPolicy, type ThroughEntry } from "../schema/goals.js";
-import type { AgendaEntry, Decision, GoAct, Situation, TravelOption } from "./goal-types.js";
+import { DERIVED_WALK, type AgendaEntry, type Decision, type GoAct, type Situation, type TravelOption } from "./goal-types.js";
 import type { PlannerAnswer, PlannerQueryInput } from "./route-planner.js";
 
 const DEFAULT_LEARN = 0.5;
@@ -108,7 +108,7 @@ const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situati
     if (!answer || answer.depart < earliest) answer = planner.ask({ to: target.at, depart_at: earliest, mode, ...through });
     const first = answer?.legs[0];
     if (!answer || !first || refused.has(`${first.to}>${first.way}`)) continue;
-    const ridden = answer.legs.find((leg) => leg.mode !== "walk")?.mode ?? "walk";
+    const ridden = answer.legs.find((leg) => leg.way !== DERIVED_WALK)?.mode ?? answer.legs[0]!.mode;
     const preference = policy.preference(ridden);
     if (preference <= 0) continue;
     const leaveAt = Math.max(earliest, answer.depart), late = arriveBy !== undefined && answer.arrive > arriveBy;
@@ -196,7 +196,7 @@ const replan = (map: PublicMap, situation: Situation, store: HabitStore, target:
   const held = situation.notices.find((notice) => notice.kind === "here.held" && (notice.hold === "blocked" || notice.hold === "full"))?.hold;
   const going = store.going, origin = here.travelling.from;
   if (!held || !going) return { acts: [] };
-  const others = map.options(origin, target.at, target.through).filter((option) => held === "full" ? option.mode === "walk" : option.key !== going.way);
+  const others = map.options(origin, target.at, target.through).filter((option) => held === "full" ? (option.key === DERIVED_WALK || option.mode === "walk") : option.key !== going.way);
   if (others.length === 0) return { acts: [] };
   (store.avoid ??= new Set()).add(`${target.goal}:${target.day}|${going.from}>${going.to}>${going.way}`);
   const to = held === "blocked" ? origin : target.at;
