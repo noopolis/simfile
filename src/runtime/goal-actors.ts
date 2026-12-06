@@ -1,4 +1,5 @@
 import { engineGrants, isEngineActor } from "../schema/access.js";
+import type { ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
 import type { CohortMembers, MemberSetup } from "./cohort-members.js";
 import { ActorAgenda } from "./goal-agenda.js";
@@ -24,6 +25,8 @@ export interface EngineActor {
   /** Answers its policy got in its last decision, by lookup id, so the act that follows one records it. */
   asked: Map<string, PlannerLookup>;
   senses: ReadonlySet<string>;
+  /** Sorted granted senses for deterministic observation without re-sorting every wake. */
+  sortedSenses: readonly ActorSense[];
   affordances: readonly string[];
   store: HabitStore;
   last: ActorObservations;
@@ -62,7 +65,7 @@ export const namedActors = (simfile: Simfile, planners: ReadonlyMap<string, Rout
       ...base(id, ordinal, new ActorAgenda((spec.goals ?? []).map(compileGoal))), agent: spec.policy === "agent",
       ...(policy && { policyId: spec.policy, policy: compileGoalSeeker(policy) }),
       ...(policy?.planner !== undefined && { planner: planners.get(policy.planner) }),
-      senses: new Set(grants.senses), affordances: grants.affordances,
+      senses: new Set(grants.senses), sortedSenses: [...grants.senses].sort() as ActorSense[], affordances: grants.affordances,
       ...(spec.policy === "agent" && { log: new NoticeLog(NOTICE_LOG_LIMIT) })
     }];
   });
@@ -79,7 +82,7 @@ export const memberActor = (simfile: Simfile, members: CohortMembers, planners: 
     agent: false, policyId: cohort.policy,
     policy: compileGoalSeeker(policy, { ...(member.margin !== undefined && { margin: member.margin }), ...(member.learn !== undefined && { learn: member.learn }) }),
     ...(policy.planner !== undefined && { planner: planners.get(policy.planner) }),
-    senses: new Set(grants.senses), affordances: grants.affordances,
+    senses: new Set(grants.senses), sortedSenses: [...grants.senses].sort() as ActorSense[], affordances: grants.affordances,
     drawKey: member.key, member, resting: member.start
   };
 };

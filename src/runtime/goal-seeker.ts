@@ -34,6 +34,8 @@ export interface PublicMap {
 /** The route planner a goal_seeker with `estimate: planner` asks, through its granted sense. */
 export interface PlannerAccess {
   ask(input: PlannerQueryInput): PlannerAnswer | null;
+  /** Materializes the canonical lookup for the winning answer when a departure act is emitted. */
+  commit?(answer: PlannerAnswer): PlannerAnswer;
   /** The modes ways in this world can have. */
   modes: readonly string[];
 }
@@ -152,7 +154,7 @@ export const decideGoalSeeker = (
   if (planned) {
     const leaveTick = Math.ceil(planned.leaveAt / spt - 1e-9);
     if (leaveTick > situation.now.tick + 1) return { acts: [], next: leaveTick - 1 };
-    const act = follow(planned.answer);
+    const act = follow(planner.commit ? planner.commit(planned.answer) : planned.answer);
     store.going = { from: at, to: act.input.to, way: act.input.route! };
     return { acts: [act] };
   }

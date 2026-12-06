@@ -13,7 +13,7 @@ import { DERIVED_WALK, freezeClone, type ActorObservations, type GoAct, type GoI
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
 import { rerouteOnFoot } from "./replan.js";
-import type { PlannerLookup, RoutePlanner } from "./route-planner.js";
+import type { PlannerAnswer, PlannerLookup, RoutePlanner } from "./route-planner.js";
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
@@ -81,12 +81,10 @@ export class GoalEngine {
       this.resting.set(actor.resting!, (this.resting.get(actor.resting!) ?? 0) + 1);
       // Every member first decides at the end of tick 0, like a named actor.
       this.queue.schedule(actor, 0);
-      for (const sense of actor.senses) {
-        if (!sense.startsWith(INSTRUMENT_SENSE_PREFIX)) continue;
-        const planner = sense.slice(INSTRUMENT_SENSE_PREFIX.length);
-        const entry = this.wired.get(planner) ?? { actors: [] };
+      if (actor.planner) {
+        const entry = this.wired.get(actor.planner.id) ?? { actors: [] };
         entry.actors.push(actor);
-        this.wired.set(planner, entry);
+        this.wired.set(actor.planner.id, entry);
       }
     }
   }
@@ -293,9 +291,12 @@ export class GoalEngine {
   decide(tick: number, simTime: number, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>): void {
     const now = { tick, sim_time: simTime, day: dayOf(simTime) };
     for (const [id, entry] of this.wired) {
-      const snapshot = this.planners.get(id)?.view()?.snapshot;
-      if (snapshot === entry.seen) continue;
-      entry.seen = snapshot;
+      const planner = this.planners.get(id);
+      const meta = planner?.currentMeta();
+      if (!meta || meta.seq === entry.seen) continue;
+      entry.seen = meta.seq;
+      // With no error noise and identical closures, every deterministic query yields the same times.
+      if (!meta.closuresChanged && !planner!.hasError) continue;
       for (const actor of entry.actors) this.touched.add(actor);
     }
     for (const actor of this.moving) this.touched.add(actor);
@@ -316,15 +317,23 @@ export class GoalEngine {
       const refused = actor.refused.splice(0);
       actor.asked.clear();
       const planner = actor.planner;
+      const deferred = planner ? new Map<PlannerAnswer, () => PlannerLookup>() : undefined;
       const access: PlannerAccess | undefined = planner && {
         modes: this.modes,
         ask: (input) => {
-          const lookup = planner.ask(actor.id, this.placeOf(actor, presence), tick, input)?.lookup;
-          if (lookup) actor.asked.set(lookup.answer.lookup, lookup);
-          return lookup?.answer ?? null;
+          const plan = planner.planForPolicy(actor.id, this.placeOf(actor, presence), tick, input);
+          if (!plan) return null;
+          deferred!.set(plan.answer, plan.materialize);
+          return plan.answer;
+        },
+        commit: (answer) => {
+          const lookup = deferred!.get(answer)!();
+          actor.asked.set(lookup.answer.lookup, lookup);
+          return lookup.answer;
         }
       };
       const decision = decideGoalSeeker(actor.policy!, map, { now, senses, notices, due, refused, affordances: actor.affordances }, actor.store, draw, access);
+      if (decision.acts.length === 0) actor.asked.clear();
       actor.decided = true;
       actor.pending = decision.acts;
       actor.due = decision.next;
@@ -358,9 +367,9 @@ export class GoalEngine {
 
   private readAll(actor: EngineActor, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>): ActorObservations {
     const senses: ActorObservations = {};
-    for (const sense of [...actor.senses].sort() as ActorSense[]) {
+    for (const sense of actor.sortedSenses) {
       const observation = this.read(actor, sense, presence, transit);
-      if (observation) Object.assign(senses, { [sense]: observation });
+      if (observation) (senses as Record<string, unknown>)[sense] = observation;
     }
     return senses;
   }
@@ -368,7 +377,7 @@ export class GoalEngine {
   private read(actor: EngineActor, sense: ActorSense, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>) {
     if (sense === "sense:agenda") return actor.agenda.observe();
     if (sense === "sense:here") return actor.resting !== undefined ? { place: actor.resting } : observeHere(actor.id, presence, transit);
-    return this.planners.get(sense.slice(INSTRUMENT_SENSE_PREFIX.length))?.view();
+    return this.planners.get(sense.slice(INSTRUMENT_SENSE_PREFIX.length))?.currentView();
   }
 
   private emitOutcome(ctx: GoalStepContext, seq: number, actor: string, outcome: GoalOutcome, causes: readonly string[]): number {
