@@ -1,4 +1,4 @@
-import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
+import { createCanonicalEventEnvelope, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { ThroughEntry } from "../schema/goals.js";
 import type { BodyPose } from "../schema/movement.js";
 import type { ClearanceWorld } from "./clearance-world.js";
@@ -7,6 +7,7 @@ import { FootJourney, setFoot, transitFootFields } from "./foot-journey.js";
 import { holdOf } from "./goal-senses.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { segmentLength } from "./navigation-world.js";
+import type { LedgerSlot } from "./trip-streams.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
 /** Transit fields a walk from where the traveller stands replaces. */
@@ -35,7 +36,8 @@ const standing = (clearance: ClearanceWorld, actor: string, state: TransitState)
 
 export interface Reroute {
   runId: string;
-  seq: number;
+  /** The event's slot, taken only once the walk has changed. */
+  slot: () => LedgerSlot;
   tick: number;
   simTime: number;
   actor: string;
@@ -70,11 +72,12 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   Object.assign(state, { to: request.to, route: DERIVED_WALK, departedAt: request.tick, progress: 0, arrivalTick: request.tick + walk.ticks,
     ...(walk.through && { through: walk.through }) });
   setFoot(state, journey.pose);
+  const slot = request.slot();
   return createCanonicalEventEnvelope({
-    runId: request.runId, seq: request.seq, kind: "presence.rerouted", simTime: request.simTime, provenance: "mechanical",
+    runId: request.runId, seq: slot.seq, kind: "presence.rerouted", simTime: request.simTime, provenance: "mechanical",
     actor: request.actor, target: request.to, scope: request.to,
     payload: { agent: request.actor, from: state.from, to: request.to, tick: request.tick, route: DERIVED_WALK, ...(hold && { hold }),
       ...(walk.through && { through: walk.through.map((mark) => mark.place) }), ...request.extra, ...transitFootFields(state) },
-    streamId: DEFAULT_EMITTER_STREAM_ID, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [...request.causes, ...closures]
+    streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [...request.causes, ...closures]
   }) as RuntimeTraceEvent;
 };

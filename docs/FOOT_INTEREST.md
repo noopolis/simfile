@@ -123,7 +123,8 @@ time does. Describing a population by rules needs:
 
 - **Cohorts.** A declared group with a count, a seed stream and generators for
   homes, workplaces and schedules, instead of one presence entry per person.
-  Actor ids are derived deterministically (`cohort:index`).
+  Actor ids are derived deterministically (`cohort.index`). Built as
+  `cohorts`; see `docs/GOALS_AND_TRIPS.md` "Built (slice 5)".
 - **Generated courses.** Routes chosen on the navigation graph at run time
   (shortest path to a sampled destination), instead of `by_agent` courses
   written into the file.

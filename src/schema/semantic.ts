@@ -2,6 +2,7 @@ import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
 import { validateGoals } from "./goals-semantic.js";
+import { validateCohorts } from "./cohorts-semantic.js";
 import { actorWalkSpeed, standingNode } from "./walking.js";
 
 type SimfileWhenNode = Simfile["rules"][string]["when"];
@@ -161,7 +162,8 @@ const validateWalking = (simfile: Simfile, warnings: string[]): void => {
     if (nodes === undefined) throw new Error(`place ${id} has a point but the world has no map or navigation`);
     if (place.at >= nodes) throw new Error(`place ${id} stands at unknown node ${place.at}`);
   }
-  const speeds = [simfile.movement?.walk_speed, ...Object.values(simfile.actors ?? {}).map((actor) => actor.walk_speed)];
+  const speeds = [simfile.movement?.walk_speed, ...Object.values(simfile.actors ?? {}).map((actor) => actor.walk_speed),
+    ...Object.values(simfile.cohorts ?? {}).map((cohort) => cohort.params.walk_speed)];
   if (nodes === undefined && speeds.some((speed) => speed !== undefined))
     throw new Error("walk_speed derives walks from a map or navigation, and the world has neither");
   for (const actor of Object.keys(simfile.actors ?? {}))
@@ -180,6 +182,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   const placeIds = new Set(Object.keys(simfile.places));
   validateWalking(simfile, warnings);
   warnings.push(...validateGoals(simfile));
+  warnings.push(...validateCohorts(simfile));
   const lines = simfile.services ?? {};
   for (const [line, spec] of Object.entries(lines)) {
     const stops = new Set(spec.stops.map(stop => stop.id));

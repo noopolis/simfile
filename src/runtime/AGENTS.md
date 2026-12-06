@@ -77,6 +77,18 @@ the equivalence and opt-in scaling tests.
   each line. `step-tick.ts` publishes snapshots after the tick's closures
   change; `goal-engine.ts` records a cited lookup as `instrument.answered`
   just before the departure that cites it.
+- Cohorts (`reference/goals#cohorts`): `cohort-members.ts` expands members
+  from the run seed (setup draws per index, goals resolved per member per
+  day); `goal-actors.ts` builds engine actors and the `WakeQueue`, a
+  tick-bucketed due-time queue so idle members cost nothing; a member at rest
+  holds no presence, transit or foot state (`NavigationWorld.indoors` makes its
+  walks end indoors). `trip-streams.ts` assigns every event a stream (`world`,
+  or `cohort:<id>` for a crowd trip not recorded) and its own seq through
+  `ledgerSlot`; every site that mints a traveller's event takes a slot.
+  `trace-session.ts` adds `sample.crowd` and the recorded view `trip_detail`
+  keeps; `run-streams.ts` declares written and withheld streams in the manifest
+  with a recompute recipe, and verifies a recompute. `tick-sample.ts` builds a
+  sample's occupancy and transit.
 - `replan.ts` is the go of an actor already on foot: it leaves its way where
   it stands, walks on from there (`derived-walk.ts` `fromHere`) and records
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints

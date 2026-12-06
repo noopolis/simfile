@@ -42,7 +42,7 @@ and the explicit composed compatibility gate.
 
 ## Examples
 
-- [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town): ten residents, a market, a park and two trams on a ring line, in pure YAML. It runs locally and in a web page.
+- [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town): forty residents drawn from one cohort, four named people, a market, a park and two trams on a ring line, in pure YAML. It runs locally and in a web page.
 - [`examples/jungian-dialogue`](https://github.com/noopolis/simfile/tree/main/examples/jungian-dialogue): two agents in one room, composed through Spawnfile, with sealed evidence and the run-replay viewer.
 - [Does a secret spread?](/guides/memetics/): one experiment with real agents, what it showed, and the control it still lacks.
 

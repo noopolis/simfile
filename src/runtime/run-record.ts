@@ -10,16 +10,16 @@ import {
   scanMarkers,
   type MarkerCoverageResult
 } from "../ledger/markers.js";
-import { parseCanonicalLedgerJsonl } from "../ledger/validation.js";
 import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
 import type { Simfile } from "../schema/model.js";
 import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/projectDeclaration.js";
-import { serializeCanonicalEvents } from "./trace-export.js";
 import { runSimfileTrace } from "./trace-run.js";
 import type { QueuedWorldAct, RuntimeTrace, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
+import { declareStreams } from "./run-streams.js";
+import { writeLedgerJsonl, writePrettyJson } from "./run-writer.js";
 
 // Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
@@ -39,6 +39,8 @@ export interface RunRecordOptions {
   sourceFiles?: Readonly<Record<string, string>>;
   sourceText: string;
   ticks: number;
+  /** Overrides `navigation.trip_detail` for this run: `crowd` withholds cohort streams, `everyone` writes them. */
+  tripDetail?: "crowd" | "everyone";
   worldActs?: readonly QueuedWorldAct[];
   viewerExtensionsBytes?: Uint8Array;
 }
@@ -119,7 +121,7 @@ const evaluateProbes = (simfile: Simfile, trace: RuntimeTrace): ProbeEvaluationR
     evaluateProbe(probeId, { events: trace.events, samples: trace.samples }, probe as ProbeDefinition)
   );
 
-const manifestFor = (options: RunRecordOptions): Record<string, unknown> => {
+const manifestFor = (options: RunRecordOptions, trace: RuntimeTrace): Record<string, unknown> => {
   const artifacts: Record<string, string> = {
     ledger: "ledger.jsonl",
     report: "report.json",
@@ -146,7 +148,9 @@ const manifestFor = (options: RunRecordOptions): Record<string, unknown> => {
           .map(([reference, text]) => [reference, sha256(text)]))
       })
     },
-    artifacts
+    artifacts,
+    // A world with cohorts declares every stream it writes and each it withholds, so an omission is never a gap.
+    ...(trace.recorded && { streams: declareStreams({ ...options, events: trace.events, recorded: trace.recorded }) })
   };
 };
 
@@ -250,8 +254,11 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     runId: options.runId,
     seed: options.seed,
     ticks: options.ticks,
-    worldActs: options.worldActs
+    worldActs: options.worldActs,
+    ...(options.tripDetail && { tripDetail: options.tripDetail })
   });
+  // Rules and probes saw every event; the ledger, telemetry and viewer hold what trip_detail records.
+  const written: RuntimeTrace = trace.recorded ? { ...trace, events: trace.recorded.events, samples: trace.recorded.samples } : trace;
   const markers = evaluateMarkers(options.simfile, trace);
   const probes = evaluateProbes(options.simfile, trace);
   const moltnet = reportMoltnetSection(options);
@@ -264,10 +271,10 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     ticks: options.ticks,
     world_acts: trace.actResults
   };
-  const telemetry = telemetryFor(options.simfile, trace);
+  const telemetry = telemetryFor(options.simfile, written);
   // Street names are presentation only: the engine never sees them, the viewer prints them.
   const streets = readSimfileStreetNames(options.sourceText, { path: options.sourcePath, files: options.sourceFiles });
-  const viewerTrace = buildViewerTrace(options.simfile, trace, markers, probes, streets, readSimfilePlaceUses(options.sourceText, { path: options.sourcePath, files: options.sourceFiles }));
+  const viewerTrace = buildViewerTrace(options.simfile, written, markers, probes, streets, readSimfilePlaceUses(options.sourceText, { path: options.sourcePath, files: options.sourceFiles }));
 
   await mkdir(options.outDir, { recursive: true });
   const manifestPath = join(options.outDir, "manifest.yaml");
@@ -279,14 +286,12 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
   const moltnetArtifactPath = options.moltnetArtifact
     ? join(options.outDir, `moltnet-${options.moltnetArtifact}.json`)
     : undefined;
-  const ledgerJsonl = `${serializeCanonicalEvents(trace.events).join("\n")}\n`;
-  parseCanonicalLedgerJsonl(ledgerJsonl, { runId: options.runId });
-
-  await writeFile(manifestPath, YAML.stringify(manifestFor(options)), "utf8");
-  await writeFile(ledgerPath, ledgerJsonl, "utf8");
+  // The ledger is validated line by line as it streams out; large artifacts stream too.
+  await writeLedgerJsonl(ledgerPath, written.events, options.runId);
+  await writeFile(manifestPath, YAML.stringify(manifestFor(options, trace)), "utf8");
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  await writeFile(telemetryPath, `${JSON.stringify(telemetry, null, 2)}\n`, "utf8");
-  await writeFile(viewerTracePath, `${JSON.stringify(viewerTrace, null, 2)}\n`, "utf8");
+  await writePrettyJson(telemetryPath, telemetry as unknown as Record<string, unknown>);
+  await writePrettyJson(viewerTracePath, viewerTrace as unknown as Record<string, unknown>);
   await writeFile(
     viewerExtensionsPath,
     options.viewerExtensionsBytes ?? emptyProjectViewerExtensionsBytes()

@@ -8,7 +8,7 @@ import { throughEntrySchema, type ThroughEntry } from "../schema/goals.js";
 import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
-import { joinWalk, resolveThrough, walkTicks } from "./derived-walk.js";
+import { joinWalk, resolveThrough, walksWithoutRoutes, walkTicks } from "./derived-walk.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { earliestArrival, latestDepartureBy, type JourneyLeg, type PlannerWay } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
@@ -109,11 +109,13 @@ export class RoutePlanner {
   private readonly history: { tick: number; closed: string[] }[] = [];
   private readonly snapshots: Snapshot[] = [];
   private readonly ways = new Map<string, PlannerWay[]>();
+  private readonly lengths = new Map<string, { from: string; to: string; length: number }[]>();
   private readonly links: { from: number; to: number; section?: string }[];
   private readonly positions: Position[];
 
   constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
-    private readonly secondsPerTick: number, private readonly seed: string) {
+    private readonly secondsPerTick: number, private readonly seed: string,
+    private readonly speedOf: (actor: string) => number | undefined = (actor) => actorWalkSpeed(simfile, actor)) {
     this.latencyTicks = Math.ceil(parseDurationSeconds(spec.latency) / secondsPerTick - 1e-9);
     this.refreshTicks = Math.max(1, Math.ceil(parseDurationSeconds(spec.refresh) / secondsPerTick - 1e-9));
     this.errorSeconds = spec.error === undefined ? 0 : parseDurationSeconds(spec.error);
@@ -212,7 +214,7 @@ export class RoutePlanner {
 
   /** The asker's own walking speed and where it stands at places, where that differs from the map: part of every query. */
   private profile(actor: string): { public: Record<string, unknown>; speed?: number; spots: Map<string, number> } {
-    const speed = actorWalkSpeed(this.simfile, actor);
+    const speed = this.speedOf(actor);
     const spots = new Map<string, number>(), own: Record<string, number> = {};
     for (const place of this.places) {
       const node = standingNode(this.simfile, actor, place);
@@ -269,20 +271,31 @@ export class RoutePlanner {
       add(route.from, route.to, false);
       if (route.direction === "bidirectional") add(route.to, route.from, true);
     }
-    if (profile.speed !== undefined && this.derives()) {
-      const graph = this.openGraph(new Set(closed));
-      for (const from of this.places) for (const to of this.places) {
-        const start = profile.spots.get(from), end = profile.spots.get(to);
-        if (from === to || start === undefined || end === undefined || start === end) continue;
-        const way = shortestWay(graph, start, end);
-        if (!way) continue;
-        const length = way.slice(1).reduce((sum, node, i) => sum + distance(this.positions[way[i]!]!, this.positions[node]!), 0);
+    if (profile.speed !== undefined && this.derives())
+      for (const { from, to, length } of this.lengthsFor(closed, profile.spots))
         ways.push({ from, to, way: DERIVED_WALK, mode: "walk", ticks: walkTicks(length, profile.speed, this.secondsPerTick) });
-      }
-    }
     if (this.ways.size >= 256) this.ways.clear();
     this.ways.set(key, ways);
     return ways;
+  }
+
+  /** Walk lengths between every two places, shared by every asker who stands at the same spots, whatever its speed. */
+  private lengthsFor(closed: readonly string[], spots: ReadonlyMap<string, number>): { from: string; to: string; length: number }[] {
+    const key = stableStringify([closed, [...spots]]);
+    const cached = this.lengths.get(key);
+    if (cached) return cached;
+    const graph = this.openGraph(new Set(closed));
+    const lengths: { from: string; to: string; length: number }[] = [];
+    for (const from of this.places) for (const to of this.places) {
+      const start = spots.get(from), end = spots.get(to);
+      if (from === to || start === undefined || end === undefined || start === end) continue;
+      const way = shortestWay(graph, start, end);
+      if (!way) continue;
+      lengths.push({ from, to, length: way.slice(1).reduce((sum, node, i) => sum + distance(this.positions[way[i]!]!, this.positions[node]!), 0) });
+    }
+    if (this.lengths.size >= 256) this.lengths.clear();
+    this.lengths.set(key, lengths);
+    return lengths;
   }
 
   /** With waypoints, the one walk through them that the snapshot leaves open; soft ones kept when worth their detour. */
@@ -301,7 +314,7 @@ export class RoutePlanner {
   }
 
   private derives(): boolean {
-    return this.simfile.movement?.walk_speed !== undefined || Object.values(this.simfile.actors ?? {}).some((actor) => actor.walk_speed !== undefined);
+    return walksWithoutRoutes(this.simfile);
   }
 
   /** The map's links less every closed section. */
@@ -313,8 +326,9 @@ export class RoutePlanner {
   }
 }
 
-export const createRoutePlanners = (simfile: Simfile, secondsPerTick: number, seed: string): Map<string, RoutePlanner> =>
-  new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed)]));
+export const createRoutePlanners = (simfile: Simfile, secondsPerTick: number, seed: string,
+  speedOf?: (actor: string) => number | undefined): Map<string, RoutePlanner> =>
+  new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed, speedOf)]));
 
 /** Each planner notes the closures now in force and, on a refresh tick, publishes what it knew `latency` ago through `mint`. */
 export const publishSnapshots = (planners: ReadonlyMap<string, RoutePlanner> | undefined, tick: number, closed: ReadonlySet<string> | undefined,

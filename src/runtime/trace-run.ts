@@ -17,12 +17,19 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
 
   const events: RuntimeTraceEvent[] = [];
   const samples: RuntimeVariableSample[] = [];
+  const recorded = { events: [] as RuntimeTraceEvent[], samples: [] as RuntimeVariableSample[] };
+  const crowd = simfile.cohorts !== undefined && Object.keys(simfile.cohorts).length > 0;
   for (let tick = 0; tick < options.ticks; tick += 1) {
     const step = session.step();
     samples.push(step.sample);
-    events.push(...step.events);
+    for (const event of step.events) events.push(event);
+    if (!crowd) continue;
+    recorded.samples.push(step.recorded.sample);
+    for (const event of step.recorded.events) recorded.events.push(event);
   }
-  events.push(...session.finish());
+  const markers = session.finish();
+  events.push(...markers);
+  recorded.events.push(...markers);
 
   return {
     runId: options.runId,
@@ -32,6 +39,7 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
     events,
     samples,
     diagnostics: [],
-    actResults: session.actResults
+    actResults: session.actResults,
+    ...(crowd && { recorded: { tripDetail: session.tripDetail, ...recorded, streams: session.streams() } })
   };
 };

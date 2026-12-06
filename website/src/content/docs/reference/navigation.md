@@ -502,6 +502,12 @@ collision work, and the run is identical to one at full detail. Set
 `navigation.foot_interest` to add metres of margin to every interest region.
 See [`docs/FOOT_INTEREST.md`](https://github.com/noopolis/simfile/blob/main/docs/FOOT_INTEREST.md).
 
+A [cohort](/reference/goals#cohorts) member keeps no spot at the places it
+goes to: it goes indoors on arrival and waits indoors, at the place's point,
+until there is room to step out. `navigation.trip_detail` (`crowd` by default,
+or `everyone`) decides how much of the crowd's travel is recorded; see
+[ledger detail](/reference/goals#ledger-detail).
+
 ## Walking samples
 
 A walking transit sample carries `at` and, for motion, a `trail` of physical

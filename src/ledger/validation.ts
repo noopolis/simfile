@@ -1,5 +1,6 @@
 import {
   createEventId,
+  parseEventId,
   stableStringify,
   CAUSAL_ENVELOPE_VERSION,
   SIMFILE_EMITTER_SYSTEM,
@@ -72,7 +73,6 @@ export const createCanonicalLedgerEventValidator = (
 ): CanonicalLedgerEventValidator => {
   let runId = options.runId;
   let count = 0;
-  let maximumPriorSequence = 0;
   const nextSeqByStream = new Map<string, number>();
   return {
     get count() { return count; },
@@ -104,7 +104,7 @@ export const createCanonicalLedgerEventValidator = (
       throw new Error(`ledger event ${index} has non-contiguous seq for (run_id, stream_id)`);
     }
     const eventId = requireString(event, "event_id", index);
-    if (eventId !== createEventId(runId, emitter.seq)) {
+    if (eventId !== createEventId(runId, emitter.seq, emitter.stream_id)) {
       throw new Error(`ledger event ${index} has invalid event_id`);
     }
 
@@ -121,15 +121,13 @@ export const createCanonicalLedgerEventValidator = (
      * cause_event_ids is the identifier-grammar question owned elsewhere, so
      * foreign namespaces (externally supplied causes the runtime preserves
      * verbatim) and self-namespace ids we cannot read as a sequence are left
-     * exactly as legal as they are without this validator.
+     * exactly as legal as they are without this validator. Streams are checked apart, so a
+     * ledger that withholds a stream may not cite into it.
      */
-    const selfPrefix = `${SIMFILE_EMITTER_SYSTEM}:${runId}:`;
     for (const causeEventId of causeEventIds) {
-      if (!causeEventId.startsWith(selfPrefix)) continue;
-      const causeSequenceText = causeEventId.slice(selfPrefix.length);
-      if (!/^[1-9][0-9]*$/u.test(causeSequenceText)) continue;
-      const causeSequence = Number(causeSequenceText);
-      if (!Number.isSafeInteger(causeSequence) || causeSequence > maximumPriorSequence) {
+      const cause = parseEventId(runId, causeEventId);
+      if (!cause) continue;
+      if (cause.seq > (nextSeqByStream.get(`${runId} ${cause.streamId}`) ?? 0)) {
         throw new Error(`ledger event ${index} has unknown or non-prior cause_event_id`);
       }
     }
@@ -162,7 +160,6 @@ export const createCanonicalLedgerEventValidator = (
     };
     nextSeqByStream.set(streamKey, emitter.seq);
     count += 1;
-    maximumPriorSequence = Math.max(maximumPriorSequence, emitter.seq);
     return normalized;
     }
   };

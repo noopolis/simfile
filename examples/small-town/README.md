@@ -3,8 +3,9 @@
 A small town in one file: four rows of homes, a library, a works, a cafe, a
 market square and a park, on a few streets with one running on a diagonal.
 Two trams run one way round a ring line with six stops that circles the whole
-town. Ten residents start the day: some walk to the market, the works, the
-cafe or the park; three walk to a stop, wait, ride a tram and walk on. A
+town. Forty residents and four named people start the day: they walk to the
+market, the works, the library, the cafe or the park, and some walk to a stop,
+wait, ride a tram and walk on. A
 seeded `bustle` variable decides when the market fills, so a different seed
 changes when that happens.
 
@@ -25,10 +26,18 @@ The world is pure YAML with no `dynamics` module, so the same file runs in a
 web page through `simfile/browser`. It is the live world on
 [simfile.org](https://simfile.org).
 
-Four residents commute from goals, not rules: each holds a place and a time
-(`hal` at the works by 00:02) and its `goal_seeker` policy leaves when its
-estimate says, preferring the tram. The goals end `goal.met` or
-`goal.late` in the ledger. The rest of the town moves by rules.
+The residents are one cohort: `count: 40`, and each member (`residents.0` to
+`residents.39`) is drawn from the seed with its own home, work, walking
+speed, margin and start time. No member is written in the file. Members and
+two named people (`dee` and `hal`) commute from goals, not rules: each holds a
+place and a time and its `goal_seeker` policy leaves when its estimate says,
+preferring the tram. `ana` and `jo` move by rules, as story beats.
+
+Walkers here keep bodily spacing and named people walk among the residents,
+so the ledger records every resident's walk (`navigation.trip_detail`
+defaults to `crowd`, which withholds only crowd trips nobody named can meet
+or watch). `telemetry.json` still carries the crowd as counts, and
+`manifest.yaml` lists the streams the run wrote.
 
 ## Run it
 
@@ -53,6 +62,7 @@ market fills at a different tick.
 
 - Every `presence.left` event names its cause: the `rule.fired` event of a
   rule move, or the tick's `clock.sync` for a commuter whose policy decided.
+- `telemetry.json` counts the crowd by place in each sample's `crowd`.
 - `service.boarded` and `service.alighted` show who rode a tram, and where.
 - Walkers keep 0.65 m apart (`foot_spacing`), so a crowd at a corner waits.
 - The maps draw each building's floor plan from its name and footprint: rooms

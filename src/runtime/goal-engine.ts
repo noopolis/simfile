@@ -1,11 +1,14 @@
 import { drawUnitForKey } from "../kernel/stochastic.js";
-import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
-import { ACTOR_SENSES, INSTRUMENT_SENSE_PREFIX, type ActorSense } from "../schema/goals.js";
+import { createCanonicalEventEnvelope, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
+import { ACTOR_SENSES, INSTRUMENT_SENSE_PREFIX, throughPlace, type ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
-import { ActorAgenda, type GoalOutcome } from "./goal-agenda.js";
-import { compileGoalSeeker, decideGoalSeeker, habitKey, habitWay, learnHabit, type CompiledGoalSeeker, type HabitStore, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
-import { deriveNotices, NoticeLog, observeHere } from "./goal-senses.js";
-import { compileGoal, dayOf } from "./goal-time.js";
+import type { GoalOutcome } from "./goal-agenda.js";
+import { byOrdinal, memberActor, namedActors, WakeQueue, type EngineActor } from "./goal-actors.js";
+import { decideGoalSeeker, habitKey, habitWay, learnHabit, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
+import { deriveNotices, observeHere } from "./goal-senses.js";
+import { dayOf } from "./goal-time.js";
+import type { CohortMembers } from "./cohort-members.js";
+import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js";
 import { DERIVED_WALK, type ActorObservations, type GoAct, type GoInput, type GoRefusal, type Situation } from "./goal-types.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
@@ -13,32 +16,6 @@ import { rerouteOnFoot } from "./replan.js";
 import type { PlannerLookup, RoutePlanner } from "./route-planner.js";
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
-
-const NOTICE_LOG_LIMIT = 256;
-
-interface EngineActor {
-  id: string;
-  agenda: ActorAgenda;
-  agent: boolean;
-  policyId?: string;
-  policy?: CompiledGoalSeeker;
-  /** The planner its policy asks, with `estimate: planner`. */
-  planner?: RoutePlanner;
-  /** Answers its policy got in its last decision, by lookup id, so the act that follows one records it. */
-  asked: Map<string, PlannerLookup>;
-  senses: ReadonlySet<string>;
-  affordances: readonly string[];
-  store: HabitStore;
-  last: ActorObservations;
-  decided: boolean;
-  due?: number;
-  pending: GoAct[];
-  /** Its own acts refused since its last decision. */
-  refused: Situation["refused"];
-  /** An agent's notices, read by cursor. */
-  log: NoticeLog;
-  trip?: { from: string; to: string; key: string; departed: number; prior: number };
-}
 
 /** What one tick lends the engine to move actors and mint events. */
 export interface GoalStepContext {
@@ -65,28 +42,52 @@ export type ObserveResult =
  * openings and give-ups; mechanical policies decide from the sealed state at the end of a
  * tick and their acts land at the next tick after agentic acts, in actor id order. Agents
  * read the same senses and notices and act through `world_act`.
+ *
+ * Named actors are read every tick. Cohort members are woken only when something is due for
+ * them (an opening, a give-up, a new day, a requested decision time, a planner snapshot, an
+ * arrival) or while they travel; a member at rest holds no presence, transit or foot state.
  */
 export class GoalEngine {
   private readonly actors = new Map<string, EngineActor>();
-
+  private readonly named: EngineActor[];
+  private readonly queue = new WakeQueue();
+  /** Members travelling: read every tick, as holds can change. */
+  private readonly moving = new Set<EngineActor>();
+  /** Members to read at the end of this tick. */
+  private readonly touched = new Set<EngineActor>();
+  private readonly waiting = new Set<EngineActor>();
+  /** Members at rest, by place. */
+  private readonly resting = new Map<string, number>();
+  /** Members wired to each planner, and the last snapshot they were woken for. */
+  private readonly wired = new Map<string, { actors: EngineActor[]; seen?: number }>();
   private readonly modes: readonly string[];
+  private readonly crowd: EngineActor[] = [];
+  private tick = 0;
+  /** Diagnostics: wake every member every tick, as if there were no queue. The run must not change. */
+  wakeEveryMember = false;
 
   constructor(simfile: Simfile, private readonly travelOptions: TravelOptions, private readonly seed: string,
     private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
-    private readonly derived?: DerivedWalking) {
+    private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams) {
     this.modes = [...new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
-    for (const id of Object.keys(simfile.actors ?? {}).sort()) {
-      const spec = simfile.actors![id]!;
-      if (spec.policy === undefined) continue;
-      const policy = spec.policy === "agent" ? undefined : simfile.policies?.[spec.policy];
-      this.actors.set(id, {
-        id, agenda: new ActorAgenda((spec.goals ?? []).map(compileGoal)), agent: spec.policy === "agent",
-        ...(policy && { policyId: spec.policy, policy: compileGoalSeeker(policy) }),
-        ...(policy?.planner !== undefined && { planner: planners.get(policy.planner) }), asked: new Map(),
-        senses: new Set(spec.grants?.senses ?? []), affordances: spec.grants?.affordances ?? [],
-        store: { habit: new Map() }, last: {}, decided: false, pending: [], refused: [], log: new NoticeLog(NOTICE_LOG_LIMIT)
-      });
+    this.named = namedActors(simfile, planners);
+    for (const actor of this.named) this.actors.set(actor.id, actor);
+    let ordinal = Object.keys(simfile.actors ?? {}).length;
+    for (const id of members?.ids() ?? []) {
+      const actor = memberActor(simfile, members!, planners, id, ordinal++);
+      this.actors.set(id, actor);
+      this.crowd.push(actor);
+      this.resting.set(actor.resting!, (this.resting.get(actor.resting!) ?? 0) + 1);
+      // Every member first decides at the end of tick 0, like a named actor.
+      this.queue.schedule(actor, 0);
+      for (const sense of actor.senses) {
+        if (!sense.startsWith(INSTRUMENT_SENSE_PREFIX)) continue;
+        const planner = sense.slice(INSTRUMENT_SENSE_PREFIX.length);
+        const entry = this.wired.get(planner) ?? { actors: [] };
+        entry.actors.push(actor);
+        this.wired.set(planner, entry);
+      }
     }
   }
 
@@ -106,20 +107,59 @@ export class GoalEngine {
     return !!match && this.planners.has(match[1]!) && !!this.actors.get(actor)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${match[1]}`);
   }
 
+  /** Members at rest, by place, and how many are travelling: the crowd as counts. */
+  crowdCounts(): { at: Record<string, number>; travelling: number } {
+    return { at: Object.fromEntries([...this.resting].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), travelling: this.moving.size };
+  }
+
+  private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined {
+    return actor.resting ?? presence[actor.id];
+  }
+
+  private rest(actor: EngineActor, place: string | undefined): void {
+    if (actor.resting !== undefined) this.resting.set(actor.resting, this.resting.get(actor.resting)! - 1);
+    if (place === undefined) delete actor.resting;
+    else {
+      actor.resting = place;
+      this.resting.set(place, (this.resting.get(place) ?? 0) + 1);
+    }
+  }
+
+  /** Wakes a member again at its agenda's next change or its requested decision time. */
+  private reschedule(actor: EngineActor): void {
+    const next = Math.ceil(actor.agenda.nextChange() / this.secondsPerTick - 1e-9);
+    this.queue.schedule(actor, Math.max(this.tick + 1, next));
+    if (actor.due !== undefined && actor.due > this.tick) this.queue.schedule(actor, actor.due);
+  }
+
   /** Arrivals close the goals they reach; then goals open and give up on the clock. */
   settle(ctx: GoalStepContext, seq: number, arrivals: readonly { actor: string; place: string; eventId: string }[]): number {
+    this.tick = ctx.tick;
+    const woken = new Set(this.queue.take(ctx.tick));
+    if (this.wakeEveryMember) for (const actor of this.crowd) woken.add(actor);
     for (const arrival of arrivals) {
       const actor = this.actors.get(arrival.actor);
       if (!actor) continue;
       if (actor.trip?.to === arrival.place && actor.policy)
         learnHabit(actor.store, habitKey(actor.trip.from, actor.trip.to, actor.trip.key), actor.trip.prior, ctx.tick - actor.trip.departed, actor.policy.learn);
       delete actor.trip;
+      if (actor.member) {
+        // A member goes indoors: it leaves the presence it held for the arrival.
+        delete ctx.spatial.presence[actor.id];
+        this.rest(actor, arrival.place);
+        this.moving.delete(actor);
+        woken.add(actor);
+      }
       const outcome = actor.agenda.arrive(arrival.place, ctx.simTime);
       if (outcome) seq = this.emitOutcome(ctx, seq, actor.id, outcome, [arrival.eventId]);
     }
-    for (const actor of this.actors.values())
-      for (const outcome of actor.agenda.advance(ctx.simTime, ctx.spatial.presence[actor.id]))
+    for (const actor of [...this.named, ...[...woken].sort(byOrdinal)]) {
+      for (const outcome of actor.agenda.advance(ctx.simTime, this.placeOf(actor, ctx.spatial.presence)))
         seq = this.emitOutcome(ctx, seq, actor.id, outcome, [ctx.clockSyncId]);
+      if (!actor.member) continue;
+      this.touched.add(actor);
+      this.reschedule(actor);
+    }
     return seq;
   }
 
@@ -131,7 +171,8 @@ export class GoalEngine {
    */
   go(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>,
     cited?: PlannerLookup): GoAttempt {
-    const from = ctx.spatial.presence[actorId];
+    const actor = this.actors.get(actorId);
+    const from = actor ? this.placeOf(actor, ctx.spatial.presence) : ctx.spatial.presence[actorId];
     if (from === undefined) return this.goOnFoot(ctx, seq, actorId, input, causes, extra);
     if (from === input.to && !input.through) return { code: "already_there" };
     const options = this.travelOptions([actorId], from, input.to, input.through);
@@ -144,14 +185,26 @@ export class GoalEngine {
     if (lookup === "lookup_mismatch") return { code: "lookup_mismatch" };
     const first = typeof lookup === "object" ? lookup.answer.legs[0] : undefined;
     if (!cited && first && (first.to !== input.to || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
+    // A member at rest takes up its presence to set out; its trip's stream is chosen now.
+    const member = actor?.member ? actor : undefined;
+    if (member?.resting !== undefined) ctx.spatial.presence[actorId] = from;
+    const undoTrip = member && this.streams?.startTrip(actorId, { ends: [from, input.to], passed: (input.through ?? []).map(throughPlace),
+      goals: this.members!.goalPlaces(member.member!), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
     const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
-    const events: RuntimeTraceEvent[] = answered ? [answered] : [];
-    const result = departParty(ctx.runId, answered ? seq + 1 : seq, ctx.tick, ctx.simTime,
+    const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
+    const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,
       { riders: [actorId], to: input.to, named: input.route !== undefined, travel: picked.travel,
         extra: { ...extra, ...(answered && { lookup: input.lookup }) } },
-      answered ? [...causes, answered.event_id] : causes, ctx.spatial, (event) => events.push(event));
-    if (!result.departed) return { code: "no_way" };
-    const actor = this.actors.get(actorId);
+      answered ? [...causes, answered.event.event_id] : causes, ctx.spatial, (event) => events.push(event));
+    if (!result.departed) {
+      undoTrip?.();
+      if (member?.resting !== undefined) delete ctx.spatial.presence[actorId];
+      return { code: "no_way" };
+    }
+    if (member) {
+      this.rest(member, undefined);
+      this.moving.add(member);
+    }
     if (actor) actor.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks };
     return { seq: result.seq, events, ...(typeof lookup === "string" && { warning: lookup }) };
   }
@@ -164,12 +217,14 @@ export class GoalEngine {
     if (!ctx.spatial.transit.has(actorId)) return { code: "no_way" };
     // Changing course on the way is opted into by the act itself, so a world that never does keeps its course.
     if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
+    let slot: LedgerSlot | undefined;
     const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
-      { runId: ctx.runId, seq, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra });
+      { runId: ctx.runId, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra,
+        slot: () => slot = ledgerSlot(this.streams, actorId, "presence.rerouted", seq) });
     if (!event) return { code: "already_travelling" };
     // A trip changed on the way teaches no habit.
     delete this.actors.get(actorId)?.trip;
-    return { seq: seq + 1, events: [event] };
+    return { seq: slot!.next, events: [event] };
   }
 
   /** The lookup an agent's go cites, from the planner it names, if the agent is granted that planner. */
@@ -180,25 +235,30 @@ export class GoalEngine {
     return planner.cite(actorId, lookup, query);
   }
 
-  private answeredEvent(ctx: GoalStepContext, seq: number, actor: string, from: string, lookup: PlannerLookup): RuntimeTraceEvent {
-    return createCanonicalEventEnvelope({
-      runId: ctx.runId, seq, kind: "instrument.answered", simTime: ctx.simTime, provenance: "mechanical",
+  private answeredEvent(ctx: GoalStepContext, seq: number, actor: string, from: string, lookup: PlannerLookup): { event: RuntimeTraceEvent; slot: LedgerSlot } {
+    const slot = ledgerSlot(this.streams, actor, "instrument.answered", seq);
+    return { slot, event: createCanonicalEventEnvelope({
+      runId: ctx.runId, seq: slot.seq, kind: "instrument.answered", simTime: ctx.simTime, provenance: "mechanical",
       actor, target: lookup.answer.instrument, scope: from,
       payload: { instrument: lookup.answer.instrument, lookup: lookup.answer.lookup, snapshot: lookup.answer.snapshot, tick: ctx.tick,
         query: lookup.query, answer: lookup.answer },
-      streamId: DEFAULT_EMITTER_STREAM_ID, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [lookup.snapshotEventId]
-    }) as RuntimeTraceEvent;
+      streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [lookup.snapshotEventId]
+    }) as RuntimeTraceEvent };
   }
 
   /** Mechanical acts decided at the end of the last tick, in actor id order. A refused act is told back at the next decision. */
   applyDecided(ctx: GoalStepContext, seq: number): number {
-    for (const actor of this.actors.values()) {
+    const members = [...this.waiting].sort(byOrdinal);
+    this.waiting.clear();
+    for (const actor of [...this.named, ...members]) {
+      if (actor.pending.length === 0) continue;
       for (const act of actor.pending.splice(0)) {
         const cited = act.input.lookup === undefined ? undefined : actor.asked.get(act.input.lookup);
         const attempt = this.go(ctx, seq, actor.id, act.input, [ctx.clockSyncId], { policy: actor.policyId }, cited);
         if (attempt.code) {
           actor.refused.push({ input: act.input, code: attempt.code });
           actor.due = ctx.tick;
+          if (actor.member) this.touched.add(actor);
           continue;
         }
         attempt.events.forEach(ctx.emit);
@@ -208,28 +268,37 @@ export class GoalEngine {
     return seq;
   }
 
-  /** Reads every actor's granted senses at the end of a tick, queues notices, and asks mechanical policies. */
+  /** Reads every awake actor's granted senses at the end of a tick, queues notices, and asks mechanical policies. */
   decide(tick: number, simTime: number, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>): void {
     const now = { tick, sim_time: simTime, day: dayOf(simTime) };
-    for (const actor of this.actors.values()) {
+    for (const [id, entry] of this.wired) {
+      const snapshot = this.planners.get(id)?.view()?.snapshot;
+      if (snapshot === entry.seen) continue;
+      entry.seen = snapshot;
+      for (const actor of entry.actors) this.touched.add(actor);
+    }
+    for (const actor of this.moving) this.touched.add(actor);
+    const awake = [...this.touched].sort(byOrdinal);
+    this.touched.clear();
+    for (const actor of [...this.named, ...awake]) {
       const senses = this.readAll(actor, presence, transit);
       const notices = deriveNotices(actor.last, senses);
       actor.last = senses;
       if (actor.agent) {
-        actor.log.push(notices);
+        actor.log!.push(notices);
         continue;
       }
       const due = actor.due !== undefined && actor.due <= tick;
       if (actor.decided && !due && notices.length === 0) continue;
       const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option) };
-      const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.id}:${key}`);
+      const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.drawKey}:${key}`);
       const refused = actor.refused.splice(0);
       actor.asked.clear();
       const planner = actor.planner;
       const access: PlannerAccess | undefined = planner && {
         modes: this.modes,
         ask: (input) => {
-          const lookup = planner.ask(actor.id, presence[actor.id], tick, input)?.lookup;
+          const lookup = planner.ask(actor.id, this.placeOf(actor, presence), tick, input)?.lookup;
           if (lookup) actor.asked.set(lookup.answer.lookup, lookup);
           return lookup?.answer ?? null;
         }
@@ -238,6 +307,9 @@ export class GoalEngine {
       actor.decided = true;
       actor.pending = decision.acts;
       actor.due = decision.next;
+      if (!actor.member) continue;
+      if (decision.acts.length > 0) this.waiting.add(actor);
+      if (decision.next !== undefined) this.queue.schedule(actor, Math.max(tick + 1, decision.next));
     }
   }
 
@@ -253,12 +325,12 @@ export class GoalEngine {
     if (!planner && !(ACTOR_SENSES as readonly string[]).includes(sense)) return { ok: false, code: "unknown_sense" };
     if (!actor.senses.has(sense)) return { ok: false, code: "not_granted" };
     if (input !== undefined) {
-      const asked = planner?.ask(actorId, presence[actorId], tick, input);
+      const asked = planner?.ask(actorId, this.placeOf(actor, presence), tick, input);
       if (!asked) return { ok: false, code: "invalid_input" };
       return { ok: true, observation: { ...planner!.view()!, answer: asked.lookup?.answer ?? null, ...(asked.lookup && { query: asked.lookup.query }) } };
     }
     const observation = this.read(actor, sense as ActorSense, presence, transit);
-    if (sense === "sense:agenda" && actor.agent) return { ok: true, observation: { ...observation as object, ...actor.log.read(since) } as NonNullable<ActorObservations[ActorSense]> };
+    if (sense === "sense:agenda" && actor.agent) return { ok: true, observation: { ...observation as object, ...actor.log!.read(since) } as NonNullable<ActorObservations[ActorSense]> };
     return { ok: true, observation: observation ?? null };
   }
 
@@ -273,13 +345,14 @@ export class GoalEngine {
 
   private read(actor: EngineActor, sense: ActorSense, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>) {
     if (sense === "sense:agenda") return actor.agenda.observe();
-    if (sense === "sense:here") return observeHere(actor.id, presence, transit);
+    if (sense === "sense:here") return actor.resting !== undefined ? { place: actor.resting } : observeHere(actor.id, presence, transit);
     return this.planners.get(sense.slice(INSTRUMENT_SENSE_PREFIX.length))?.view();
   }
 
   private emitOutcome(ctx: GoalStepContext, seq: number, actor: string, outcome: GoalOutcome, causes: readonly string[]): number {
+    const slot = ledgerSlot(this.streams, actor, outcome.kind, seq, outcome.place);
     ctx.emit(createCanonicalEventEnvelope({
-      runId: ctx.runId, seq, kind: outcome.kind, simTime: ctx.simTime, provenance: "mechanical",
+      runId: ctx.runId, seq: slot.seq, kind: outcome.kind, simTime: ctx.simTime, provenance: "mechanical",
       actor, target: outcome.place, scope: outcome.place,
       payload: {
         goal: outcome.goal, day: outcome.day, place: outcome.place, tick: ctx.tick,
@@ -287,8 +360,8 @@ export class GoalEngine {
         ...(outcome.arrived !== undefined && { arrived: outcome.arrived }),
         ...(outcome.minutesLate !== undefined && { minutes_late: outcome.minutesLate })
       },
-      streamId: DEFAULT_EMITTER_STREAM_ID, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: causes
+      streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: causes
     }) as RuntimeTraceEvent);
-    return seq + 1;
+    return slot.next;
   }
 }

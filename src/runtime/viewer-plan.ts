@@ -148,9 +148,10 @@ export const buildViewerPlanSamples = (simfile: Simfile, trace: RuntimeTrace): V
     for (const [place, occupants] of Object.entries(sample.occupancy)) {
       for (const occupant of occupants) placeOf.set(occupant, spatialRoomId(simfile, place));
     }
+    const transitOf = new Map(sample.transit.map((entry) => [entry.agent, entry]));
     const walkers = agents.map((agent): ViewerPlanWalker => {
       const from = last.get(agent);
-      const transit = sample.transit.find((entry) => entry.agent === agent);
+      const transit = transitOf.get(agent);
       const arrived = arrivals.get(sample.tick)?.get(agent);
       let walker: ViewerPlanWalker;
       if (transit?.stage === "riding" && transit.body && bodyAt.has(transit.body)) {

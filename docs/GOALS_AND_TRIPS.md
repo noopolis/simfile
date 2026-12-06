@@ -1,9 +1,9 @@
 # Goals, Trips and One Behavior Contract
 
 Status: design. Slices 1 (derived walking), 2 (contract and goals), 3 (rule
-of thumb and route planner) and 4 (delays, replanning and waypoints) of the
-build order are built; see "Derived routing and travel time" and "Built
-(slice 2)" to "Built (slice 4)". "What exists today" describes the code before them; everything
+of thumb and route planner), 4 (delays, replanning and waypoints) and 5
+(cohorts and ledger detail) of the build order are built; see "Derived
+routing and travel time" and "Built (slice 2)" to "Built (slice 5)". "What exists today" describes the code before them; everything
 else is planned. It extends the movement reference
 (`website/src/content/docs/reference/navigation.md`) and "Next phase:
 populations described by rules" in `docs/FOOT_INTEREST.md`, following
@@ -526,6 +526,103 @@ A crowd member becomes a player at a tick.
   history with the event. The body then moves as the new actor in `world`.
 - Spawnfile seeds the agent's memory from that export through Mneme; Simfile
   never writes memory.
+
+## Built (slice 5)
+
+Cohorts and ledger detail run in `src/schema/cohorts.ts` (schema, member ids,
+parameter schemas), `cohorts-semantic.ts`, `event-atoms.ts`,
+`src/runtime/cohort-members.ts` (setup and per-day draws),
+`goal-actors.ts` (engine actors and the due-time queue), `goal-engine.ts`,
+`trip-streams.ts` (stream assignment) and `run-streams.ts` (manifest
+declarations); the reference is
+`website/src/content/docs/reference/goals.md#cohorts` and `#ledger-detail`.
+`examples/small-town` is now forty residents in one cohort beside four named
+people, 99 lines against 121 for its ten hand-written residents. Decisions the
+design left open:
+
+- **Member ids** are `<cohort>.<index>`, index from 0, as designed: the dot is
+  outside the identifier grammar, so no named id can collide, and every place
+  a member id travels (event `actor`, sense reads, draw keys) is free text. A
+  presence id of member form is refused. Promotion (slice 6) continues the
+  same body under a new actor id, so no address grammar has to admit it.
+- **Order.** Named actors first, by id, then members by cohort id and index,
+  in settling, deciding and landing acts.
+- **Parameters.** `goal_seeker` declares `margin` (fixed for the member,
+  replacing the policy's), `walk_speed` and `learn`; `skip_planner` is not
+  built and so refused like any unknown parameter. Values are fixed or one of
+  the frozen distributions, read in the field's form; a normal's spread of a
+  time of day is a duration. Drawn durations and times round to whole
+  seconds.
+- **Anchors** may not share a place's id, so `at: work` is never ambiguous; a
+  goal's weighted `at` is drawn per member per day. Cohorts may not share a
+  `seed`.
+- **At rest is indoors.** A member holds no presence, transit or foot state
+  at rest: it takes up presence only to set out and leaves it on arrival. Its
+  walks end indoors (no spot kept on the street) and, with `foot_spacing`, it
+  waits indoors at the place's point until there is room to step out. A
+  member never emits a tick-0 `presence.arrived`.
+- **Due-time queue.** Named actors are read every tick as before; members
+  sit in a tick-bucketed queue and are woken only for an agenda change (the
+  next day's goals, an opening, a give-up), a decision time they asked for, a
+  snapshot of a planner they are wired to, an arrival, or while travelling.
+  Waking early is always safe (a reading with no change gives no notice), and
+  a differential test runs the same world reading every member every tick
+  (`diagnostics.wakeEveryMember`) and requires the same events.
+- **Next day's goals.** A named actor's agenda makes the next day's instances
+  at midnight; a member's at its own time of the day before (a golden-ratio
+  spread of its index), so a cohort does not wake all at once at midnight.
+  Goals still open at their own times.
+- **Streams.** A trip's stream is chosen at its departure and holds through
+  the tick it arrives in. Beside the three conditions, a trip is recorded when
+  it rides a vehicle (riders share its capacity and hold it at stops) and,
+  with `foot_spacing` in a world where a named person moves, when it walks
+  (bodies meet); condition 2 reads origin and destination, condition 3 also
+  waypoints and every place the member's goals can name, since a goal can end
+  during the trip. A member's goal outcome with no trip under way is judged on
+  its own place. Condition 1 (`with`) never applies, as members travel alone
+  and rules may not move them. A crowd event never causes a world event: the
+  ledger validator checks every cause against its own stream, so a written
+  ledger that cited a withheld stream fails to write.
+- **Manifest.** `streams` lists written and withheld streams as Stele
+  `noopolis.causal-stream-final.v1` records; a withheld one adds the sha256 of
+  its canonical JSONL, and `recompute` pins the engine version and a digest of
+  its build, the source and map digests, seed, ticks, the acts digest and
+  `--trip-detail everyone` into a directory of its own;
+  `simfile verify-streams <run> <recompute>` checks it.
+- **Samples** never name a withheld member: recorded samples leave out its
+  transit and its place among a vehicle's passengers, and the viewer gives no
+  member an `agent:` scope. The run writer streams the ledger (validating line
+  by line), the telemetry and the viewer trace.
+- **Browser** steps hand back the recorded view (crowd counts in
+  `sample.crowd`, crowd-trip transit left out under `crowd`), equal to what
+  the CLI writes; `tripDetail: everyone` hands back every event.
+- **Cost.** Planner walk lengths are shared across walking speeds; derived
+  walks share node-to-node ways across riders; foot-space cells are numeric
+  and queries allocate nothing; SHA-256 reuses its buffers.
+
+**Benchmark** (`node dist/scripts/cohort-benchmark.js`, Node 22, Apple
+silicon; guarded by `src/browser/cohortBenchmark.test.ts`): the small town at
+one minute a tick for two days and an hour (past two midnights), residents
+scaled into two cohorts (a tenth asking a route planner), walkers without
+`foot_spacing`. Its Simfile is 4.8 kB at any count.
+
+| Members | Entry | ms per tick (mean, median, p99) | Peak tick (tick 0 / after) | Midnights | Live heap | Peak RSS | Ledger (crowd / everyone) |
+|---|---|---|---|---|---|---|---|
+| 1,000 | browser | 1.5, 1.4, 5.3 | 35 ms (tick 930) | 8, 10 ms | 21 MB | 182 MB | |
+| 1,000 | CLI | 1.7 (with writing) | | | 89 MB | 262 MB | 7.2 / 8.6 MB |
+| 5,000 | browser | 3.4, 1.8, 23.9 | 112 / 46 ms | 44, 46 ms | 42 MB | 305 MB | |
+| 5,000 | CLI | 4.7 (with writing) | | | 190 MB | 681 MB | 31.1 / 37.6 MB |
+
+Tick 0 is every member's first decision; at midnight the work goals, which
+have no `not_before`, open for every member at once. The crowd ledger keeps
+most trips because the four named people stand at the homes and works most
+residents use (condition 2). With `foot_spacing` the cost is crowd physics, not the
+cohort: the same day with 1,000 bodily-spaced walkers took 179 ms per tick in
+the browser (peak 518 ms), as up to 865 of them queue at doors and crowd the
+few streets of a town this small, where interest regions at one minute a tick
+cover the whole town. Whether crowd members should keep bodily spacing
+against each other is an open question for the owner; until it is settled,
+with `foot_spacing` every walking crowd trip is recorded (bodies meet).
 
 ## Determinism and replay
 

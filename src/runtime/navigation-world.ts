@@ -45,6 +45,8 @@ export class NavigationWorld {
   readonly closedBy = new Map<string, string>();
   readonly nodes: BodyPose[];
   readonly feet?: FootTraffic;
+  /** Walkers who go indoors on arrival (cohort members), keeping no spot on the street. */
+  indoors?: (actor: string) => boolean;
   private readonly narrow: Set<string>;
   private readonly footPlaces?: NavigationSpec["foot_places"];
   version = 0;

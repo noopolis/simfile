@@ -25,22 +25,31 @@ export interface GoalOutcome {
 /**
  * One actor's goals over the one world clock. Each goal opens one instance per active day:
  * at `not_before`, else when the day's previous goal ends, else at midnight. Instances are
- * made a day ahead so a policy can see tomorrow's first goal before midnight.
+ * made a day ahead so a policy can see tomorrow's first goal before midnight: at midnight for a
+ * named actor, at its own `lead` into the day for a cohort member.
  */
 export class ActorAgenda {
   private readonly instances: Instance[] = [];
   private nextDay = 0;
 
-  constructor(private readonly goals: readonly CompiledGoal[]) {}
+  /**
+   * `resolve` gives a goal as the actor holds it on one day (a cohort member's own anchors and
+   * spreads drawn for that day); by default every day's goal is the goal as written.
+   */
+  constructor(private readonly goals: readonly CompiledGoal[],
+    private readonly resolve: (goal: CompiledGoal, day: number) => CompiledGoal = (goal) => goal,
+    /** How far into a day the next day's instances are made: 0 (midnight) for a named actor, spread for cohort members. */
+    private readonly lead = 0) {}
 
   /** Opens and gives up instances at `simTime`; `here` is the place the actor stands at, if any. */
   advance(simTime: number, here: string | undefined): GoalOutcome[] {
     const today = dayOf(simTime);
-    for (; this.nextDay <= today + 1; this.nextDay += 1)
+    for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
       for (const goal of this.goals) {
         if (!activeOn(goal, this.nextDay)) continue;
-        const by = deadlineOn(goal, this.nextDay);
-        this.instances.push({ goal, day: this.nextDay, state: "upcoming", ...(by !== undefined && { by }) });
+        const held = this.resolve(goal, this.nextDay);
+        const by = deadlineOn(held, this.nextDay);
+        this.instances.push({ goal: held, day: this.nextDay, state: "upcoming", ...(by !== undefined && { by }) });
       }
     const outcomes: GoalOutcome[] = [];
     this.instances.forEach((instance, i) => {
@@ -79,9 +88,23 @@ export class ActorAgenda {
         ...(instance.by !== undefined && { by: instance.by }),
         ...(instance.goal.early !== undefined && { early: instance.goal.early }),
         late: instance.goal.late, give_up: instance.goal.giveUp, ...(instance.goal.takes && { takes: { ...instance.goal.takes } }),
-        ...(instance.goal.through && { through: structuredClone(instance.goal.through) }), state: instance.state
+        ...(instance.goal.through && { through: instance.goal.through.map((entry) => typeof entry === "string" ? entry : { ...entry }) }), state: instance.state
       }))
     };
+  }
+
+  /**
+   * The earliest simulated time at which `advance` can change this agenda on its own: the next
+   * midnight (a new day's instances), an opening or a give-up. Arrivals change it too, and are
+   * told to it directly.
+   */
+  nextChange(): number {
+    let next = (this.nextDay - 1) * SECONDS_PER_DAY + this.lead;
+    for (const instance of this.instances) {
+      if (instance.state === "upcoming" && instance.opens !== undefined) next = Math.min(next, instance.opens);
+      if (instance.state === "open") next = Math.min(next, givesUpAt(instance.goal, instance.opens!, instance.by));
+    }
+    return next;
   }
 
   private openingOf(instance: Instance, index: number): number | undefined {

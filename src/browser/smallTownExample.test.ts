@@ -12,16 +12,17 @@ import { parseSimfileSource } from "../schema/parse.js";
 import { createBrowserWorld, type RuntimeTraceEvent } from "./index.js";
 
 // The pure-YAML example the website runs live in the page, its map handed over as text.
-// It must stay browser-safe and keep its story: walkers walk, riders board and alight
-// a tram on the ring, the trams never turn back, and everyone who sets out arrives.
+// It must stay browser-safe and keep its story: forty residents drawn from a cohort and three
+// named people walk, riders board and alight a tram on the ring, the trams never turn back,
+// and everyone who sets out arrives or is still on the way when the run ends.
 const TICKS = 80;
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const read = (file: string) => readFile(path.join(root, "examples/small-town", file), "utf8");
 const [source, town] = await Promise.all([read("Simfile"), read("town.geojson")]);
 const files = { "./town.geojson": town };
 
-const stepAll = (seed?: string) => {
-  const world = createBrowserWorld(source, { runId: "small-town", ticks: TICKS, seed, files });
+const stepAll = (seed?: string, tripDetail?: "crowd" | "everyone") => {
+  const world = createBrowserWorld(source, { runId: "small-town", ticks: TICKS, seed, files, ...(tripDetail && { tripDetail }) });
   const events: RuntimeTraceEvent[] = [];
   const samples: ReturnType<typeof world.step>["sample"][] = [];
   while (!world.done) {
@@ -43,8 +44,9 @@ describe("examples/small-town", () => {
   it("steps in the browser exactly like the native batch trace", () => {
     const browser = stepAll();
     const native = runSimfileTrace(parseSimfileSource(source, { files }).simfile, { runId: "small-town", seed: "small-town-1", ticks: TICKS });
-    assert.deepEqual(browser.events.map(stableStringify), native.events.map(stableStringify));
-    assert.deepEqual(browser.samples.map(stableStringify), native.samples.map(stableStringify));
+    assert.deepEqual(browser.events.map(stableStringify), native.recorded!.events.map(stableStringify));
+    assert.deepEqual(browser.samples.map(stableStringify), native.recorded!.samples.map(stableStringify));
+    assert.deepEqual(stepAll(undefined, "everyone").events.map(stableStringify), native.events.map(stableStringify));
     assert.deepEqual(stepAll().samples.map(stableStringify), browser.samples.map(stableStringify));
   });
 
@@ -64,31 +66,35 @@ describe("examples/small-town", () => {
     assert.deepEqual(now.samples.map(stableStringify), then.samples.map(stableStringify));
   });
 
-  it("boards and sets down tram riders, and every resident who sets out arrives", () => {
-    const { events } = stepAll();
-    const of = (kind: string) => events.filter((event) => event.kind === kind).map((event) => event.actor).sort();
-    assert.deepEqual(of("service.boarded"), ["cy", "dee", "hal"]);
-    assert.deepEqual(of("service.alighted"), ["cy", "dee", "hal"]);
+  it("boards and sets down tram riders, and every resident who sets out arrives or is on the way", () => {
+    const { events, samples } = stepAll(undefined, "everyone");
+    const of = (kind: string) => events.filter((event) => event.kind === kind).map((event) => event.actor);
+    assert.ok(of("service.boarded").includes("hal"));
+    assert.deepEqual(of("service.boarded").sort(), of("service.alighted").sort());
     const left = of("presence.left");
-    assert.equal(left.length, 10);
-    const arrivedLater = events.filter((event) => event.kind === "presence.arrived" && (event.sim_time ?? 0) > 0);
-    assert.deepEqual(arrivedLater.map((event) => event.actor).sort(), left);
-    const commuters = ["cy", "dee", "fox", "hal"];
+    assert.ok(left.filter((actor) => actor.startsWith("residents.")).length >= 30, "most residents set out within the run");
+    const travelling = new Set(samples.at(-1)!.transit.map((entry) => entry.agent));
+    const arrived = new Set(events.filter((event) => event.kind === "presence.arrived" && event.sim_time > 0).map((event) => event.actor));
+    for (const actor of left) assert.ok(arrived.has(actor) || travelling.has(actor), `${actor} arrives or is still on the way`);
     for (const event of events.filter((candidate) => candidate.kind === "presence.left")) {
       const cause = events.find((candidate) => candidate.event_id === event.cause_event_ids?.[0]);
-      if (commuters.includes(event.actor!)) {
+      if (["ana", "jo"].includes(event.actor)) assert.equal(cause?.kind, "rule.fired", `${event.actor} leaves because a rule fired`);
+      else {
         assert.equal((event.payload as { policy?: string }).policy, "commuter", `${event.actor} leaves when its own policy decides`);
         assert.equal(cause?.kind, "clock.sync");
-      } else assert.equal(cause?.kind, "rule.fired", `${event.actor} leaves because a rule fired`);
+      }
     }
   });
 
-  it("runs its commuters from goals, not commute rules, and each one meets its goal", () => {
+  it("draws its residents from one cohort and runs their commutes from goals", () => {
     const { simfile } = parseSimfileSource(source, { files });
-    const moved = Object.values(simfile.rules).flatMap((rule) => rule.do.flatMap((action) => action.action === "move" ? [action.agent] : []));
-    assert.deepEqual(moved.filter((agent) => ["cy", "dee", "fox", "hal"].includes(agent)), []);
-    const outcomes = stepAll().events.filter((event) => event.kind.startsWith("goal."));
-    assert.deepEqual(outcomes.map((event) => `${event.kind} ${event.actor}`).sort(), ["goal.met cy", "goal.met dee", "goal.met fox", "goal.met hal"]);
+    assert.equal(simfile.cohorts?.residents?.count, 40);
+    assert.deepEqual(Object.keys(simfile.presence).sort(), ["ana", "dee", "hal", "jo"]);
+    assert.ok(source.split("\n").length < 121, "the Simfile is shorter than the ten-resident town it replaced");
+    const outcomes = stepAll(undefined, "everyone").events.filter((event) => event.kind.startsWith("goal."));
+    for (const named of ["dee", "hal"]) assert.ok(outcomes.some((event) => event.kind === "goal.met" && event.actor === named), `${named} meets its goal`);
+    assert.ok(outcomes.filter((event) => event.actor.startsWith("residents.")).length >= 25);
+    assert.ok(outcomes.every((event) => event.kind !== "goal.missed"));
   });
 
   it("runs both trams one way round the ring, never backing up", () => {

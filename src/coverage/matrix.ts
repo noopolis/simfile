@@ -33,7 +33,7 @@ export type CoverageStatus =
 export type CoverageSubject =
   | { kind: "top-level"; key: TopLevelKey }
   | { kind: "primitive"; primitive: CoveragePrimitive }
-  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" | "route-planner" | "trips" };
+  | { kind: "authoring"; form: "map" | "derived-walking" | "goals" | "route-planner" | "trips" | "cohorts" };
 
 export interface CoverageRow {
   subject: CoverageSubject;
@@ -279,7 +279,7 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "goals" },
-    claim: "`examples/small-town` runs its commuters from goals, not commute rules, identically in the browser and the native run.",
+    claim: "`examples/small-town` runs its commuters (a cohort and two named people) from goals, not commute rules, identically in the browser and the native run.",
     specRef: "docs/GOALS_AND_TRIPS.md#build-order",
     status: "implemented",
     evidence: "src/browser/smallTownExample.test.ts"
@@ -360,5 +360,26 @@ export const matrix: CoverageRow[] = [
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-4",
     status: "implemented",
     evidence: "src/browser/goalFixtures.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "cohorts" },
+    claim: "Cohort members are drawn from their index alone (prefix stability), unknown policy parameters are refused, and `examples/small-town`'s cohort runs the same in any record order and in the browser as the CLI records it.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-5",
+    status: "implemented",
+    evidence: "src/runtime/cohorts.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "cohorts" },
+    claim: "`world` is byte-identical under `trip_detail: crowd` and `everyone`, written streams have no seq gap, rules and probes give the same verdicts, and a withheld stream is declared with a digest its recompute must match.",
+    specRef: "docs/GOALS_AND_TRIPS.md#ledger-detail",
+    status: "implemented",
+    evidence: "src/runtime/run-streams.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "cohorts" },
+    claim: "5,000 members live a full day in `simfile/browser` within a per-tick and memory budget, from a Simfile under 8 kB.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-5",
+    status: "implemented",
+    evidence: "src/browser/cohortBenchmark.test.ts"
   }
 ];

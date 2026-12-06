@@ -27,7 +27,7 @@ node dist/cli/index.js run examples/small-town/Simfile --local --ticks 80 --out 
 node dist/cli/index.js view runs/small-town
 ```
 
-[`examples/small-town`](examples/small-town/README.md) is a small town in pure YAML: ten residents, four rows of homes, a library, a works, a cafe, a market square and a park, with two trams running one way round a ring line of six stops. Some walk, three ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
+[`examples/small-town`](examples/small-town/README.md) is a small town in pure YAML: forty residents drawn from one cohort and four named people, four rows of homes, a library, a works, a cafe, a market square and a park, with two trams running one way round a ring line of six stops. Some walk, some ride the tram, and a seeded `bustle` variable decides when the market fills. `view` prints the address of the replay console; open it in a browser.
 
 The town is a map of named points in metres (`[x, z]`) and the ways between them, kept in a GeoJSON file beside the Simfile, and everything that moves refers to points by name:
 

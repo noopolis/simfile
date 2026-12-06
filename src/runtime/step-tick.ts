@@ -12,6 +12,8 @@ import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitS
 import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
 import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
+import { ledgerSlot, type TripStreams } from "./trip-streams.js";
+import { occupancyFor, transitFor } from "./tick-sample.js";
 
 export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered";
 
@@ -32,7 +34,8 @@ export const createTraceEvent = (
   target: string,
   scope: string,
   payload: LedgerEventEnvelopeInput["payload"],
-  causeEventIds: readonly string[] = []
+  causeEventIds: readonly string[] = [],
+  streamId: string = DEFAULT_EMITTER_STREAM_ID
 ): RuntimeTraceEvent => createCanonicalEventEnvelope({
   runId,
   seq,
@@ -43,7 +46,7 @@ export const createTraceEvent = (
   target,
   scope,
   payload,
-  streamId: DEFAULT_EMITTER_STREAM_ID,
+  streamId,
   principalId: DEFAULT_PRINCIPAL_ID,
   causeEventIds
 }) as RuntimeTraceEvent;
@@ -192,6 +195,8 @@ export interface StepSimfileTickContext {
   goals?: GoalEngine;
   /** The world's route planners, which publish their snapshots each refresh. */
   planners?: ReadonlyMap<string, RoutePlanner>;
+  /** The run's crowd streams, when it has cohorts. */
+  streams?: TripStreams;
 }
 
 export interface StepSimfileTickResult {
@@ -199,26 +204,6 @@ export interface StepSimfileTickResult {
   sample: RuntimeVariableSample;
   nextSeq: number;
 }
-
-const occupancyFor = (
-  placeIds: readonly string[],
-  presence: Readonly<Record<string, string>>
-): Record<string, string[]> => {
-  const occupancy: Record<string, string[]> = Object.fromEntries(
-    placeIds.map((placeId) => [placeId, []])
-  );
-  for (const [agentId, placeId] of Object.entries(presence).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)) {
-    (occupancy[placeId] ??= []).push(agentId);
-  }
-  return occupancy;
-};
-
-const transitFor = (
-  tick: number,
-  transit: ReadonlyMap<string, TransitState>
-): TransitSample[] => [...transit.values()]
-  .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-  .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
 
 /**
  * Advances the world by exactly one tick: resolve the clock, apply any
@@ -241,6 +226,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   };
 
   let seq = ctx.seq;
+  if (ctx.streams) ctx.streams.tick = tick;
   const clockSync = createTraceEvent(ctx.runId, seq, "clock.sync", simTime, WORLD_ACTOR, "global", "global", {
     tick,
     sim_time: simTime,
@@ -252,8 +238,10 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   const transitions = ctx.runtime.clearance?.services?.transitions;
   const emitServiceTransitions = (): void => {
     for (const { kind, causes, ...trip } of transitions!.splice(0)) {
-      emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, trip.agent, trip.body, trip.stop,
-        { ...trip, tick }, causes ?? [clockSync.event_id]));
+      const slot = ledgerSlot(ctx.streams, trip.agent, kind, seq);
+      emitTickEvent(createTraceEvent(ctx.runId, slot.seq, kind, simTime, trip.agent, trip.body, trip.stop,
+        { ...trip, tick }, causes ?? [clockSync.event_id], slot.stream));
+      seq = slot.next;
     }
   };
 
@@ -284,16 +272,17 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     }
     transit.delete(state.agent);
     presence[state.agent] = state.to;
-    emitTickEvent(createTraceEvent(ctx.runId, seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
+    const slot = ledgerSlot(ctx.streams, state.agent, "presence.arrived", seq);
+    emitTickEvent(createTraceEvent(ctx.runId, slot.seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
       tick, ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
       ...(state.at && state.motion && { motion: state.motion }),
       ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
-    }, [clockSync.event_id]));
+    }, [clockSync.event_id], slot.stream));
     arrivals.push({ actor: state.agent, place: state.to, eventId: tickEvents.at(-1)!.event_id });
-    seq += 1;
+    seq = slot.next;
   }
 
   if (tick === 0) {
@@ -309,7 +298,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
 
   const goals = ctx.goals;
   const goalStep: GoalStepContext = { runId: ctx.runId, tick, simTime, clockSyncId: clockSync.event_id, emit: emitTickEvent,
-    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance } };
+    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance, ...(ctx.streams && { streams: ctx.streams }) } };
   if (goals) seq = goals.settle(goalStep, seq, arrivals);
 
   const tickState: Record<string, number> = { ...ctx.state };

@@ -11,6 +11,11 @@ import { createTraceEvent, stepSimfileTick } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
+import { actorWalkSpeed } from "../schema/walking.js";
+import { reactiveEventAtoms } from "../schema/event-atoms.js";
+import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
+import { CohortMembers } from "./cohort-members.js";
+import { TripStreams } from "./trip-streams.js";
 
 const DEFAULT_PRECISION = 6;
 const EVENT_FUSE_LIMIT = 5_000;
@@ -28,6 +33,12 @@ export interface SimfileTraceSessionStep {
   sample: RuntimeVariableSample;
   /** Every event minted during this tick, in seq order. */
   events: RuntimeTraceEvent[];
+  /**
+   * What the run's `trip_detail` records of this tick: under `crowd`, the events of withheld
+   * streams and the transit of members on withheld trips are left out; the crowd stays as counts.
+   * The same objects as `sample` and `events` in a world without cohorts.
+   */
+  recorded: { sample: RuntimeVariableSample; events: RuntimeTraceEvent[] };
 }
 
 /**
@@ -59,6 +70,10 @@ export interface SimfileTraceSession {
   /** Post-hoc marker scan over the whole stepped run; mints `marker.seen`
    * events whose seq continues after the last tick event. Idempotent. */
   finish(): RuntimeTraceEvent[];
+  /** The `trip_detail` this session records under. */
+  readonly tripDetail: "crowd" | "everyone";
+  /** Every stream's last seq so far, `world` first, and whether `trip_detail` withholds it. */
+  streams(): { stream: string; seq: number; withheld: boolean }[];
 }
 
 /** Compiles a parsed Simfile into a fresh, fully reset stepping session. */
@@ -73,9 +88,18 @@ export const createSimfileTraceSession = (
   validateNonNegativeInteger(options.ticks, "ticks");
 
   const clock = parseClockSpec(simfile.clock);
-  const runtime = compileRuntime(simfile);
+  const members = simfile.cohorts && Object.keys(simfile.cohorts).length > 0 ? new CohortMembers(simfile, options.seed) : undefined;
+  // A member's walking speed is its own drawn parameter, else the world's.
+  const speedOf = members && ((id: string) => (members.cohortOf(id) !== undefined ? members.setup(id)!.walkSpeed : undefined) ?? actorWalkSpeed(simfile, id));
+  const runtime = compileRuntime(simfile, speedOf);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
+  const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
+  // Named bodies meet walking members when foot traffic keeps spacing and a named individual moves.
+  const contact = !!simfile.navigation?.foot_spacing && (Object.values(simfile.actors ?? {}).some((actor) => actor.policy !== undefined)
+    || Object.values(simfile.rules).some((rule) => rule.do.some((action) => action.action === "move")));
+  const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit, contact);
+  if (members && runtime.clearance?.navigation) runtime.clearance.navigation.indoors = (id) => members.cohortOf(id) !== undefined;
   const state: Record<string, number> = {};
   for (const [id, value] of Object.entries(runtime.initialState)) {
     const range = runtime.ranges.get(id);
@@ -85,9 +109,10 @@ export const createSimfileTraceSession = (
     state[id] = clampAndRound(value, range, precision);
   }
 
-  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed);
-  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived);
+  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf);
+  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams);
   const goals = engine.size > 0 ? engine : undefined;
+  engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
   const worldActs = createWorldActIngestor({
     ticks: options.ticks,
@@ -136,7 +161,8 @@ export const createSimfileTraceSession = (
       worldActsForTick: worldActs.queueByTick.get(tick),
       worldActResultsByActId: worldActs.resultsByActId,
       ...(goals && { goals }),
-      ...(planners.size > 0 && { planners })
+      ...(planners.size > 0 && { planners }),
+      ...(streams && { streams })
     });
     seq = result.nextSeq;
     nextTick = tick + 1;
@@ -146,7 +172,15 @@ export const createSimfileTraceSession = (
       }
       countEvent();
     }
-    return { sample: result.sample, events: result.events };
+    if (!streams) return { sample: result.sample, events: result.events, recorded: result };
+    const sample = { ...result.sample, crowd: engine.crowdCounts() };
+    if (tripDetail === "everyone") return { sample, events: result.events, recorded: { sample, events: result.events } };
+    const recordedTrip = (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
+    return { sample, events: result.events, recorded: {
+      sample: { ...sample, transit: sample.transit.filter((entry) => recordedTrip(entry.agent)),
+        ...(sample.bodies && { bodies: sample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
+      events: result.events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
+    } };
   };
 
   const finish = (): RuntimeTraceEvent[] => {
@@ -189,6 +223,9 @@ export const createSimfileTraceSession = (
     ingestWorldActs: (acts) => worldActs.ingest(acts, nextTick),
     observe: (actor, sense, since, input) => engine.observe(actor, sense, presence, transit, nextTick, since, input),
     step,
-    finish
+    finish,
+    tripDetail,
+    streams: () => [{ stream: DEFAULT_EMITTER_STREAM_ID, seq: seq - 1, withheld: false },
+      ...(streams?.finals() ?? []).map((entry) => ({ ...entry, withheld: tripDetail === "crowd" }))]
   };
 };
