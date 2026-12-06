@@ -22,7 +22,7 @@ export const multiServiceSettlementWorld = (
   const simPerTick = options.simPerTick ?? "5s";
 
   const cols = 6, rows = 5;
-  const points: Record<string, [number, number]> = {};
+  const points: Record<string, [number, number] | { at: [number, number]; heading: number }> = {};
   const ways: Array<string | { chain: string; width?: number; section?: string }> = [];
   const places: Record<string, { at: string }> = {};
   const homes: string[] = [];
@@ -32,7 +32,7 @@ export const multiServiceSettlementWorld = (
     for (let c = 0; c < cols; c += 1) {
       const idx = r * cols + c;
       const x = c * 300, y = r * 300;
-      points[`n${idx}`] = [x, y];
+      points[`n${idx}`] = { at: [x, y], heading: 0 };
       points[`h${idx}`] = [x, y + 30];
       points[`w${idx}`] = [x + 30, y];
       ways.push({ chain: `h${idx} - n${idx}`, width: 4 }, { chain: `n${idx} - w${idx}`, width: 4 });
@@ -50,7 +50,8 @@ export const multiServiceSettlementWorld = (
     }
   }
 
-  // 13 distinct service loops around 2x2 grid blocks, with 18 bodies distributed across them.
+  // 13 service loops on shared grid intersections n0..n29 so transit lines share stops and crossings
+  // with each other and with pedestrians, with 18 bodies starting on distinct nodes.
   const blockLoops: number[][] = [];
   for (let r = 0; r < rows - 1; r += 1) {
     for (let c = 0; c < cols - 1; c += 1) {
@@ -62,21 +63,12 @@ export const multiServiceSettlementWorld = (
   const services: Record<string, unknown> = {};
   const bodies: Record<string, unknown> = {};
   const routes: Record<string, unknown> = {};
-  let createdBodies = 0;
+  const lineStops: { lineId: string; stops: { id: string; at: string; dwell_ticks: number; travel_ticks: number }[] }[] = [];
 
   for (let s = 0; s < serviceCount; s += 1) {
     const loop = blockLoops[s % blockLoops.length]!;
     const lineId = `line_${s}`;
-    const ox = ((s % 3) - 1) * 14;
-    const oy = (Math.floor(s / 3) % 3 - 1) * 14;
-    const loopPts = loop.map((nodeIdx, stopIdx) => {
-      const gx = (nodeIdx % cols) * 300;
-      const gy = Math.floor(nodeIdx / cols) * 300;
-      const pt = `st_${s}_${stopIdx}`;
-      points[pt] = [gx + ox + 12, gy + oy + 12];
-      return pt;
-    });
-    ways.push({ chain: `${loopPts[0]} > ${loopPts[1]} > ${loopPts[2]} > ${loopPts[3]} > ${loopPts[0]}`, width: 4 });
+    const loopPts = loop.map((nodeIdx) => `n${nodeIdx}`);
     const stops = loopPts.map((pt, stopIdx) => ({
       id: `s${s}_${stopIdx}`,
       at: pt,
@@ -84,18 +76,7 @@ export const multiServiceSettlementWorld = (
       travel_ticks: 12
     }));
     services[lineId] = { mode: "transit", capacity: 45, stops };
-
-    // Assign 1 body per line first, then extra bodies on earlier lines up to bodyCount, on distinct stops.
-    const bodiesForLine = 1 + (s < bodyCount - serviceCount ? 1 : 0);
-    for (let b = 0; b < bodiesForLine && createdBodies < bodyCount; b += 1) {
-      const startStop = stops[(b * 2) % stops.length]!;
-      bodies[`body_${createdBodies}`] = {
-        at: startStop.at,
-        size: [18, 2.4, 2.4],
-        service: { line: lineId, start: startStop.id }
-      };
-      createdBodies += 1;
-    }
+    lineStops.push({ lineId, stops });
 
     // Add a couple of ride routes per line so commuters actively board services.
     const a = loop[0]!, b = loop[2]!;
@@ -113,6 +94,32 @@ export const multiServiceSettlementWorld = (
       travel_ticks: 30,
       ride: { line: lineId, board: `s${s}_2`, alight: `s${s}_0`, access_ticks: 4, exit_ticks: 4 }
     };
+  }
+
+  // Assign 1 body per line first, then extra bodies up to bodyCount, each on a distinct start node.
+  const usedStartNodes = new Set<string>();
+  let createdBodies = 0;
+  const assignBody = (lineId: string, stops: { id: string; at: string }[]): boolean => {
+    const startStop = stops.find((st) => !usedStartNodes.has(st.at));
+    if (!startStop) return false;
+    usedStartNodes.add(startStop.at);
+    bodies[`body_${createdBodies}`] = {
+      at: startStop.at,
+      size: [18, 2.4, 2.4],
+      service: { line: lineId, start: startStop.id }
+    };
+    createdBodies += 1;
+    return true;
+  };
+  for (const { lineId, stops } of lineStops) {
+    if (createdBodies >= bodyCount) break;
+    assignBody(lineId, stops);
+  }
+  for (let pass = 0; pass < 4 && createdBodies < bodyCount; pass += 1) {
+    for (const { lineId, stops } of lineStops) {
+      if (createdBodies >= bodyCount) break;
+      assignBody(lineId, stops);
+    }
   }
 
   // 60 named actors placed at non-overlapping dedicated spots beside grid nodes.
