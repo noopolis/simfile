@@ -61,6 +61,29 @@ cohorts:
   recorded crowd counts for drawing only, without touching the run state or
   ledger.
 
+### Movement profiles, timed openings, and linked groups
+
+- Added top-level `movement_profiles` (`speed` up to 1000 m/s, optional `size`,
+  network `classes`, `rest_classes`, `yield_priority`, and optional `altitude`
+  band) referenced via `profile` on `access` sets, `actors`, `cohorts`, and
+  `bodies`, plus per-actor `speed` and cohort `params.speed`.
+- Added network class tagging (`classes`) on `navigation.links` (lowered from
+  `map.ways` and GeoJSON `LineString` properties), `places.<id>.classes`, and
+  holder `classes` inside `access` sets, `actors`, and `cohorts`.
+- Added `navigation.openings` for compact cyclic timed openings on sections or
+  nodes (`cycle_ticks`, `open_ticks`, `offset_ticks`, optional `classes`) where
+  movers wait (`navigation: "waiting"`, `hold: "waiting"`) instead of rerouting.
+- Added cross-profile right-of-way yielding at shared nodes across foot movers
+  and clearance bodies, profile-aware `route_planner` routing, and per-profile
+  and per-corridor flow sampling (`sample.flows` and `sample.crowd.{byCohort,
+  byProfile, byCorridor}`).
+- Added linked groups via top-level `groups` (`members`, `leader`, `cohesion`,
+  `split`, `rejoin`) and cohort `group_size`, plus `group` (`together`,
+  `split`, `rejoin`) on `affordance:go` and `group.split` / `group.rejoined`
+  events. Vehicle capacity counts the full waiting party.
+- See `specs/MOVEMENT_PROFILES.md`. Existing 0.2 worlds that omit these keys
+  keep the default walking behavior and run byte-identically.
+
 ### How 0.1 reads as 0.2
 
 - An actor's or cohort's `grants: { senses, affordances }` becomes its own

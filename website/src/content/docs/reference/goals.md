@@ -523,3 +523,15 @@ place measured by a rule, generator, probe, marker or granted sense. Away from
 observers, cohort members stay coarse: they keep their trips, timings, vehicle
 capacity and counts while passing through each other and skipping spacing work.
 See [interest management](/reference/navigation#interest-management).
+
+## Linked groups
+
+Top-level `groups` links named actors (`members`, optional `leader`,
+`cohesion`, `split`: `never` | `on_capacity` | `on_wait`, `rejoin`:
+`at_destination` | `next_node` | `manual`). Cohorts can partition members into
+linked parties with `group_size` (fixed integer `>= 2` or `{uniform: [min, max]}`)
+plus optional `cohesion`, `split`, and `rejoin`. Linked members depart together
+at the slowest pace, hold within `cohesion` metres or split and rejoin by rule
+(emitting `group.split` and `group.rejoined`), and count the full party against
+service `capacity`. External agents can pass `group: "together" | "split" |
+"rejoin"` on `affordance:go`. See `specs/MOVEMENT_PROFILES.md`.

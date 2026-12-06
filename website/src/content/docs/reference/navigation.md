@@ -532,3 +532,20 @@ first node reports `awaitingEntry: true` until there is room. A positive
 first `trailTimes` value records admission partway through a tick. On the
 interval where a passenger steps off a service, `exitBody` identifies the
 vehicle they occupied until that time.
+
+## Movement profiles, classes, and timed openings
+
+Worlds that move heterogeneous actors or vehicles declare top-level
+`movement_profiles` (each with `speed`, optional `size` `[length, width, height]`,
+traversable link `classes`, resting place `rest_classes`, `yield_priority`, and
+optional `altitude` `[min, max]`). Assign a profile via `profile` on `access`
+sets, `actors`, `cohorts`, or `bodies`, and tag `map.ways` / `navigation.links`
+and `places` with `classes`.
+
+`navigation.openings` declares compact cyclic schedules on a `section` or
+`node` (`cycle_ticks`, `open_ticks`, optional `offset_ticks` and `classes`).
+Approaching movers wait at a closed opening (`navigation: "waiting"`,
+`hold: "waiting"`) instead of rerouting. When `movement_profiles` is declared,
+movers of different profiles yield by `yield_priority` at shared nodes, and
+samples include `flows: { byProfile, byCorridor }` (plus `byCohort`,
+`byProfile`, and `byCorridor` on `sample.crowd`). See `specs/MOVEMENT_PROFILES.md`.

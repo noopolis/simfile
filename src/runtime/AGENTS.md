@@ -106,6 +106,16 @@ the equivalence and opt-in scaling tests.
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints
   (`joinWalk`) and settles soft ones (`resolveThrough`), shared with the
   planner. `scheduled-services.ts` holds a rider whose vehicle is full.
+- `profile-yield.ts` resolves cross-profile shared-node yielding across
+  `FootJourney` movers and `ClearanceWorld` bodies, owns body crossing yield
+  priority, and computes per-profile and per-corridor flow samples
+  (`sample.flows` and `sample.crowd` breakdowns).
+- `linked-groups.ts` coordinates top-level `groups` and cohort `group_size`
+  linked parties: shared departures, walking cohesion distance, `on_wait` and
+  `on_capacity` splits, `at_destination` / `next_node` / `manual` rejoins, and
+  `group.split` / `group.rejoined` lifecycle transitions.
+- `planner-openings.ts` indexes cyclic timed openings (`navigation.openings`)
+  for route planner expected wait calculations and canonical profile queries.
 - `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and
