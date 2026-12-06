@@ -210,7 +210,7 @@ export const updateCoarseServicePassenger = (
 };
 
 /** Runs passenger access, alighting/egress, and strict FIFO stop-queue boarding for both full and coarse modes. */
-export const stepServicePassengers = <B, C>(
+export const stepServicePassengers = <B extends { binding: { line: string }; board: number }, C>(
   bookings: ReadonlyMap<string, B>,
   waitQueues: StopWaitQueues,
   transit: ReadonlyMap<string, TransitState>,
@@ -226,23 +226,31 @@ export const stepServicePassengers = <B, C>(
     if ((state as TransitState).stage === "waiting") carried.set(id, carry);
     else handled.add(id);
   }
-  for (const [, queue] of waitQueues.allQueues()) {
-    for (const entry of [...queue]) {
-      const booking = bookings.get(entry.actorId);
-      const state = transit.get(entry.actorId);
-      if (!booking || !state || state.stage !== "waiting") {
-        waitQueues.remove(entry.actorId);
-        continue;
-      }
-      handled.add(entry.actorId);
-      stepOther(entry.actorId, booking, state, true, carried.get(entry.actorId));
-    }
-  }
   for (const [id, booking] of [...bookings]) {
     if (handled.has(id)) continue;
     const state = transit.get(id);
     if (!state) continue;
-    stepOther(id, booking, state, true, carried.get(id));
+    if (state.stage === "waiting") {
+      const queue = waitQueues.queueOf(booking.binding.line, booking.board);
+      for (const entry of [...queue]) {
+        if (handled.has(entry.actorId)) continue;
+        const b = bookings.get(entry.actorId);
+        const st = transit.get(entry.actorId);
+        if (!b || !st || st.stage !== "waiting") {
+          waitQueues.remove(entry.actorId);
+          continue;
+        }
+        handled.add(entry.actorId);
+        stepOther(entry.actorId, b, st, true, carried.get(entry.actorId));
+      }
+      if (!handled.has(id)) {
+        handled.add(id);
+        stepOther(id, booking, state, true, carried.get(id));
+      }
+      continue;
+    }
+    handled.add(id);
+    stepOther(id, booking, state, false);
   }
 };
 
