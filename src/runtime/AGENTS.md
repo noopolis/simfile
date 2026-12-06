@@ -73,7 +73,8 @@ the equivalence and opt-in scaling tests.
   ago, query normalization and hashing, answers cached per snapshot, seeded
   noise, lookup ids and their two-snapshot retention); `planner-search.ts`
   the journey search over places (earliest arrival or latest departure, one
-  tick per change of way); `planner-timetable.ts` the declared timetable of
+  tick per change of way); `planner-closures.ts` filters declared walk, ride,
+  clearance routes and service lines by snapshot closures; `planner-timetable.ts` the declared timetable of
   each line. `step-tick.ts` publishes snapshots after the tick's closures
   change; `goal-engine.ts` records a cited lookup as `instrument.answered`
   just before the departure that cites it.
