@@ -11,119 +11,52 @@ import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRun
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
 import type { LinkedGroups } from "./linked-groups.js";
+import type { ProfileRestTracker } from "./profile-rest.js";
 import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 import { occupancyFor, transitFor } from "./tick-sample.js";
 
-export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered" | "group.split" | "group.rejoined";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered" | "group.split" | "group.rejoined" | "profile.switched";
 
 export const WORLD_ACTOR = "@world";
 
 /** Shared canonical-envelope constructor for simfile-native trace events. */
 export const createTraceEvent = (
-  runId: string,
-  seq: number,
-  kind: SimfileEventKind,
-  simTime: number,
-  actor: string,
-  target: string,
-  scope: string,
-  payload: LedgerEventEnvelopeInput["payload"],
-  causeEventIds: readonly string[] = [],
-  streamId: string = DEFAULT_EMITTER_STREAM_ID
+  runId: string, seq: number, kind: SimfileEventKind, simTime: number, actor: string, target: string, scope: string,
+  payload: LedgerEventEnvelopeInput["payload"], causeEventIds: readonly string[] = [], streamId: string = DEFAULT_EMITTER_STREAM_ID
 ): RuntimeTraceEvent => createCanonicalEventEnvelope({
-  runId,
-  seq,
-  kind,
-  simTime,
-  provenance: "mechanical",
-  actor,
-  target,
-  scope,
-  payload,
-  streamId,
-  principalId: DEFAULT_PRINCIPAL_ID,
-  causeEventIds
+  runId, seq, kind, simTime, provenance: "mechanical", actor, target, scope, payload, streamId, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds
 }) as RuntimeTraceEvent;
 
 const runGenerator = (
-  generator: GeneratorRuntime,
-  variables: Record<string, number>,
-  tick: number,
-  simTime: number,
-  phase: string | undefined,
-  candidates: readonly ConditionEventMatch[],
-  runSeed: string
+  generator: GeneratorRuntime, variables: Record<string, number>, tick: number, simTime: number,
+  phase: string | undefined, candidates: readonly ConditionEventMatch[], runSeed: string
 ): void => {
-  const active = generator.when ? generator.when.evaluator.evaluate(generator.when.node, {
-    tick,
-    simTime,
-    phase,
-    variables,
-    eventsAtTick: candidates
-  }) : true;
-  if (!active) {
-    return;
-  }
-
+  const active = generator.when ? generator.when.evaluator.evaluate(generator.when.node, { tick, simTime, phase, variables, eventsAtTick: candidates }) : true;
+  if (!active) return;
   if (generator.mode === "set") {
-    if (!generator.setExpr) {
-      throw new Error(`generator ${generator.id} missing set expression`);
-    }
-    variables[generator.target] = generator.setExpr.evaluate({
-      variables,
-      tick,
-      t: simTime
-    });
+    if (!generator.setExpr) throw new Error(`generator ${generator.id} missing set expression`);
+    variables[generator.target] = generator.setExpr.evaluate({ variables, tick, t: simTime });
     return;
   }
-
   if (generator.mode === "delta") {
-    const delta = generator.deltaExpr
-      ? generator.deltaExpr.evaluate({
-        variables,
-        tick,
-        t: simTime
-      })
-      : generator.delta ?? 0;
+    const delta = generator.deltaExpr ? generator.deltaExpr.evaluate({ variables, tick, t: simTime }) : generator.delta ?? 0;
     variables[generator.target] = (variables[generator.target] ?? 0) + delta;
     return;
   }
-
-  if (!generator.draw) {
-    throw new Error(`generator ${generator.id} missing draw`);
-  }
+  if (!generator.draw) throw new Error(`generator ${generator.id} missing draw`);
   applyGeneratorDraw(generator.draw, generator.target, variables, { runSeed, generatorId: generator.id, tick, drawIndex: 0 }, simTime);
 };
 
 const runRule = (
-  rule: RuleRuntime,
-  tick: number,
-  simTime: number,
-  phase: string | undefined,
-  tickState: Readonly<Record<string, number>>,
-  candidates: ConditionEventMatch[],
-  precision: number,
-  ranges: Map<string, RangeSpec>,
-  runId: string,
-  nextSeq: number,
-  emitTickEvent: (event: RuntimeTraceEvent) => void,
-  nextVariables: Record<string, number>,
-  clockSyncEventId: string,
-  presence: Record<string, string>,
-  transit: Map<string, TransitState>,
-  travel: TravelResolver,
-  clearance?: ClearanceWorld,
-  groups?: LinkedGroups
+  rule: RuleRuntime, tick: number, simTime: number, phase: string | undefined, tickState: Readonly<Record<string, number>>,
+  candidates: ConditionEventMatch[], precision: number, ranges: Map<string, RangeSpec>, runId: string, nextSeq: number,
+  emitTickEvent: (event: RuntimeTraceEvent) => void, nextVariables: Record<string, number>, clockSyncEventId: string,
+  presence: Record<string, string>, transit: Map<string, TransitState>, travel: TravelResolver,
+  clearance?: ClearanceWorld, groups?: LinkedGroups, restTracker?: ProfileRestTracker
 ): number => {
-  const matches = rule.when.evaluator.evaluate(rule.when.node, {
-    tick,
-    simTime,
-    phase,
-    variables: tickState,
-    eventsAtTick: candidates
-  });
+  const matches = rule.when.evaluator.evaluate(rule.when.node, { tick, simTime, phase, variables: tickState, eventsAtTick: candidates });
 
   const shouldFire = rule.fireMode === "once"
     ? matches && !rule.hasFired
@@ -163,7 +96,7 @@ const runRule = (
     {
       presence,
       transit,
-      travel, clearance, ...(groups && { groups })
+      travel, clearance, ...(groups && { groups }), ...(restTracker && { restTracker })
     },
     emitTickEvent
   );
@@ -196,6 +129,8 @@ export interface StepSimfileTickContext {
   streams?: TripStreams;
   /** Linked groups coordinator, when the world declares groups or cohort group_size. */
   groups?: LinkedGroups;
+  /** Place resting capacity and active profile switch tracker, when declared. */
+  restTracker?: ProfileRestTracker;
 }
 
 export interface StepSimfileTickResult {
@@ -235,12 +170,18 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       seq = slot.next;
     }
   };
-  const groupTransitions = ctx.groups?.transitions;
-  const emitGroupTransitions = (): void => {
-    for (const { kind, causes, ...info } of groupTransitions?.splice(0) ?? []) {
+  const emitLifecycle = (): void => {
+    for (const { kind, causes, ...info } of ctx.groups?.transitions.splice(0) ?? []) {
       const slot = ledgerSlot(ctx.streams, info.actor, kind, seq, info.place);
       emitTickEvent(createTraceEvent(ctx.runId, slot.seq, kind, simTime, info.actor, info.group, info.place,
         { group: info.group, leader: info.leader, members: [...info.members], reason: info.reason, tick: info.tick },
+        causes ?? [clockSync.event_id], slot.stream));
+      seq = slot.next;
+    }
+    for (const { kind, causes, ...info } of ctx.restTracker?.transitions.splice(0) ?? []) {
+      const slot = ledgerSlot(ctx.streams, info.actor, kind, seq, info.place);
+      emitTickEvent(createTraceEvent(ctx.runId, slot.seq, kind, simTime, info.actor, info.toProfile, info.place,
+        { actor: info.actor, from: info.fromProfile, to: info.toProfile, place: info.place, parked: info.parked, reclaimed: info.reclaimed, tick: info.tick },
         causes ?? [clockSync.event_id], slot.stream));
       seq = slot.next;
     }
@@ -260,11 +201,18 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   });
   ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
   if (transitions?.length) emitServiceTransitions();
-  emitGroupTransitions();
+  emitLifecycle();
   const arrivals: { actor: string; place: string; eventId: string; through?: readonly string[] }[] = [];
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
+    const arrivalProfile = ctx.restTracker ? (state.profile ?? ctx.runtime.clearance?.profileOf?.(state.agent)?.id) : undefined;
+    if (ctx.restTracker && !ctx.restTracker.hasRoom(state.to, arrivalProfile, 1)) {
+      state.full = true;
+      state.navigation = "full";
+      state.arrivalTick = tick + 1;
+      continue;
+    }
     const placement = !state.at ? navigation?.placeFoot(state.agent, state.to) : undefined;
     if (placement === false) {
       state.awaitingPlace = true;
@@ -272,6 +220,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       state.arrivalTick = tick + 1;
       continue;
     }
+    delete state.full;
+    ctx.restTracker?.onArrive(state.agent, state.to, arrivalProfile);
     transit.delete(state.agent);
     presence[state.agent] = state.to;
     const slot = ledgerSlot(ctx.streams, state.agent, "presence.arrived", seq);
@@ -301,9 +251,9 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
 
   const goals = ctx.goals;
   const goalStep: GoalStepContext = { runId: ctx.runId, tick, simTime, clockSyncId: clockSync.event_id, emit: emitTickEvent,
-    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance, ...(ctx.streams && { streams: ctx.streams }), ...(ctx.groups && { groups: ctx.groups }) } };
+    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance, ...(ctx.streams && { streams: ctx.streams }), ...(ctx.groups && { groups: ctx.groups }), ...(ctx.restTracker && { restTracker: ctx.restTracker }) } };
   if (goals) seq = goals.settle(goalStep, seq, arrivals);
-  emitGroupTransitions();
+  emitLifecycle();
 
   const tickState: Record<string, number> = { ...ctx.state };
   seq = applyWorldActsAtTick(tick, simTime, ctx.worldActsForTick, tickState, {
@@ -319,7 +269,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   // Mechanical acts land after agentic and external ones, in actor id order.
   if (goals) seq = goals.applyDecided(goalStep, seq);
   if (transitions?.length) emitServiceTransitions();
-  emitGroupTransitions();
+  emitLifecycle();
 
   for (const generator of ctx.runtime.generators) {
     runGenerator(generator, tickState, tick, simTime, phase, candidates, ctx.seed);
@@ -361,10 +311,10 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travel, ctx.runtime.clearance, ctx.groups
+      ctx.runtime.travel, ctx.runtime.clearance, ctx.groups, ctx.restTracker
     );
     if (transitions?.length) emitServiceTransitions();
-    emitGroupTransitions();
+    emitLifecycle();
   }
 
   goals?.decide(tick, simTime, presence, transit);

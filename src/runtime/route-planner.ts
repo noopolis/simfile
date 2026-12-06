@@ -10,6 +10,7 @@ import { actorWalkSpeed, standingNode } from "../schema/walking.js";
 import { freezeClone } from "./goal-types.js";
 import { PlannerGraphCache } from "./planner-graph.js";
 import { plannerProfilePublic } from "./planner-openings.js";
+import { planPlannerProfileSwitches, type ProfileRestTracker } from "./profile-rest.js";
 import { earliestArrival, earliestArrivalGraph, latestDepartureBy, latestDepartureByGraph, type JourneyLeg } from "./planner-search.js";
 import { Timetable } from "./planner-timetable.js";
 
@@ -68,50 +69,19 @@ export interface PlannerObservation {
   query?: Record<string, unknown>;
 }
 
-/** An answer with the query it answered: what `instrument.answered` records. */
-export interface PlannerLookup {
-  answer: PlannerAnswer;
-  query: Record<string, unknown>;
-  /** The `instrument.published` event of its snapshot. */
-  snapshotEventId: string;
-}
-
-/** A mechanical policy's unhashed plan result; materializes its canonical lookup only on departure. */
-export interface PolicyPlanResult {
-  answer: PlannerAnswer;
-  materialize: () => PlannerLookup;
-}
-
+export interface PlannerLookup { answer: PlannerAnswer; query: Record<string, unknown>; snapshotEventId: string; }
+export interface PolicyPlanResult { answer: PlannerAnswer; materialize: () => PlannerLookup; }
 interface Snapshot {
-  seq: number;
-  tick: number;
-  sampled: number;
-  closed: string[];
-  closedKey: string;
-  closuresChanged: boolean;
-  eventId: string;
-  view: Omit<PlannerObservation, "answer">;
-  answers: Map<string, PlannerLookup | null>;
-  /** How many answers each asker has left in `answers`. */
-  cachedBy: Map<string, number>;
+  seq: number; tick: number; sampled: number; closed: string[]; closedKey: string; closuresChanged: boolean;
+  eventId: string; view: Omit<PlannerObservation, "answer">; answers: Map<string, PlannerLookup | null>; cachedBy: Map<string, number>;
 }
-
 interface ActorProfile {
-  readonly public: Record<string, unknown>;
-  readonly speed?: number;
-  readonly movement: ResolvedMovementProfile;
-  readonly spots: ReadonlyMap<string, number>;
-  readonly spotsKey: string;
+  readonly public: Record<string, unknown>; readonly speed?: number; readonly movement: ResolvedMovementProfile;
+  readonly spots: ReadonlyMap<string, number>; readonly spotsKey: string;
 }
-
 interface ParsedQuery {
-  readonly from: string;
-  readonly to: string;
-  readonly arriveBy?: number;
-  readonly departAt?: number;
-  readonly mode?: string;
-  readonly through?: ThroughEntry[];
-  readonly profile: ActorProfile;
+  readonly from: string; readonly to: string; readonly arriveBy?: number; readonly departAt?: number;
+  readonly mode?: string; readonly through?: ThroughEntry[]; readonly profile: ActorProfile;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -133,7 +103,8 @@ export class RoutePlanner {
   constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
     private readonly secondsPerTick: number, private readonly seed: string,
     private readonly speedOf: (actor: string) => number | undefined = (actor) => actorWalkSpeed(simfile, actor),
-    private readonly profileOf: (actor: string) => ResolvedMovementProfile = (actor) => resolveMovementProfile(simfile, actor)) {
+    private readonly profileOf: (actor: string) => ResolvedMovementProfile = (actor) => resolveMovementProfile(simfile, actor),
+    private readonly restTracker?: ProfileRestTracker) {
     this.latencyTicks = Math.ceil(parseDurationSeconds(spec.latency) / secondsPerTick - 1e-9);
     this.refreshTicks = Math.max(1, Math.ceil(parseDurationSeconds(spec.refresh) / secondsPerTick - 1e-9));
     this.errorSeconds = spec.error === undefined ? 0 : parseDurationSeconds(spec.error);
@@ -240,7 +211,8 @@ export class RoutePlanner {
 
   /** The answer to a canonical query against a snapshot: from the cache, else computed and, within the asker's share, cached. */
   private answerFor(snapshot: Snapshot, actor: string, asked: NonNullable<ReturnType<RoutePlanner["normalize"]>>): PlannerLookup | null {
-    const cacheKey = this.graphs.actorBound.has(actor) ? `${asked.hash}\u0000${actor}` : asked.hash;
+    const restKey = this.restTracker ? `\u0000r${this.restTracker.version}` : "";
+    const cacheKey = (this.graphs.actorBound.has(actor) ? `${asked.hash}\u0000${actor}` : asked.hash) + restKey;
     if (snapshot.answers.has(cacheKey)) {
       const cached = snapshot.answers.get(cacheKey)!;
       return cached && freezeClone(cached);
@@ -322,20 +294,33 @@ export class RoutePlanner {
   }
 
   private computeLegs(snapshot: Snapshot, actor: string, parsed: ParsedQuery): { legs: JourneyLeg[]; through?: string[] } | null {
-    if (!placeRestAllowed(this.simfile.places[parsed.to]?.classes, parsed.profile.movement.restClasses)) return null;
     const spt = this.secondsPerTick;
+    const canRestDirect = placeRestAllowed(this.simfile.places[parsed.to]?.classes, parsed.profile.movement.restClasses);
     if (parsed.through) {
+      if (!canRestDirect) return null;
       const ways = this.graphs.walkThrough(snapshot.closedKey, snapshot.closed, parsed.from, parsed.to, parsed.through, parsed.profile.spots, parsed.profile.speed, parsed.profile.movement);
       const legs = parsed.arriveBy !== undefined
         ? latestDepartureBy(ways, parsed.from, parsed.to, Math.floor(parsed.arriveBy / spt + 1e-9), this.timetable)
         : earliestArrival(ways, parsed.from, parsed.to, Math.ceil(parsed.departAt! / spt - 1e-9), this.timetable);
       return legs && legs.length > 0 ? { legs, ...(ways[0]?.through && { through: ways[0].through }) } : null;
     }
-    const graph = this.graphs.searchGraph(snapshot.closedKey, snapshot.closed, actor, parsed.mode, parsed.profile.spotsKey, parsed.profile.spots, parsed.profile.speed, parsed.profile.movement);
-    const legs = parsed.arriveBy !== undefined
-      ? latestDepartureByGraph(graph, parsed.from, parsed.to, Math.floor(parsed.arriveBy / spt + 1e-9), this.timetable)
-      : earliestArrivalGraph(graph, parsed.from, parsed.to, Math.ceil(parsed.departAt! / spt - 1e-9), this.timetable);
-    return legs && legs.length > 0 ? { legs } : null;
+    const later = parsed.arriveBy !== undefined;
+    const timeTick = later ? Math.floor(parsed.arriveBy! / spt + 1e-9) : Math.ceil(parsed.departAt! / spt - 1e-9);
+    let directLegs: JourneyLeg[] | undefined;
+    if (canRestDirect) {
+      const graph = this.graphs.searchGraph(snapshot.closedKey, snapshot.closed, actor, parsed.mode, parsed.profile.spotsKey, parsed.profile.spots, parsed.profile.speed, parsed.profile.movement);
+      directLegs = later ? latestDepartureByGraph(graph, parsed.from, parsed.to, timeTick, this.timetable)
+        : earliestArrivalGraph(graph, parsed.from, parsed.to, timeTick, this.timetable);
+    }
+    const switchLegs = this.restTracker ? planPlannerProfileSwitches(this.simfile, this.restTracker, this.graphs,
+      snapshot.closedKey, snapshot.closed, actor, parsed.from, parsed.to, parsed.mode, parsed.profile.spotsKey,
+      parsed.profile.spots, parsed.profile.movement, parsed.profile.speed, timeTick, later) : undefined;
+    let legs = directLegs && directLegs.length > 0 ? directLegs : undefined;
+    if (switchLegs && switchLegs.length > 0) {
+      const better = !legs || (later ? switchLegs[0]!.depart > legs[0]!.depart : switchLegs.at(-1)!.arrive < legs.at(-1)!.arrive);
+      if (better) legs = switchLegs;
+    }
+    return legs ? { legs } : null;
   }
 
   private formatAnswer(snapshot: Snapshot, legs: JourneyLeg[], through: string[] | undefined, lookupId: string,
@@ -373,8 +358,9 @@ export class RoutePlanner {
 
 export const createRoutePlanners = (simfile: Simfile, secondsPerTick: number, seed: string,
   speedOf?: (actor: string) => number | undefined,
-  profileOf?: (actor: string) => ResolvedMovementProfile): Map<string, RoutePlanner> =>
-  new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed, speedOf, profileOf)]));
+  profileOf?: (actor: string) => ResolvedMovementProfile,
+  restTracker?: ProfileRestTracker): Map<string, RoutePlanner> =>
+  new Map(Object.keys(simfile.instruments ?? {}).sort().map((id) => [id, new RoutePlanner(id, simfile.instruments![id]!, simfile, secondsPerTick, seed, speedOf, profileOf, restTracker)]));
 
 /** Each planner notes the closures now in force and, on a refresh tick, publishes what it knew `latency` ago through `mint`. */
 export const publishSnapshots = (planners: ReadonlyMap<string, RoutePlanner> | undefined, tick: number, closed: ReadonlySet<string> | undefined,

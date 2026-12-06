@@ -201,6 +201,19 @@ export const createDerivedWalking = (simfile: Simfile, secondsPerTick: number,
     return leg && { ticks: walkTicks(leg.length, speed, secondsPerTick), walk: { via: leg.via },
       ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: leg.marks[i + 1]! })) }) };
   };
+  /** A walk for one rider using an explicit movement profile and speed (used for mid-trip profile switches). */
+  derived.forProfile = (rider: string, profile: ResolvedMovementProfile, speed: number, from: string, to: string,
+    through: readonly ThroughEntry[] = []): DerivedWalk | undefined => {
+    if (from === to && through.length === 0) return undefined;
+    const start = nodeAt(rider, from);
+    if (start === undefined || !placeRestAllowed(simfile.places[to]?.classes, profile.restClasses)) return undefined;
+    const { key: filterKey, graph } = graphFor(profile.classes, profile.altitude);
+    const kept = keep(rider, filterKey, graph, start, to, through, speed);
+    const leg = route(rider, filterKey, graph, start, to, kept);
+    if (!leg || (kept.length === 0 && leg.via.length < 2)) return undefined;
+    return { ticks: walkTicks(leg.length, speed, secondsPerTick), walk: { via: leg.via },
+      ...(through.length > 0 && { through: kept.map((place, i) => ({ place, progress: leg.marks[i + 1]! })) }) };
+  };
   return derived;
 };
 

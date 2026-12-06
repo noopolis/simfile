@@ -29,7 +29,8 @@ export const simfileMovementProfileSchema = z.object({
   classes: uniqueIdentifiers("classes").optional(),
   rest_classes: uniqueIdentifiers("rest_classes").optional(),
   yield_priority: finite.default(0),
-  altitude: altitudeBandSchema.optional()
+  altitude: altitudeBandSchema.optional(),
+  switch_to: uniqueIdentifiers("switch_to").optional()
 }).strict();
 
 export const simfileMovementProfilesSchema = z.record(simfileIdentifierSchema, simfileMovementProfileSchema);
@@ -86,6 +87,7 @@ export interface ResolvedMovementProfile {
   readonly restClasses?: readonly string[];
   readonly yieldPriority: number;
   readonly altitude?: readonly [number, number];
+  readonly switchTo?: readonly string[];
 }
 
 export interface ProfileWorldView {
@@ -106,6 +108,40 @@ const resolveHolder = (world: ProfileWorldView, actorId: string): (AccessHolder 
   return match ? world.cohorts?.[match[1]!] : undefined;
 };
 
+/** Resolves a specific declared profile id (optionally inheriting holder classes for `actorId`). */
+export const resolveProfileById = (
+  world: ProfileWorldView,
+  profileId: string | undefined,
+  actorId?: string,
+  memberSpeed?: number,
+  memberWalkSpeed?: number
+): ResolvedMovementProfile => {
+  const holder = actorId !== undefined ? resolveHolder(world, actorId) : undefined;
+  const spec = profileId !== undefined ? world.movement_profiles?.[profileId] : undefined;
+  const grantedClasses = holder ? holderAccessClasses(world, holder) : [];
+  const classList = [...(spec?.classes ?? []), ...grantedClasses];
+  const classes = classList.length > 0 ? new Set(classList) : undefined;
+  const spacing = world.navigation?.foot_spacing;
+  const size = spec?.size ?? (spec ? [spacing ?? 0.65, spacing ?? 0.65, DEFAULT_BODY_HEIGHT] as const : undefined);
+  const diameter = size ? Math.max(size[0], size[1]) : spacing;
+  const isDefaultHolderProfile = holder !== undefined && holderAccessProfile(world, holder) === profileId;
+  const speed = (isDefaultHolderProfile ? (memberSpeed ?? holder?.speed) : undefined)
+    ?? spec?.speed
+    ?? (isDefaultHolderProfile ? (memberWalkSpeed ?? holder?.walk_speed) : undefined)
+    ?? world.movement?.walk_speed;
+  return {
+    ...(profileId !== undefined && { id: profileId }),
+    ...(speed !== undefined && { speed }),
+    ...(size !== undefined && { size }),
+    ...(diameter !== undefined && { diameter }),
+    ...(classes !== undefined && { classes }),
+    ...(spec?.rest_classes !== undefined && { restClasses: spec.rest_classes }),
+    yieldPriority: spec?.yield_priority ?? 0,
+    ...(spec?.altitude !== undefined && { altitude: spec.altitude }),
+    ...(spec?.switch_to !== undefined && { switchTo: spec.switch_to })
+  };
+};
+
 /** Resolves the effective movement profile, classes, speed, footprint, priority, and altitude band of an actor or cohort member. */
 export const resolveMovementProfile = (
   world: ProfileWorldView,
@@ -115,24 +151,7 @@ export const resolveMovementProfile = (
 ): ResolvedMovementProfile => {
   const holder = resolveHolder(world, actorId);
   const profileId = holder ? holderAccessProfile(world, holder) : undefined;
-  const spec = profileId !== undefined ? world.movement_profiles?.[profileId] : undefined;
-  const grantedClasses = holder ? holderAccessClasses(world, holder) : [];
-  const classList = [...(spec?.classes ?? []), ...grantedClasses];
-  const classes = classList.length > 0 ? new Set(classList) : undefined;
-  const spacing = world.navigation?.foot_spacing;
-  const size = spec?.size ?? (spec ? [spacing ?? 0.65, spacing ?? 0.65, DEFAULT_BODY_HEIGHT] as const : undefined);
-  const diameter = size ? Math.max(size[0], size[1]) : spacing;
-  const speed = memberSpeed ?? holder?.speed ?? spec?.speed ?? memberWalkSpeed ?? holder?.walk_speed ?? world.movement?.walk_speed;
-  return {
-    ...(profileId !== undefined && { id: profileId }),
-    ...(speed !== undefined && { speed }),
-    ...(size !== undefined && { size }),
-    ...(diameter !== undefined && { diameter }),
-    ...(classes !== undefined && { classes }),
-    ...(spec?.rest_classes !== undefined && { restClasses: spec.rest_classes }),
-    yieldPriority: spec?.yield_priority ?? 0,
-    ...(spec?.altitude !== undefined && { altitude: spec.altitude })
-  };
+  return resolveProfileById(world, profileId, actorId, memberSpeed, memberWalkSpeed);
 };
 
 /** Whether a link with optional `classes` and endpoint elevations `[fromY, toY]` is traversable by `classes` and `altitude`. */

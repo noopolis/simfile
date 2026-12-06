@@ -13,7 +13,9 @@ export const simfilePlaceSchema = z.object({
   // from it are derived from the network and a walking speed.
   at: z.number().int().nonnegative().optional(),
   // Optional area/place classes for movement profile rest_classes rules.
-  classes: uniqueClasses.optional()
+  classes: uniqueClasses.optional(),
+  // Optional per-profile resting/parking capacity limits at this place.
+  rest_capacity: z.record(simfileIdentifierSchema, z.number().int().positive()).optional()
 }).strict();
 
 const finite = z.number().finite();

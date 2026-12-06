@@ -29,6 +29,8 @@ export type PolicyDraw = (key: string) => number;
 export interface PublicMap {
   secondsPerTick: number;
   options(from: string, to: string, through?: readonly ThroughEntry[]): readonly TravelOption[];
+  /** Alternate open resting place when held by a full destination (`rest_capacity`). */
+  alternateRest?(from: string, fullPlace: string, goalPlace: string): string | undefined;
 }
 
 /** The route planner a goal_seeker with `estimate: planner` asks, through its granted sense. */
@@ -86,7 +88,14 @@ const deadline = (entry: AgendaEntry): number => entry.by ?? entry.opens!;
 /** The act that sets off on an answer's first leg, citing its lookup. */
 const follow = (answer: PlannerAnswer): GoAct => {
   const [leg] = answer.legs;
-  return { affordance: "affordance:go", input: { to: leg!.to, route: leg!.way, lookup: answer.lookup, ...(leg!.through && { through: leg!.through }) } };
+  return {
+    affordance: "affordance:go",
+    input: {
+      to: leg!.to, route: leg!.way, lookup: answer.lookup,
+      ...(leg!.way === DERIVED_WALK && leg!.mode !== "walk" && { mode: leg!.mode }),
+      ...(leg!.through && { through: leg!.through })
+    }
+  };
 };
 
 /**
@@ -180,22 +189,33 @@ export const decideGoalSeeker = (
   const leaveTick = Math.ceil(leaveAt / spt - 1e-9);
   if (leaveTick > situation.now.tick + 1) return { acts: [], next: leaveTick - 1 };
   // The act names the chosen way itself, so the way travelled is the way chosen and the habit it learns.
-  store.going = { from: at, to: target.at, way: best.option.key };
-  return { acts: [{ affordance: "affordance:go", input: { to: target.at, route: best.option.key, ...(target.through && { through: target.through }) } }] };
+  const dest = best.option.transferTo ?? target.at;
+  store.going = { from: at, to: dest, way: best.option.key };
+  return {
+    acts: [{
+      affordance: "affordance:go",
+      input: {
+        to: dest, route: best.option.key,
+        ...(best.option.key === DERIVED_WALK && best.option.mode !== "walk" && { mode: best.option.mode }),
+        ...(!best.option.transferTo && target.through && { through: target.through })
+      }
+    }]
+  };
 };
 
-/**
- * On the way, a goal_seeker with `replan: true` replans only on what it senses. Held by a closure it cannot pass
- * (`blocked`), it turns back when the map offers another way from where it set out, and avoids
- * the failed way until that goal ends; finding its vehicle full, it walks on from the stop to
- * its goal and avoids the ride. Otherwise it keeps going.
- */
 const replan = (map: PublicMap, situation: Situation, store: HabitStore, target: AgendaEntry): Decision => {
   const here = situation.senses["sense:here"];
   if (!here || !("travelling" in here)) return { acts: [] };
   const held = situation.notices.find((notice) => notice.kind === "here.held" && (notice.hold === "blocked" || notice.hold === "full"))?.hold;
   const going = store.going, origin = here.travelling.from;
   if (!held || !going) return { acts: [] };
+  if (held === "full" && map.alternateRest) {
+    const alt = map.alternateRest(origin, here.travelling.to, target.at);
+    if (alt) {
+      store.going = { from: origin, to: alt, way: DERIVED_WALK };
+      return { acts: [{ affordance: "affordance:go", input: { to: alt, route: DERIVED_WALK, replan: true } }] };
+    }
+  }
   const others = map.options(origin, target.at, target.through).filter((option) => held === "full" ? (option.key === DERIVED_WALK || option.mode === "walk") : option.key !== going.way);
   if (others.length === 0) return { acts: [] };
   (store.avoid ??= new Set()).add(`${target.goal}:${target.day}|${going.from}>${going.to}>${going.way}`);

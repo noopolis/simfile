@@ -149,7 +149,7 @@ export interface FootPose {
   awaitingEntry?: true;
   trail?: BodyPose[];
   trailTimes?: number[];
-  navigation?: "blocked" | "detour" | "crowded" | "waiting";
+  navigation?: "blocked" | "detour" | "crowded" | "waiting" | "full";
 }
 export interface FootSegment extends FootPose {
   stage: "access" | "egress";

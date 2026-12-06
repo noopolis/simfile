@@ -6,6 +6,7 @@ import type { TravelResolver, TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 import type { LinkedGroups } from "./linked-groups.js";
+import type { ProfileRestTracker } from "./profile-rest.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 
 const WORLD_ACTOR = "@world";
@@ -94,6 +95,8 @@ export interface SpatialActionContext {
   streams?: TripStreams;
   /** Linked groups coordinator, when the world declares groups or cohort group_size. */
   groups?: LinkedGroups;
+  /** Live place resting capacity and active profile switch tracker, when declared. */
+  restTracker?: ProfileRestTracker;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -147,6 +150,7 @@ export const departParty = (
   const through = travel.through && { through: travel.through.map((mark) => mark.place) };
   for (const id of riders) {
     const profileId = spatial.clearance?.hasProfiles ? (travel.profile ?? spatial.clearance.profileOf?.(id)?.id) : undefined;
+    spatial.restTracker?.onLeave(id, from, profileId);
     spatial.clearance?.navigation?.feet?.vacate(id);
     delete spatial.presence[id];
     spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen,

@@ -13,13 +13,14 @@ import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 import { actorWalkSpeed } from "../schema/walking.js";
-import { resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
+import { resolveMovementProfile, resolveProfileById, type ResolvedMovementProfile } from "../schema/profiles.js";
 import { reactiveEventAtoms } from "../schema/event-atoms.js";
 import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
 import { CrowdDetail } from "./crowd-detail.js";
 import type { CohortFootCensus } from "./foot-traffic.js";
 import { LinkedGroups } from "./linked-groups.js";
+import { hasRestOrSwitchRules, ProfileRestTracker } from "./profile-rest.js";
 import { TripStreams } from "./trip-streams.js";
 
 const DEFAULT_PRECISION = 6;
@@ -98,6 +99,7 @@ export const createSimfileTraceSession = (
   const members = simfile.cohorts && Object.keys(simfile.cohorts).length > 0 ? new CohortMembers(simfile, options.seed) : undefined;
   const cohortProfiles = new Map<string, ResolvedMovementProfile>();
   const actorProfiles = new Map<string, ResolvedMovementProfile>();
+  const switchedProfiles = new Map<string, ResolvedMovementProfile>();
   const cohortProfile = (cohort: string, sampleMemberId: string): ResolvedMovementProfile => {
     let cached = cohortProfiles.get(cohort);
     if (!cached) {
@@ -106,7 +108,7 @@ export const createSimfileTraceSession = (
     }
     return cached;
   };
-  const profileOf = (id: string): ResolvedMovementProfile => {
+  const baseProfileOf = (id: string): ResolvedMovementProfile => {
     const cohort = members?.cohortOf(id);
     if (cohort !== undefined) return cohortProfile(cohort, id);
     let cached = actorProfiles.get(id);
@@ -116,17 +118,41 @@ export const createSimfileTraceSession = (
     }
     return cached;
   };
+  const restTracker = hasRestOrSwitchRules(simfile)
+    ? new ProfileRestTracker(
+      simfile,
+      simfile.presence,
+      (id) => baseProfileOf(id).id,
+      [...(members?.ids() ?? [])].map((id) => [id, members!.setup(id)!.start] as const)
+    )
+    : undefined;
+  const profileOf = (id: string): ResolvedMovementProfile => {
+    const base = baseProfileOf(id);
+    const activeId = restTracker?.hasOverrides ? restTracker.activeProfileId(id, base.id) : undefined;
+    if (activeId === undefined || activeId === base.id) return base;
+    const key = `${members?.cohortOf(id) ?? id}\u0000${activeId}`;
+    let cached = switchedProfiles.get(key);
+    if (!cached) {
+      cached = resolveProfileById(simfile, activeId, id);
+      switchedProfiles.set(key, cached);
+    }
+    return cached;
+  };
   // A member's speed is its own drawn parameter, else its profile's, else the world's walk_speed.
   const speedOf = (id: string): number | undefined => {
     const cohort = members?.cohortOf(id);
     if (cohort !== undefined) {
-      const setup = members!.setup(id);
       const base = cohortProfile(cohort, id);
+      if (restTracker?.hasOverrides) {
+        const activeId = restTracker.activeProfileId(id, base.id);
+        if (activeId !== undefined && activeId !== base.id) return profileOf(id).speed;
+      }
+      const setup = members!.setup(id);
       return setup?.speed ?? (base.id !== undefined ? base.speed : undefined) ?? setup?.walkSpeed ?? base.speed ?? actorWalkSpeed(simfile, id);
     }
     return profileOf(id).speed ?? actorWalkSpeed(simfile, id);
   };
-  const runtime = compileRuntime(simfile, speedOf, profileOf);
+  const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
@@ -154,7 +180,7 @@ export const createSimfileTraceSession = (
     state[id] = clampAndRound(value, range, precision);
   }
 
-  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf, profileOf);
+  const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf, profileOf, restTracker);
   const groups = (simfile.groups && Object.keys(simfile.groups).length > 0) || (members && members.cohortGroups.length > 0)
     ? new LinkedGroups(simfile, members?.cohortGroups)
     : undefined;
@@ -162,7 +188,7 @@ export const createSimfileTraceSession = (
     runtime.clearance.groups = groups;
     if (runtime.clearance.services) runtime.clearance.services.groups = groups;
   }
-  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups);
+  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups, restTracker, profileOf, speedOf);
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
@@ -215,7 +241,8 @@ export const createSimfileTraceSession = (
       ...(goals && { goals }),
       ...(planners.size > 0 && { planners }),
       ...(streams && { streams }),
-      ...(groups && { groups })
+      ...(groups && { groups }),
+      ...(restTracker && { restTracker })
     });
     seq = result.nextSeq;
     nextTick = tick + 1;

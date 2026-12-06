@@ -13,6 +13,8 @@ import { DERIVED_WALK, freezeClone, type ActorObservations, type GoAct, type GoI
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
 import type { LinkedGroups } from "./linked-groups.js";
+import type { ProfileRestTracker } from "./profile-rest.js";
+import type { ResolvedMovementProfile } from "../schema/profiles.js";
 import { rerouteOnFoot } from "./replan.js";
 import type { PlannerAnswer, PlannerLookup, RoutePlanner } from "./route-planner.js";
 import type { TravelOptions } from "./trace-compile.js";
@@ -50,7 +52,9 @@ export class GoalEngine {
   constructor(simfile: Simfile, private readonly travelOptions: TravelOptions, private readonly seed: string,
     private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
     private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams,
-    private readonly groups?: LinkedGroups) {
+    private readonly groups?: LinkedGroups, private readonly restTracker?: ProfileRestTracker,
+    private readonly profileOf?: (actor: string) => ResolvedMovementProfile,
+    private readonly speedOf?: (actor: string) => number | undefined) {
     this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
       ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
@@ -162,8 +166,12 @@ export class GoalEngine {
       ? this.groups.departureParty(actorId, from, placeOf, ctx.spatial.transit, input.group, ctx.tick, causes)
       : { riders: [actorId] as string[] };
     const options = this.travelOptions(party.riders, from, input.to, input.through);
-    const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
-      : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
+    const picked = input.route !== undefined
+      ? options.find((entry) => entry.option.key === input.route && (input.mode === undefined || entry.option.mode === input.mode) && !entry.option.transferTo)
+        ?? options.find((entry) => entry.option.key === input.route && (input.mode === undefined || entry.option.mode === input.mode))
+      : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode && !entry.option.transferTo)
+        ?? options.find((entry) => entry.option.mode === input.mode)
+      : options.find((entry) => !entry.option.transferTo) ?? options[0];
     if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
     if (picked.travel.excluded?.length) {
       if (!party.groupId) return { code: "no_way" };
@@ -171,23 +179,28 @@ export class GoalEngine {
       const dropped = new Set(picked.travel.excluded);
       party.riders = party.riders.filter((id) => !dropped.has(id));
     }
+    const targetTo = picked.travel.transferTo ?? input.to;
     const lookup = input.lookup === undefined ? undefined : cited ?? this.lookupOf(actorId, input.lookup, input.query);
     if (lookup === "lookup_mismatch") return { code: "lookup_mismatch" };
     const first = typeof lookup === "object" ? lookup.answer.legs[0] : undefined;
-    if (!cited && first && (first.to !== input.to || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
+    if (!cited && first && (first.to !== targetTo || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
+    if (picked.travel.switchFrom && picked.travel.profile && this.restTracker) {
+      if (party.riders.some((id) => !this.restTracker!.canSwitchAt(id, from, picked.travel.switchFrom, picked.travel.profile))) return { code: "no_way" };
+      for (const id of party.riders) this.restTracker.switchAt(id, from, picked.travel.switchFrom, picked.travel.profile, ctx.tick, causes);
+    }
     const restingMembers: EngineActor[] = [], undoTrips: (() => void)[] = [];
     for (const id of party.riders) {
       const entry = this.actors.get(id);
       if (!entry?.member) continue;
       if (entry.resting !== undefined) { ctx.spatial.presence[id] = from; restingMembers.push(entry); }
-      const undo = this.streams?.startTrip(id, { ends: [from, input.to], passed: (input.through ?? []).map(throughPlace),
+      const undo = this.streams?.startTrip(id, { ends: [from, targetTo], passed: (input.through ?? []).map(throughPlace),
         goals: this.members!.goalPlaces(entry.member), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
       if (undo) undoTrips.push(undo);
     }
     const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
     const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,
-      { riders: party.riders, to: input.to, named: input.route !== undefined, travel: picked.travel,
+      { riders: party.riders, to: targetTo, named: input.route !== undefined, travel: picked.travel,
         ...(party.groupId && { group: party.groupId }), extra: { ...extra, ...(answered && { lookup: input.lookup }) } },
       answered ? [...causes, answered.event.event_id] : causes, ctx.spatial, (event) => events.push(event));
     if (!result.departed) {
@@ -290,7 +303,14 @@ export class GoalEngine {
       if (this.groups?.defersToLeader(actor.id, (id) => this.placeOfId(id, presence))) continue;
       const due = actor.due !== undefined && actor.due <= tick;
       if (actor.decided && !due && notices.length === 0) continue;
-      const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option) };
+      const map: PublicMap = {
+        secondsPerTick: this.secondsPerTick,
+        options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option),
+        ...(this.restTracker && this.profileOf && {
+          alternateRest: (from, fullPlace, goalPlace) =>
+            this.restTracker!.findAlternateRest(actor.id, this.profileOf!(actor.id), this.speedOf?.(actor.id), from, fullPlace, goalPlace, this.derived)
+        })
+      };
       const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.drawKey}:${key}`);
       const refused = actor.refused.splice(0);
       actor.asked.clear();

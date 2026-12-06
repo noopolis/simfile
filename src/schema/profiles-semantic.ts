@@ -15,6 +15,34 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
     if (!found) throw new Error(`${owner} references unknown movement profile ${profileId}`);
     return found;
   };
+  for (const [profileId, spec] of Object.entries(profiles)) {
+    for (const target of spec.switch_to ?? []) {
+      if (target === profileId) throw new Error(`movement profile ${profileId} switch_to cannot name itself`);
+      checkProfileRef(target, `movement profile ${profileId} switch_to`);
+    }
+  }
+  for (const [placeId, place] of Object.entries(simfile.places)) {
+    for (const profileId of Object.keys(place.rest_capacity ?? {})) {
+      checkProfileRef(profileId, `place ${placeId} rest_capacity`);
+    }
+  }
+  const reachableProfiles = (startId: string): SimfileMovementProfile[] => {
+    const seen = new Set<string>([startId]);
+    const queue = [startId];
+    const out: SimfileMovementProfile[] = [];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      const spec = profiles[id];
+      if (!spec) continue;
+      out.push(spec);
+      for (const next of spec.switch_to ?? []) {
+        if (!seen.has(next)) { seen.add(next); queue.push(next); }
+      }
+    }
+    return out;
+  };
+  const restableByReachable = (placeClasses: readonly string[] | undefined, startId: string): boolean =>
+    reachableProfiles(startId).some((spec) => placeRestAllowed(placeClasses, spec.rest_classes));
 
   for (const [id, set] of Object.entries(simfile.access ?? {})) {
     checkProfileRef(set.profile, `access ${id}`);
@@ -25,21 +53,33 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
 
   const hasNetwork = simfile.navigation !== undefined;
   let needsNetwork = false;
+  const initialPlaceProfileCounts = new Map<string, number>();
   for (const [id, actor] of Object.entries(simfile.actors ?? {})) {
     const profileId = holderAccessProfile(simfile, actor);
     const profile = checkProfileRef(profileId, `actor ${id}`);
     if (actor.speed !== undefined || profile !== undefined) needsNetwork = true;
-    if (profile?.rest_classes) {
-      const startPlace = simfile.presence[id];
+    const startPlace = simfile.presence[id];
+    if (startPlace !== undefined && profileId !== undefined) {
+      const key = `${startPlace}\u0000${profileId}`;
+      initialPlaceProfileCounts.set(key, (initialPlaceProfileCounts.get(key) ?? 0) + 1);
+    }
+    if (profile?.rest_classes && profileId !== undefined) {
       if (startPlace !== undefined && simfile.places[startPlace] && !placeRestAllowed(simfile.places[startPlace]!.classes, profile.rest_classes)) {
         throw new Error(`actor ${id} starts at place ${startPlace}, which does not allow profile ${profileId} to rest`);
       }
       for (const [index, goal] of (actor.goals ?? []).entries()) {
         const place = simfile.places[goal.at];
-        if (place && !placeRestAllowed(place.classes, profile.rest_classes)) {
+        if (place && !restableByReachable(place.classes, profileId)) {
           throw new Error(`actor ${id} goal ${index} targets place ${goal.at}, which does not allow profile ${profileId} to rest`);
         }
       }
+    }
+  }
+  for (const [key, count] of initialPlaceProfileCounts) {
+    const [placeId, profileId] = key.split("\u0000") as [string, string];
+    const cap = simfile.places[placeId]?.rest_capacity?.[profileId];
+    if (cap !== undefined && count > cap) {
+      throw new Error(`place ${placeId} starts with ${count} actors of profile ${profileId}, exceeding rest_capacity ${cap}`);
     }
   }
 
@@ -47,11 +87,14 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
     const profileId = holderAccessProfile(simfile, cohort);
     const profile = checkProfileRef(profileId, `cohort ${id}`);
     if (cohort.params.speed !== undefined || profile !== undefined) needsNetwork = true;
-    if (profile?.rest_classes) {
+    if (profile?.rest_classes && profileId !== undefined) {
       for (const [anchor, weighted] of Object.entries(cohort.anchors)) {
         for (const placeId of placesOfWeighted(weighted)) {
           const place = simfile.places[placeId];
-          if (place && !placeRestAllowed(place.classes, profile.rest_classes)) {
+          const ok = anchor === cohort.start
+            ? placeRestAllowed(place?.classes, profile.rest_classes)
+            : restableByReachable(place?.classes, profileId);
+          if (place && !ok) {
             throw new Error(`cohort ${id} anchor ${anchor} names place ${placeId}, which does not allow profile ${profileId} to rest`);
           }
         }
@@ -62,7 +105,7 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
           : Object.keys(goal.at);
         for (const placeId of targets) {
           const place = simfile.places[placeId];
-          if (place && !placeRestAllowed(place.classes, profile.rest_classes)) {
+          if (place && !restableByReachable(place.classes, profileId)) {
             throw new Error(`cohort ${id} goal ${index} targets place ${placeId}, which does not allow profile ${profileId} to rest`);
           }
         }

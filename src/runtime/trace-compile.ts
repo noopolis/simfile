@@ -11,6 +11,7 @@ import { DERIVED_WALK, type TravelOption } from "./goal-types.js";
 import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./condition.js";
 import { compileExpression, type CompiledExpression } from "./expression.js";
 import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
+import { planDirectProfileSwitches, type ProfileRestTracker } from "./profile-rest.js";
 
 interface RangeSpec {
   min: number;
@@ -64,6 +65,10 @@ export interface TravelRoute {
   through?: WalkMark[];
   /** Companions in a party that lack a valid route or rest permission and split out if linked. */
   excluded?: readonly string[];
+  /** Previous profile id when this travel starts with a mid-trip profile switch at origin. */
+  switchFrom?: string;
+  /** Transfer place id when this travel is leg 1 of a 2-leg profile switch. */
+  transferTo?: string;
 }
 
 /**
@@ -259,7 +264,8 @@ export const compileRules = (simfile: Simfile): RuleRuntime[] => {
 export const compileRuntime = (
   simfile: Simfile,
   speedOf?: (rider: string) => number | undefined,
-  profileOf: (rider: string) => ResolvedMovementProfile = (rider) => resolveMovementProfile(simfile, rider)
+  profileOf: (rider: string) => ResolvedMovementProfile = (rider) => resolveMovementProfile(simfile, rider),
+  restTracker?: ProfileRestTracker
 ): CompiledTraceRuntime => {
   const variables = parseVariableSpecs(simfile);
 
@@ -331,8 +337,12 @@ export const compileRuntime = (
       return [{ option: { key: id, mode, ticks: declared.ticks }, travel: excluded.length > 0 ? { ...declared, excluded } : declared }];
     }) : [];
     const walk = derived?.(riders, from, to);
-    return walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
+    const direct = walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
       travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;
+    if (!restTracker || !derived || riders.length === 0) return direct;
+    const leaderProfile = profileOf(riders[0]!);
+    const leaderSpeed = speedOf?.(riders[0]!) ?? leaderProfile.speed;
+    return [...direct, ...planDirectProfileSwitches(simfile, restTracker, derived, riders, from, to, leaderProfile, leaderSpeed)];
   };
   return {
     initialPresence: { ...simfile.presence },

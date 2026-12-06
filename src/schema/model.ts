@@ -20,7 +20,7 @@ export { simfileIdentifierSchema } from "./identifier.js";
 export { simfileAccessSchema, simfileAccessSetSchema, simfileWorldSchema, holderGrants, holderAccessClasses, holderAccessProfile, engineGrants, worldAccess, worldParticipants, isEngineReference } from "./access.js";
 export type { AccessHolder, HolderGrants, SimfileAccessSet, SimfileWorld, SimfileWorldAccess, SimfileWorldGrant } from "./access.js";
 export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
-export { simfileGroupsSchema, simfileMovementProfilesSchema, resolveMovementProfile, linkAllowedForProfile, placeRestAllowed, profileFilterKey } from "./profiles.js";
+export { simfileGroupsSchema, simfileMovementProfilesSchema, resolveMovementProfile, resolveProfileById, linkAllowedForProfile, placeRestAllowed, profileFilterKey } from "./profiles.js";
 export type { SimfileGroup, SimfileMovementProfile, ResolvedMovementProfile, GroupSplitMode, GroupRejoinMode } from "./profiles.js";
 
 /** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
@@ -68,7 +68,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 export const simfileEventKinds = [
   "clock.sync", "presence.arrived", "presence.left", "presence.rerouted", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
   "world.message", "world.dm", "world.act", "marker.seen", "goal.met", "goal.late", "goal.missed",
-  "instrument.published", "instrument.answered", "group.split", "group.rejoined"
+  "instrument.published", "instrument.answered", "group.split", "group.rejoined", "profile.switched"
 ] as const;
 
 const simfileEventKindSchema = z.enum(simfileEventKinds);

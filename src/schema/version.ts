@@ -69,8 +69,11 @@ const inspect01 = (raw: Raw): boolean => {
       throw new Error(`navigation.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
   if (isObject(raw.places)) {
     for (const [id, place] of Object.entries(raw.places))
-      if (isObject(place) && Object.hasOwn(place, "classes"))
-        throw new Error(`places.${id}.classes is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+      if (isObject(place)) {
+        for (const key of ["classes", "rest_capacity"] as const)
+          if (Object.hasOwn(place, key))
+            throw new Error(`places.${id}.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+      }
   }
   if (isObject(raw.bodies)) {
     for (const [id, body] of Object.entries(raw.bodies))

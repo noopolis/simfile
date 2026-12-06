@@ -129,6 +129,8 @@ export interface TravelOption {
   key: string;
   mode: string;
   ticks: number;
+  /** Intermediate transfer place when this option begins a multi-leg profile switch. */
+  transferTo?: string;
 }
 
 /** Deep-clones a plain value and freezes every object and array in the copy. */
