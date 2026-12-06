@@ -127,6 +127,8 @@ export interface YieldBodyView {
 
 interface NodeClaim {
   readonly kind: "foot" | "body";
+  readonly inFootTraffic: boolean;
+  readonly fromNode: number;
   readonly id: string;
   readonly profileKey: string;
   readonly priority: number;
@@ -139,20 +141,22 @@ interface NodeClaim {
   readonly holdMargin: number;
 }
 
-const verticalOverlap = (a: NodeClaim, b: NodeClaim): boolean => {
-  const aTop = a.atY + a.height, bTop = b.atY + b.height;
-  return a.atY < bTop && b.atY < aTop;
-};
+const verticalOverlap = (a: { atY: number; height: number }, b: { atY: number; height: number }): boolean =>
+  Math.abs(a.atY - b.atY) < (a.height + b.height) / 2;
 
-const viaCorridor = (world: NavigationWorld, via: NavigationGates | undefined, progress: number): string | undefined => {
-  if (!via || via.length < 2) return undefined;
+const viaSegmentIndex = (via: NavigationGates, progress: number): number => {
   let lo = 0, hi = via.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
     if (via[mid]![0] <= progress) lo = mid + 1;
     else hi = mid;
   }
-  const idx = Math.min(via.length - 1, Math.max(1, lo));
+  return Math.min(via.length - 1, Math.max(1, lo));
+};
+
+const viaCorridor = (world: NavigationWorld, via: NavigationGates | undefined, progress: number): string | undefined => {
+  if (!via || via.length < 2) return undefined;
+  const idx = viaSegmentIndex(via, progress);
   return world.corridorOf(via[idx - 1]![1], via[idx]![1]);
 };
 
@@ -160,6 +164,7 @@ const collectTripClaims = (
   claims: Map<number, NodeClaim[]>,
   world: NavigationWorld,
   kind: "foot" | "body",
+  inFootTraffic: boolean,
   id: string,
   profileKey: string,
   priority: number,
@@ -174,23 +179,25 @@ const collectTripClaims = (
   const curP = trip.progressSteps / trip.totalSteps;
   const nextP = Math.min(1, (trip.progressSteps + footSlices) / trip.totalSteps);
   const eps = 1e-10;
-  const push = (node: number, occupying: boolean, gateStep: number) => {
+  const push = (node: number, fromNode: number, occupying: boolean, gateStep: number) => {
     const list = claims.get(node);
     const holdMargin = Math.min(footSlices * 0.25, Math.max(1, trip.totalSteps * 0.02));
-    const entry: NodeClaim = { kind, id, profileKey, priority, departed, atY: at[1], height, occupying, gateStep, trip, holdMargin };
+    const entry: NodeClaim = { kind, inFootTraffic, fromNode, id, profileKey, priority, departed, atY: at[1], height, occupying, gateStep, trip, holdMargin };
     if (list) list.push(entry);
     else claims.set(node, [entry]);
   };
-  for (let i = 0; i < via.length; i += 1) {
+  const startIdx = Math.max(0, viaSegmentIndex(via, curP) - 1);
+  for (let i = startIdx; i < via.length; i += 1) {
     const [gateP, node] = via[i]!;
+    const fromNode = i > 0 ? via[i - 1]![1] : -1;
     const nodePose = world.nodes[node];
     if (!nodePose) continue;
     const dist = Math.hypot(at[0] - nodePose[0], at[2] - nodePose[2]);
-    if (dist <= radius + 0.5 && Math.abs(at[1] - nodePose[1]) <= height + 0.5) {
-      push(node, true, gateP * trip.totalSteps);
+    if (curP > eps && curP < 1 - eps && dist <= radius + 0.5 && Math.abs(at[1] - nodePose[1]) < (height + 1) / 2) {
+      push(node, fromNode, true, gateP * trip.totalSteps);
     } else if (gateP >= curP - eps && gateP <= nextP + eps && i > 0) {
-      push(node, false, gateP * trip.totalSteps);
-    }
+      push(node, fromNode, false, gateP * trip.totalSteps);
+    } else if (gateP > nextP + eps) break;
   }
 };
 
@@ -201,10 +208,91 @@ const compareWinners = (a: NodeClaim, b: NodeClaim): number =>
   || (a.profileKey < b.profileKey ? -1 : a.profileKey > b.profileKey ? 1 : 0)
   || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+interface LinkMover {
+  readonly id: string;
+  readonly trip: GuidedTrip;
+  readonly segStartP: number;
+  readonly segSpanP: number;
+  readonly posM: number;
+  plannedNextPosM: number;
+  readonly lenM: number;
+  readonly atY: number;
+  readonly height: number;
+  readonly departed: number;
+  readonly priority: number;
+}
+
+const applyProfileLinkSpacing = (
+  world: NavigationWorld,
+  walks: ReadonlyMap<FootJourney, readonly string[]>,
+  transit: ReadonlyMap<string, TransitState>
+): void => {
+  const nodeCount = world.nodes.length;
+  const byLink = new Map<number, { from: number; to: number; length: number; lanes: number; movers: LinkMover[] }>();
+  for (const [walk, riders] of walks) {
+    if (walk.done || walk.inFootTraffic || walk.isCoarse) continue;
+    const via = walk.trip.navigation?.via;
+    if (!via || via.length < 2) continue;
+    const curP = walk.trip.progressSteps / walk.trip.totalSteps;
+    const idx = viaSegmentIndex(via, curP);
+    const from = via[idx - 1]![1], to = via[idx]![1];
+    const info = world.linkInfo(from, to);
+    if (!info) continue;
+    const segStartP = via[idx - 1]![0], segEndP = via[idx]![0];
+    const segSpanP = Math.max(1e-9, segEndP - segStartP);
+    const posM = ((curP - segStartP) / segSpanP) * info.length;
+    const limit = effectiveStopAt(walk.trip) ?? walk.trip.totalSteps;
+    const nextSteps = Math.min(limit, walk.trip.progressSteps + footSlices);
+    const plannedNextPosM = ((nextSteps / walk.trip.totalSteps - segStartP) / segSpanP) * info.length;
+    const actor = riders[0] ?? walk.actorId;
+    const profile = walk.profile;
+    const key = from * nodeCount + to;
+    let bucket = byLink.get(key);
+    if (!bucket) {
+      bucket = { from, to, length: info.length, lanes: info.lanes ?? 1, movers: [] };
+      byLink.set(key, bucket);
+    }
+    bucket.movers.push({
+      id: actor, trip: walk.trip, segStartP, segSpanP, posM, plannedNextPosM,
+      lenM: profile?.size?.[0] ?? profile?.diameter ?? world.feet?.spacing ?? 0.65,
+      atY: walk.pose.at?.[1] ?? 0, height: profile?.size?.[2] ?? 1.7,
+      departed: transit.get(actor)?.departedAt ?? 0, priority: profile?.yieldPriority ?? 0
+    });
+  }
+  for (const bucket of byLink.values()) {
+    if (bucket.movers.length < 2) continue;
+    bucket.movers.sort((a, b) =>
+      b.posM - a.posM || a.departed - b.departed || b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const placed: LinkMover[] = [];
+    for (const mover of bucket.movers) {
+      let seen = 0;
+      let ahead: LinkMover | undefined;
+      for (let i = placed.length - 1; i >= 0; i -= 1) {
+        if (!verticalOverlap(placed[i]!, mover)) continue;
+        seen += 1;
+        if (seen === bucket.lanes) { ahead = placed[i]!; break; }
+      }
+      if (ahead) {
+        const minGap = (ahead.lenM + mover.lenM) * 0.5 + 0.5;
+        const maxPosM = ahead.plannedNextPosM - minGap;
+        if (mover.plannedNextPosM > maxPosM) {
+          const clampedPosM = Math.max(mover.posM, maxPosM);
+          const stopP = mover.segStartP + (clampedPosM / bucket.length) * mover.segSpanP;
+          const stopStep = Math.max(mover.trip.progressSteps, stopP * mover.trip.totalSteps);
+          if (mover.trip.yieldStopAt === undefined || stopStep < mover.trip.yieldStopAt) {
+            mover.trip.yieldStopAt = stopStep;
+          }
+          mover.plannedNextPosM = clampedPosM;
+        }
+      }
+      placed.push(mover);
+    }
+  }
+};
+
 /**
- * Resolves cross-profile right-of-way at shared navigation nodes across all active
- * `FootJourney` movers and `ClearanceWorld` bodies. Lower-priority approaching movers
- * hold short of the shared node while higher-priority or already-occupying movers clear it.
+ * Resolves shared-node right-of-way (cross-profile and same-profile for non-FootTraffic movers)
+ * and longitudinal following-distance queuing along directed links for all non-FootTraffic profiles.
  */
 export const applySharedNodeYielding = (
   world: NavigationWorld,
@@ -218,7 +306,7 @@ export const applySharedNodeYielding = (
 
   const claims = new Map<number, NodeClaim[]>();
   for (const [walk, riders] of walks) {
-    if (walk.done) continue;
+    if (walk.done || walk.isCoarse) continue;
     const actor = riders[0] ?? walk.actorId;
     const at = walk.pose.at;
     if (!at) continue;
@@ -226,31 +314,32 @@ export const applySharedNodeYielding = (
     const radius = (profile?.diameter ?? world.feet?.spacing ?? 0.65) * 0.5;
     const height = profile?.size?.[2] ?? 1.7;
     const departed = transit.get(actor)?.departedAt ?? 0;
-    collectTripClaims(claims, world, "foot", actor, profile?.id ?? "__foot", profile?.yieldPriority ?? 0, departed, at, radius, height, walk.trip);
+    collectTripClaims(claims, world, "foot", walk.inFootTraffic, actor, profile?.id ?? "__foot", profile?.yieldPriority ?? 0, departed, at, radius, height, walk.trip);
   }
   for (const body of bodies) {
     const radius = Math.max(body.size[0], body.size[1]) * 0.5;
-    collectTripClaims(claims, world, "body", body.id, body.profile ?? "__body", body.yieldPriority, body.departed, body.at, radius, body.size[2], body.trip);
+    collectTripClaims(claims, world, "body", false, body.id, body.profile ?? "__body", body.yieldPriority, body.departed, body.at, radius, body.size[2], body.trip);
   }
-
   for (const list of claims.values()) {
-    if (list.length < 2) continue;
-    const firstKey = list[0]!.profileKey;
-    const firstKind = list[0]!.kind;
-    if (list.every((c) => c.profileKey === firstKey && c.kind === firstKind)) continue;
+    if (list.length < 2 || list.every((c) => c.inFootTraffic)) continue;
     list.sort(compareWinners);
-    const winner = list[0]!;
-    for (let i = 1; i < list.length; i += 1) {
-      const loser = list[i]!;
-      if (loser.occupying) continue;
-      if (loser.profileKey === winner.profileKey && loser.kind === winner.kind) continue;
-      if (!verticalOverlap(winner, loser)) continue;
-      const stopStep = Math.max(loser.trip.progressSteps, loser.gateStep - loser.holdMargin);
-      if (loser.trip.yieldStopAt === undefined || stopStep < loser.trip.yieldStopAt) {
-        loser.trip.yieldStopAt = stopStep;
+    const winners: NodeClaim[] = [];
+    const seenBands = new Set<string>();
+    for (const claim of list) {
+      const blocked = !claim.occupying && winners.some((w) =>
+        !(w.inFootTraffic && claim.inFootTraffic)
+        && !(w.profileKey === claim.profileKey && w.kind === claim.kind && w.fromNode === claim.fromNode)
+        && verticalOverlap(w, claim));
+      if (!blocked) {
+        const band = `${claim.atY}|${claim.height}|${claim.inFootTraffic ? 1 : 0}|${claim.occupying ? 1 : 0}|${claim.profileKey}|${claim.kind}|${claim.fromNode}`;
+        if (!seenBands.has(band)) { seenBands.add(band); winners.push(claim); }
+        continue;
       }
+      const stopStep = Math.max(claim.trip.progressSteps, claim.gateStep - claim.holdMargin);
+      if (claim.trip.yieldStopAt === undefined || stopStep < claim.trip.yieldStopAt) claim.trip.yieldStopAt = stopStep;
     }
   }
+  applyProfileLinkSpacing(world, walks, transit);
 };
 
 const sortedCounts = (counts: Map<string, number>): Record<string, number> =>

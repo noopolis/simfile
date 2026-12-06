@@ -158,6 +158,13 @@ export class FootJourney {
   }
   get progress(): number { return reported(this.trip); }
   get done(): boolean { return this.trip.progressSteps === this.trip.totalSteps; }
+  get inFootTraffic(): boolean { return this.account !== undefined; }
+  get isCoarse(): boolean {
+    const crowd = this.world.crowdDetail;
+    if (!crowd || this.account || !crowd.isMember(this.actor)) return false;
+    const at = footPosition(this.trip.path, this.trip.progressSteps / this.trip.totalSteps);
+    return !crowd.isObservedPoint(this.actor, at);
+  }
   get remaining(): number { return (this.trip.totalSteps - this.trip.progressSteps) / footSlices; }
   get pose(): FootPose {
     const t = this.trip;

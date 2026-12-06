@@ -309,7 +309,7 @@ export class PlannerGraphCache {
     for (const link of this.links) {
       if (link.section !== undefined && state.closedSet.has(link.section)) continue;
       if (!linkAllowedForProfile(link.classes, this.positions[link.from]![1], this.positions[link.to]![1], classes, altitude)) continue;
-      const wait = this.openings.linkWaitTicks(link.from, link.section, link.classes, classes);
+      const wait = this.openings.linkWaitTicks(link.from, link.section, classes);
       adj[link.from]!.push([link.to, link.length, wait]);
     }
     state.adjGraphsByProfile.set(filterKey, adj);

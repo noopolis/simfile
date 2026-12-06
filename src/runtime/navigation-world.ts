@@ -158,11 +158,14 @@ export class NavigationWorld {
     return this.outgoing[from]?.get(to)?.section ?? `${from}>${to}`;
   }
 
-  private openingApplies(opening: NavigationOpening, moverClasses?: ReadonlySet<string>, linkClasses?: readonly string[]): boolean {
+  linkInfo(from: number, to: number): { length: number; lanes?: number } | undefined {
+    const link = this.outgoing[from]?.get(to);
+    return link && { length: link.length, lanes: link.lanes };
+  }
+
+  private openingApplies(opening: NavigationOpening, moverClasses?: ReadonlySet<string>): boolean {
     if (!opening.classes || opening.classes.length === 0) return true;
-    if (moverClasses && opening.classes.some((cls) => moverClasses.has(cls))) return true;
-    if (linkClasses && opening.classes.some((cls) => linkClasses.includes(cls))) return true;
-    return false;
+    return !!moverClasses && opening.classes.some((cls) => moverClasses.has(cls));
   }
 
   private openingOpenAt(opening: NavigationOpening, tick: number): boolean {
@@ -177,10 +180,10 @@ export class NavigationWorld {
     return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
   }
 
-  private sectionOpeningClosed(section: string, linkClasses: readonly string[] | undefined, tick: number, moverClasses?: ReadonlySet<string>): boolean {
+  private sectionOpeningClosed(section: string, tick: number, moverClasses?: ReadonlySet<string>): boolean {
     const list = this.openingsBySection.get(section);
     if (!list) return false;
-    return list.some((opening) => this.openingApplies(opening, moverClasses, linkClasses) && !this.openingOpenAt(opening, tick));
+    return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
   }
 
   /**
@@ -202,7 +205,7 @@ export class NavigationWorld {
         const nextNode = via[i + 1]![1];
         const prevSection = i > 0 ? this.outgoing[via[i - 1]![1]]?.get(node)?.section : undefined;
         const link = this.outgoing[node]?.get(nextNode);
-        if (link?.section && link.section !== prevSection && this.sectionOpeningClosed(link.section, link.classes, tick, moverClasses)) {
+        if (link?.section && link.section !== prevSection && this.sectionOpeningClosed(link.section, tick, moverClasses)) {
           return Math.max(progressSteps, gateProgress * totalSteps);
         }
       }

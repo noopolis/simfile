@@ -9,13 +9,10 @@ export const expectedOpeningWaitTicks = (opening: NavigationOpening): number => 
 
 const openingApplies = (
   opening: NavigationOpening,
-  moverClasses?: ReadonlySet<string>,
-  linkClasses?: readonly string[]
+  moverClasses?: ReadonlySet<string>
 ): boolean => {
   if (!opening.classes || opening.classes.length === 0) return true;
-  if (moverClasses && opening.classes.some((cls) => moverClasses.has(cls))) return true;
-  if (linkClasses && opening.classes.some((cls) => linkClasses.includes(cls))) return true;
-  return false;
+  return !!moverClasses && opening.classes.some((cls) => moverClasses.has(cls));
 };
 
 /** Pre-indexed timed openings for fast per-link expected wait lookup in route planning. */
@@ -40,11 +37,10 @@ export class OpeningDelayIndex {
     }
   }
 
-  /** Expected wait in ticks incurred when traversing a directed link into `to` (with optional `section` and `linkClasses`). */
+  /** Expected wait in ticks incurred when traversing a directed link from `from` (with optional `section`). */
   linkWaitTicks(
     from: number,
     section: string | undefined,
-    linkClasses: readonly string[] | undefined,
     moverClasses?: ReadonlySet<string>
   ): number {
     if (!this.hasOpenings) return 0;
@@ -52,14 +48,14 @@ export class OpeningDelayIndex {
     const nodeList = this.byNode.get(from);
     if (nodeList) {
       for (const opening of nodeList) {
-        if (openingApplies(opening, moverClasses, linkClasses)) wait += expectedOpeningWaitTicks(opening);
+        if (openingApplies(opening, moverClasses)) wait += expectedOpeningWaitTicks(opening);
       }
     }
     if (section !== undefined) {
       const sectionList = this.bySection.get(section);
       if (sectionList) {
         for (const opening of sectionList) {
-          if (openingApplies(opening, moverClasses, linkClasses)) wait += expectedOpeningWaitTicks(opening);
+          if (openingApplies(opening, moverClasses)) wait += expectedOpeningWaitTicks(opening);
         }
       }
     }
