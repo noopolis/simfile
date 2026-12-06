@@ -213,4 +213,150 @@ world: { id: town }
     assert.throws(() => parseSimfileSource(world01.replace("actors:", "access: {}\nactors:")), /access is a 0\.2 key/u);
     assert.throws(() => parseSimfileSource(world01.replace("  bo:\n", "  bo:\n    senses: [sense:here]\n")), /actors\.bo\.senses is a 0\.2 key/u);
   });
+
+  it("migrates whole-actor YAML aliases without corrupting ranges or leaking world grants", () => {
+    const sharedActor = `simfile_version: "0.1"
+name: aliased-actors
+clock: { seed: aliased, tick: 1s }
+places: { home: {}, work: {} }
+presence: { gaius: home, livia: home }
+policies:
+  commuter: { kind: goal_seeker }
+routes:
+  home-work: { from: home, to: work, travel_ticks: 3 }
+actors:
+  gaius: &base { policy: commuter, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:01" }] }
+  livia: *base
+`;
+    const migrated = migrateSimfileSource(sharedActor);
+    assert.equal(migrated.changed, true);
+    assert.doesNotMatch(migrated.text, /\]s:/u);
+    const before = parseSimfileSource(sharedActor);
+    const after = parseSimfileSource(migrated.text);
+    assert.deepEqual(withoutVersion(after.simfile), withoutVersion(before.simfile));
+
+    // When only one aliased holder receives a world grant, materialize the diverging alias without leaking it.
+    const divergingOnAlias = `${sharedActor}world:
+  id: rome
+  grants:
+    livia: { entity: entity:livia, senses: [sense:forum] }
+`;
+    const migratedAlias = migrateSimfileSource(divergingOnAlias);
+    assert.deepEqual(
+      withoutVersion(parseSimfileSource(migratedAlias.text).simfile),
+      withoutVersion(parseSimfileSource(divergingOnAlias).simfile)
+    );
+    assert.equal(parseSimfileSource(migratedAlias.text).simfile.actors!.gaius!.entity, undefined);
+    assert.equal(parseSimfileSource(migratedAlias.text).simfile.actors!.livia!.entity, "entity:livia");
+
+    const divergingOnOwner = `${sharedActor}world:
+  id: rome
+  grants:
+    gaius: { entity: entity:gaius, senses: [sense:forum] }
+`;
+    const migratedOwner = migrateSimfileSource(divergingOnOwner);
+    assert.deepEqual(
+      withoutVersion(parseSimfileSource(migratedOwner.text).simfile),
+      withoutVersion(parseSimfileSource(divergingOnOwner).simfile)
+    );
+    assert.equal(parseSimfileSource(migratedOwner.text).simfile.actors!.gaius!.entity, "entity:gaius");
+    assert.equal(parseSimfileSource(migratedOwner.text).simfile.actors!.livia!.entity, undefined);
+
+    // An anchored grants block inside an anchored actor does not double-count anchor uses.
+    const nestedAnchor = sharedActor.replace("grants: {", "grants: &g {");
+    const migratedNested = migrateSimfileSource(nestedAnchor);
+    assert.deepEqual(
+      withoutVersion(parseSimfileSource(migratedNested.text).simfile),
+      withoutVersion(parseSimfileSource(nestedAnchor).simfile)
+    );
+  });
+
+  it("migrates empty block-style actor grants to a valid empty actor map instead of null", () => {
+    const emptyBlock = `simfile_version: "0.1"
+name: empty-grants
+clock: { seed: empty-grants, tick: 1s }
+places: { home: {} }
+presence: { livia: home }
+actors:
+  livia:
+    grants: {}
+`;
+    const { text } = migrateSimfileSource(emptyBlock);
+    assert.match(text, /livia: \{\}/u);
+    const after = parseSimfileSource(text).simfile;
+    assert.deepEqual(after.actors!.livia, {});
+    assert.deepEqual(withoutVersion(after), withoutVersion(parseSimfileSource(emptyBlock).simfile));
+
+    const emptyAnchored = `simfile_version: "0.1"
+name: empty-anchored
+clock: { seed: empty-anchored, tick: 1s }
+places: { home: {} }
+presence: { gaius: home, livia: home }
+actors:
+  gaius: &base
+    grants: {}
+  livia: *base
+`;
+    const anchoredResult = migrateSimfileSource(emptyAnchored);
+    assert.deepEqual(
+      withoutVersion(parseSimfileSource(anchoredResult.text).simfile),
+      withoutVersion(parseSimfileSource(emptyAnchored).simfile)
+    );
+  });
+
+  it("preserves comments inside a rewritten block grants map", () => {
+    const commented = `simfile_version: "0.1"
+name: comments
+clock: { seed: comments, tick: 1s }
+places: { home: {}, work: {} }
+presence: { cy: home }
+policies:
+  commuter: { kind: goal_seeker }
+routes:
+  home-work: { from: home, to: work, travel_ticks: 3 }
+actors:
+  cy:
+    policy: commuter
+    grants: # actor permissions
+      # read schedule and place
+      senses:
+        # agenda comes first
+        - sense:agenda
+        - sense:here
+      # allowed to move
+      affordances: [affordance:go] # travel act
+    goals: [{ at: work, by: "00:01" }]
+`;
+    const { text } = migrateSimfileSource(commented);
+    assert.match(text, /# actor permissions/u);
+    assert.match(text, /# read schedule and place/u);
+    assert.match(text, /# agenda comes first/u);
+    assert.match(text, /# allowed to move/u);
+    assert.match(text, /# travel act/u);
+    assert.deepEqual(
+      withoutVersion(parseSimfileSource(text).simfile),
+      withoutVersion(parseSimfileSource(commented).simfile)
+    );
+  });
+
+  it("refuses 0.1 world.grants that name engine-reserved senses or affordances instead of dropping them", () => {
+    for (const [field, reference] of [
+      ["senses", "sense:here"],
+      ["senses", "sense:agenda"],
+      ["affordances", "affordance:go"]
+    ] as const) {
+      const source = `simfile_version: "0.1"
+name: reserved-world
+clock: { seed: reserved-world, tick: 1s }
+world:
+  id: studio
+  grants:
+    tester:
+      entity: entity:tester
+      ${field}: [${reference}]
+`;
+      assert.throws(() => parseSimfileSource(source), /reserved for the goal engine/u, reference);
+      assert.throws(() => migrateSimfileSource(source), /reserved for the goal engine/u, reference);
+    }
+  });
 });

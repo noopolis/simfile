@@ -65,16 +65,16 @@ describe("one permission place", () => {
     assert.deepEqual(worldAccess(simfile)!.grants.ana!.affordances, ["affordance:wave"]);
   });
 
-  it("refuses every other place a grant could be written", () => {
+  it("refuses every other place a grant could be written, with migration guidance on 0.1 grants keys", () => {
     const valid = world();
     assert.doesNotThrow(() => parseSimfileSource(valid));
-    for (const [label, source] of [
-      ["world.grants", valid.replace("  id: studio\n", "  id: studio\n  grants: { analyst: { entity: entity:analyst } }\n")],
-      ["actor grants", valid.replace("cy: { policy: commuter, access: commuter,", "cy: { policy: commuter, grants: { senses: [sense:here] },")],
-      ["cohort grants", valid.replace("residents: { count: 3, policy: commuter, access: commuter,", "residents: { count: 3, policy: commuter, grants: { senses: [sense:here] },")],
-      ["top-level grants", `${valid}grants: {}\n`],
-      ["an unknown access key", valid.replace("affordances: [affordance:go] }\ncohorts", "affordances: [affordance:go], entity: entity:x }\ncohorts")]
-    ] as const) assert.throws(() => parseSimfileSource(source), /Unrecognized key/u, label);
+    for (const [label, source, pattern] of [
+      ["world.grants", valid.replace("  id: studio\n", "  id: studio\n  grants: { analyst: { entity: entity:analyst } }\n"), /world\.grants.*0\.2.*actors.*access.*simfile migrate/u],
+      ["actor grants", valid.replace("cy: { policy: commuter, access: commuter,", "cy: { policy: commuter, grants: { senses: [sense:here] },"), /actors\.cy\.grants.*0\.2.*actors.*access.*simfile migrate/u],
+      ["cohort grants", valid.replace("residents: { count: 3, policy: commuter, access: commuter,", "residents: { count: 3, policy: commuter, grants: { senses: [sense:here] },"), /cohorts\.residents\.grants.*0\.2.*actors.*access.*simfile migrate/u],
+      ["top-level grants", `${valid}grants: {}\n`, /Unrecognized key/u],
+      ["an unknown access key", valid.replace("affordances: [affordance:go] }\ncohorts", "affordances: [affordance:go], entity: entity:x }\ncohorts"), /Unrecognized key/u]
+    ] as const) assert.throws(() => parseSimfileSource(source), pattern, label);
   });
 
   it("checks names, entities and where world-surface grants may go", () => {
@@ -91,5 +91,54 @@ describe("one permission place", () => {
     for (const [source, message] of refused.slice(0, -1)) assert.throws(() => parseSimfileSource(source), message);
     // Inline senses add to an access set, so repeating one is harmless.
     assert.doesNotThrow(() => parseSimfileSource(refused.at(-1)![0]));
+  });
+
+  it("refuses an unused access set with an undeclared instrument or world-surface reference", () => {
+    const withUnusedInstrument = world().replace(
+      "access:\n",
+      "access:\n  unused: { senses: [sense:instrument/missing] }\n"
+    );
+    assert.throws(
+      () => parseSimfileSource(withUnusedInstrument),
+      /access set unused grants sense:instrument\/missing, but no instrument missing is declared/u
+    );
+    const noWorld = `simfile_version: "0.2"
+name: no-world
+clock: { seed: no-world, tick: 1m }
+places: { home: {} }
+access:
+  unused: { senses: [sense:phantom] }
+`;
+    assert.throws(
+      () => parseSimfileSource(noWorld),
+      /access set unused holds sense:phantom, a world-surface resource, but the world declares no id/u
+    );
+    assert.throws(
+      () => parseSimfileSource(noWorld.replace("senses: [sense:phantom]", "affordances: [affordance:phantom]")),
+      /access set unused holds affordance:phantom, a world-surface resource, but the world declares no id/u
+    );
+  });
+
+  it("warns when a seat-only agent holds engine grants like sense:here or affordance:go", () => {
+    const seatedWithInline = world().replace(
+      "analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }",
+      "analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream, sense:here], affordances: [affordance:go] }"
+    );
+    const { warnings: inlineWarnings } = parseSimfileSource(seatedWithInline);
+    assert.ok(
+      inlineWarnings.some((warning) => /actor "analyst".*sense:here.*affordance:go/u.test(warning)),
+      `expected seat-only warning, got: ${JSON.stringify(inlineWarnings)}`
+    );
+    const seatedWithSet = world().replace(
+      "analyst: { policy: agent, entity: entity:analyst, senses: [sense:dream] }",
+      "analyst: { policy: agent, access: commuter, entity: entity:analyst, senses: [sense:dream] }"
+    );
+    const { warnings: setWarnings } = parseSimfileSource(seatedWithSet);
+    assert.ok(
+      setWarnings.some((warning) => /actor "analyst".*sense:here.*affordance:go/u.test(warning)),
+      `expected seat-only warning via access set, got: ${JSON.stringify(setWarnings)}`
+    );
+    // An agent with a presence is an engine actor and gets no seat-only warning.
+    assert.deepEqual(parseSimfileSource(world()).warnings, []);
   });
 });

@@ -184,7 +184,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   validateNavigation(simfile);
   const warnings: string[] = [];
   const placeIds = new Set(Object.keys(simfile.places));
-  validateAccess(simfile);
+  warnings.push(...validateAccess(simfile));
   validateWalking(simfile, warnings);
   warnings.push(...validateGoals(simfile));
   warnings.push(...validateCohorts(simfile));

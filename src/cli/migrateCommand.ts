@@ -1,6 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-import { CURRENT_SIMFILE_VERSION, migrateSimfileSource } from "../schema/index.js";
+import {
+  CURRENT_SIMFILE_VERSION,
+  migrateSimfileSource,
+  parseSimfileSource,
+  readSimfileFiles,
+  type ParseSimfileResult
+} from "../schema/index.js";
+import { deepEqual } from "../schema/version.js";
 import { formatCliError, simfileCliUsage } from "./cliShared.js";
 
 /**
@@ -18,7 +25,9 @@ export const runMigrateCommand = async (argv: readonly string[]): Promise<number
   }
   const path = rest[0]!;
   try {
-    const migrated = migrateSimfileSource(await readFile(path, "utf8"), { path });
+    const source = await readFile(path, "utf8");
+    const files = await readSimfileFiles(path, source).catch(() => undefined);
+    const migrated = migrateSimfileSource(source, { path, files });
     if (!migrated.changed) {
       process.stdout.write(`${path} is already simfile_version "${CURRENT_SIMFILE_VERSION}"\n`);
       return 0;
@@ -26,6 +35,14 @@ export const runMigrateCommand = async (argv: readonly string[]): Promise<number
     if (check) {
       process.stderr.write(`${path} is simfile_version "${migrated.from}"; run simfile migrate ${path}\n`);
       return 1;
+    }
+    let before: ParseSimfileResult | undefined;
+    try { before = parseSimfileSource(source, { path, files }); } catch { before = undefined; }
+    if (before !== undefined) {
+      const after = parseSimfileSource(migrated.text, { path, files });
+      if (!deepEqual({ ...after.simfile, simfile_version: undefined }, { ...before.simfile, simfile_version: undefined })) {
+        throw new Error("migration verification failed: rewritten 0.2 model does not match the lowered 0.1 model");
+      }
     }
     await writeFile(path, migrated.text, "utf8");
     process.stdout.write(`migrated ${path} from "${migrated.from}" to "${CURRENT_SIMFILE_VERSION}"\n`);

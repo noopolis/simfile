@@ -19,15 +19,19 @@ lowering them to 0.2.
   (actors with an `entity`, holding their world-surface references, as the
   world server binds them) and `isEngineActor` (a mechanical policy, or an
   agent with a presence).
-- `access-semantic.ts` refuses unknown access names, a world-surface
+- `access-semantic.ts` checks unused access sets for undeclared instrument or
+  world-surface references, refuses unknown access names, a world-surface
   reference on an actor without an entity or on a cohort, and an entity in a
-  world with no id.
+  world with no id, and warns when a seat-only agent holds engine grants.
 - `version.ts` lowers a 0.1 document to 0.2 (one plan, applied to parsed data
   by `parse.ts` and written into the source by `simfile migrate`), refuses
-  0.2 keys in a 0.1 file, and owns `migrateSimfileSource`. The versions
-  themselves (`SIMFILE_VERSIONS`) live in `model.ts`.
-- `version-text.ts` writes a migration plan into the source text, so only the
-  keys that change are rewritten and comments and layout stay.
+  0.2 keys in a 0.1 file, guides 0.2 files away from removed `grants` keys,
+  refuses 0.1 `world.grants` naming engine-reserved references, and owns
+  `migrateSimfileSource` (re-parsing and verifying model parity before returning).
+  The versions themselves (`SIMFILE_VERSIONS`) live in `model.ts`.
+- `version-text.ts` writes a migration plan into the source text without
+  overlapping edits, handling aliased holders, empty block grants, and comments
+  inside rewritten `grants` blocks.
 - `goals.ts` holds the goal record, the goal engine's senses (`sense:agenda`,
   `sense:here`, `sense:instrument/<id>`) and affordance (`affordance:go`), and
   `policies` with the one built-in kind, `goal_seeker`, and its closed

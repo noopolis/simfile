@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -49,5 +49,43 @@ describe("simfile migrate", () => {
     assert.equal(await runCli(["migrate"]), 1);
     assert.equal(await runCli(["migrate", "Simfile", "--write"]), 1);
     assert.equal(await runCli(["migrate", path.join(tmpdir(), "no-such-simfile")]), 1);
+  });
+
+  it("migrates a whole-actor alias cleanly and refuses to write when migration fails", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "simfile-migrate-alias-"));
+    try {
+      const simfile = path.join(dir, "Simfile");
+      const source = `simfile_version: "0.1"
+name: alias-cli
+clock: { seed: alias-cli, tick: 1s }
+places: { home: {}, work: {} }
+presence: { gaius: home, livia: home }
+policies:
+  commuter: { kind: goal_seeker }
+routes:
+  home-work: { from: home, to: work, travel_ticks: 3 }
+actors:
+  gaius: &base { policy: commuter, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:01" }] }
+  livia: *base
+`;
+      await writeFile(simfile, source, "utf8");
+      assert.equal(await runCli(["migrate", simfile]), 0);
+      assert.equal(await runCli(["validate", simfile]), 0);
+
+      const unmigratable = path.join(dir, "BadSimfile");
+      const badSource = `simfile_version: "0.1"
+name: reserved-world
+clock: { seed: reserved-world, tick: 1s }
+world:
+  id: studio
+  grants:
+    tester: { entity: entity:tester, senses: [sense:here] }
+`;
+      await writeFile(unmigratable, badSource, "utf8");
+      assert.equal(await runCli(["migrate", unmigratable]), 1);
+      assert.equal(await readFile(unmigratable, "utf8"), badSource);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
