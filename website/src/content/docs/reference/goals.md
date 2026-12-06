@@ -1,6 +1,6 @@
 ---
 title: Actors and Goals
-description: Actors that hold goals, their rules of thumb, the goal_seeker policy, senses, notices, the go act and route planners.
+description: Actors that hold goals, their rules of thumb, the goal_seeker policy, senses, notices, the go act, route planners, cohorts and ledger detail.
 ---
 
 An actor can hold **goals**: a place and a time, such as "at the works by 09:00".
@@ -380,3 +380,101 @@ does not go where the go goes by the way it names, is refused at its tick
 `lookup_mismatch`. A lookup holds until two snapshots later; a go citing an
 older one still moves, without the cause, and its result says
 `lookup_expired`.
+
+## Cohorts
+
+A **cohort** is a group with a count. Each member is drawn from the run seed,
+so no member is written in the file and five thousand people are a dozen
+lines.
+
+```yaml
+cohorts:
+  residents:
+    count: 5000
+    policy: commuter
+    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+    params:
+      walk_speed: { uniform: [1.1, 1.7] }
+      margin: { uniform: [10s, 60s] }
+    anchors:
+      home: [oak, elm, rose, mill]
+      work: { works: 3, library: 1, cafe: 1, market: 2 }
+    goals:
+      - { at: work, by: { uniform: ["07:30", "09:30"] }, late: 10m, stay: { normal: [8h, 30m] } }
+      - { at: home, not_before: { uniform: ["16:30", "18:30"] } }
+```
+
+| Key | Value |
+| --- | --- |
+| `count` | How many members, 1 to 100,000. |
+| `seed` | The name of its draw streams; defaults to the cohort id. Two cohorts may not share one. |
+| `policy` | A mechanical policy from `policies`; never `agent`. |
+| `start` | The anchor each member is at on day 0; defaults to the first anchor. |
+| `grants` | The senses and affordances every member holds, checked against the policy like an actor's. |
+| `params` | The policy's own parameters, each drawn once per member. |
+| `anchors` | Named places, as a list (equal weights) or a weight per place, drawn once per member. An anchor may not share a place's id. |
+| `goals` | Goals every member holds. `at` is a place, an anchor (each member's own) or weighted places drawn per day; `by`, `not_before` and `stay` may be distributions, drawn per member per day. |
+
+**Members** are `<cohort>.<index>`, from 0: `residents.1432`. The dot is
+outside the identifier grammar, so a member id never collides with a named
+actor; `event:` filters take it as `actor:`, and a presence id of that form is
+refused. Members come after named actors, by cohort id then index.
+
+**Values.** A drawn value is fixed, or `uniform: [low, high]`,
+`normal: [mean, spread]` or `exponential: mean`, read in the field's own form:
+durations for `margin` and `stay`, times of day for `by` and `not_before`
+(a normal's spread is a duration), numbers for `walk_speed` and `learn`. Each
+draw is clamped to its field's bounds: margins and stays at least 0,
+`walk_speed` 0.3 to 3 m/s, `learn` 0 to 1, times within the day.
+
+**Parameters.** `goal_seeker` takes `margin` (a margin fixed for the member,
+replacing the policy's), `walk_speed` and `learn`. Any other parameter is
+refused.
+
+**Draws.** Setup draws key `SHA-256(run_seed:<kind>:<cohort seed>:<index>:<key>)`
+(kinds `param` and `anchor`); a member's goal draws key
+`SHA-256(run_seed:goal:<cohort seed>:<index>:<goal>:<day>:<key>)`. Each
+member's draws depend only on its index, so growing a cohort keeps its first
+members, and adding a cohort changes no other draw.
+
+**At rest.** A member holds no presence, transit or foot state until it sets
+out, and none again once it arrives: it goes indoors at the place's point
+and keeps no spot on the street. It is woken only when something is due for
+it (an opening, a give-up, a new day, a decision time it asked for, a planner
+snapshot it is wired to, an arrival) or while it travels, so idle members
+cost nothing per tick. Samples list named people in `occupancy` and carry the
+crowd as counts: `crowd.at` (members at rest by place) and `crowd.travelling`.
+
+## Ledger detail
+
+Every event exists in the run, and rules, generators and probes see every
+one, with the same id, whatever is recorded. Each event goes to one stream,
+chosen when its trip sets out and the same in every setting:
+
+- `world`: everything that is not a crowd member's travel, and every
+  **recorded** crowd trip, whole (lookup, departure, boardings, arrival, goal
+  outcome).
+- `cohort:<id>`: every other crowd trip of that cohort.
+
+A crowd trip is recorded when, as it sets out, its origin or destination is
+a place where a named person is, or is travelling to or from, or any of its
+events could match an `event:` atom of a rule, generator or probe. A member's
+goal outcome with no trip under way (met where it stands, or missed at home)
+is judged the same way on its place. An atom that names a member event kind
+with no `actor`, `target` or `scope` records every crowd trip; validation
+warns about it.
+
+Each stream numbers its own events from 1: `world` keeps
+`simfile:<run>:<seq>`, others are `simfile:<run>:<stream>:<seq>`.
+`navigation.trip_detail` (or `--trip-detail`, or `tripDetail` in the
+browser) decides what is written:
+
+- `crowd` (default): `world` is written and cohort streams are withheld. The
+  crowd shows as counts.
+- `everyone`: every stream is written.
+
+So the `world` stream is byte-identical under both, a withheld stream is
+absent as a whole, never gapped, and nothing written cites it. The run
+manifest declares each withheld stream with its last seq, the sha256 of its
+canonical JSONL and the recipe to recompute it; a recompute with
+`--trip-detail everyone` must match both.

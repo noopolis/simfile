@@ -37,6 +37,7 @@ clock:
 | `actors` | no | Map of actor ID to its walking speed, policy, grants and goals. See [actors and goals](/reference/goals). |
 | `policies` | no | Map of policy ID to a built-in policy (`goal_seeker`). See [actors and goals](/reference/goals#the-goal_seeker-policy). |
 | `instruments` | no | Map of instrument ID to a world service actors read as a sense (`route_planner`). See [route planners](/reference/goals#route-planners). |
+| `cohorts` | no | Map of cohort ID to a group with a count, drawn from the seed: no member is written in the file. See [cohorts](/reference/goals#cohorts). |
 | `variables` | no | Map of variable ID to variable record; defaults to `{}`. |
 | `generators` | no | Map of generator ID to generator record; defaults to `{}`. |
 | `rules` | no | Map of rule ID to rule record; defaults to `{}`. |

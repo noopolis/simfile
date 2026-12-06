@@ -26,6 +26,15 @@ This folder owns the public Simfile v0.1 validation surface.
   node it stands at in a place (its `foot_places` spot, its `foot_starts` spot at
   its starting place, else the place's `at`). The runtime derives walks from it.
 - `world-grants.ts` holds the `world` id and participant grant schemas.
+- `cohorts.ts` holds top-level `cohorts` (count, seed, policy, start anchor,
+  grants, `params` checked against the policy's bounded parameter schema,
+  anchors, goals with spreads), the drawn-value forms, `trip_detail` values and
+  member ids (`<cohort>.<index>`, `parseMemberId`).
+- `cohorts-semantic.ts` checks cohorts against policies, places, anchors and
+  instruments, refuses member-shaped presence ids and shared seeds, and warns
+  about an unfiltered `event:` atom that would record every crowd trip.
+- `event-atoms.ts` lists every `event:` atom rules, generators and probes react
+  to, and the event kinds a crowd member's travel can mint.
 
 Optional `bodies` start at a named place with `size` [length, width, height]
 and `at` [x, y, z, heading in radians]. A route's `clearance` maps the leading

@@ -22,3 +22,7 @@ credentials.
   `spawnfile-development-setup.ts`.
 - `spawnfile-composed-smoke.ts` must prove the selected endpoint is local via
   `spawnfile-local-endpoint.ts` before it starts the built Simfile CLI.
+- `cohort-benchmark.ts` measures a full simulated day of the cohort benchmark
+  world through the CLI writer and `simfile/browser`, each in a fresh process,
+  and prints one JSON row per run; its run directories live under ignored
+  `.simfile-dev/cohort-benchmark/` and are removed after.

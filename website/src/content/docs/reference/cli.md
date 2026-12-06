@@ -11,6 +11,7 @@ simfile run <path> [--view] [--out <dir>] [--seed <seed>] [--run-id <id>]
 simfile run <path> --local --ticks <n> [--out <dir>] [--seed <seed>]
   [--run-id <id>] [--acts <path>] [--clock <iso>]
   [--moltnet-artifact transcript|delivery]
+  [--trip-detail crowd|everyone]
   [--spawnfile-report <path>|<json>]
 simfile observe <run-dir> [--json]
 simfile view --state <path>
@@ -100,6 +101,7 @@ example:composed -- --context <local-docker-context>`.
 | `--acts <path>` | local only | JSON array of queued `variable:set` and `affordance:go` world acts. |
 | `--clock <iso>` | local only | Deterministic override for the wall-clock instant used to create the run record. |
 | `--moltnet-artifact <kind>` | local only | Add a harness-derived `transcript` or `delivery` artifact. |
+| `--trip-detail <detail>` | local only | `crowd` or `everyone`: overrides `navigation.trip_detail`, how much of a cohort's travel the ledger records. |
 | `--spawnfile-report <value>` | local only | Add Spawnfile binding validation from a path or inline JSON. |
 
 Every value flag also accepts `--flag=value`.
@@ -122,6 +124,15 @@ viewer-trace.json
 moltnet-transcript.json   optional
 moltnet-delivery.json     optional
 ```
+
+In a world with [cohorts](/reference/goals#cohorts), `manifest.yaml` carries
+`streams`: the `trip_detail` the run recorded under, each written stream with
+its last seq, and each withheld one with its last seq, the sha256 of its
+canonical JSONL and a `recompute` recipe (engine version, source and map
+digests, seed, ticks, acts digest, `--trip-detail everyone`). The ledger,
+telemetry and viewer trace hold what `trip_detail` records; `report.json`
+evaluates probes over every event of the run. See
+[ledger detail](/reference/goals#ledger-detail).
 
 The optional Moltnet files are explicitly marked `harness-derived`; they are not evidence captured from a live Moltnet service. Failed marker or probe evaluations are recorded in `report.json` but do not make the command itself fail.
 
