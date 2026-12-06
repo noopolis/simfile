@@ -1,4 +1,3 @@
-import { parseMemberId } from "../schema/cohorts.js";
 import type { BodyPose, BodySpec, ClearanceCourse, NavigationGates } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
@@ -290,15 +289,15 @@ export const computeFlowSample = (
 export const computeCrowdFlows = (
   walkByActor: ReadonlyMap<string, FootJourney>,
   transit: ReadonlyMap<string, TransitState>,
-  isMember: (actor: string) => boolean
+  cohortOf: (actor: string) => string | undefined
 ): { byCohort: Record<string, number>; byProfile: Record<string, number>; byCorridor: Record<string, number> } => {
   const byCohort = new Map<string, number>();
   const byProfile = new Map<string, number>();
   const byCorridor = new Map<string, number>();
   for (const [actor, state] of transit) {
-    if (!isMember(actor)) continue;
-    const cohort = parseMemberId(actor)?.cohort;
-    if (cohort) bump(byCohort, cohort);
+    const cohort = cohortOf(actor);
+    if (cohort === undefined) continue;
+    bump(byCohort, cohort);
     const walk = walkByActor.get(actor);
     const profile = state.profile ?? walk?.profile?.id ?? state.mode ?? "walk";
     const corridor = walk?.currentCorridor() ?? state.service ?? state.route ?? `${state.from}>${state.to}`;

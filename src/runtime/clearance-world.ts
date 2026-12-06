@@ -168,8 +168,8 @@ export class ClearanceWorld {
     return computeFlowSample(this.navigation, this.walkByActor, this.activeBodyViews(), transit);
   }
 
-  crowdFlows(transit: ReadonlyMap<string, TransitState>, isMember: (actor: string) => boolean) {
-    return computeCrowdFlows(this.walkByActor, transit, isMember);
+  crowdFlows(transit: ReadonlyMap<string, TransitState>, cohortOf: (actor: string) => string | undefined) {
+    return computeCrowdFlows(this.walkByActor, transit, cohortOf);
   }
 
   bodyPose(id: string): BodyPose | undefined {

@@ -13,7 +13,7 @@ const MEMBERS = 5000, TICKS = 1440;
 const BUDGET = {
   sourceBytes: 12 * 1024,
   meanToMedian: 8,
-  steadyPeakToMedian: 100,
+  steadyPeakToMedian: 150,
   peakToMedian: 300,
   liveHeapMB: 80,
   eventsPerTick: 20

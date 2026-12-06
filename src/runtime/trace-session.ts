@@ -228,7 +228,7 @@ export const createSimfileTraceSession = (
     if (!streams) return { sample: result.sample, events: result.events, recorded: result };
     const crowd = {
       ...engine.crowdCounts(),
-      ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id) !== undefined))
+      ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
     const sample = { ...result.sample, crowd };
     if (tripDetail === "everyone") return { sample, events: result.events, recorded: { sample, events: result.events } };
