@@ -10,21 +10,17 @@ import { runRuleActions } from "./rule-actions.js";
 import { variableTargetFromActions, type CompiledTraceRuntime, type GeneratorRuntime, type RuleRuntime, type TravelResolver } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import type { GoalEngine, GoalStepContext } from "./goal-engine.js";
+import type { LinkedGroups } from "./linked-groups.js";
 import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 import { occupancyFor, transitFor } from "./tick-sample.js";
 
-export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered";
+export type SimfileEventKind = "clock.sync" | "navigation.closed" | "navigation.opened" | "presence.arrived" | "presence.left" | "presence.rerouted" | "service.boarded" | "service.alighted" | "rule.fired" | "world.message" | "world.dm" | "world.act" | "marker.seen" | "goal.met" | "goal.late" | "goal.missed" | "instrument.published" | "instrument.answered" | "group.split" | "group.rejoined";
 
 export const WORLD_ACTOR = "@world";
 
-/**
- * Shared canonical-envelope constructor for every event kind minted while
- * stepping a tick (and reused by `trace-run.ts` for its post-hoc
- * `marker.seen` events, so there is exactly one place that stamps the
- * causal envelope for simfile-native trace events).
- */
+/** Shared canonical-envelope constructor for simfile-native trace events. */
 export const createTraceEvent = (
   runId: string,
   seq: number,
@@ -118,7 +114,8 @@ const runRule = (
   presence: Record<string, string>,
   transit: Map<string, TransitState>,
   travel: TravelResolver,
-  clearance?: ClearanceWorld
+  clearance?: ClearanceWorld,
+  groups?: LinkedGroups
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, {
     tick,
@@ -166,7 +163,7 @@ const runRule = (
     {
       presence,
       transit,
-      travel, clearance
+      travel, clearance, ...(groups && { groups })
     },
     emitTickEvent
   );
@@ -197,6 +194,8 @@ export interface StepSimfileTickContext {
   planners?: ReadonlyMap<string, RoutePlanner>;
   /** The run's crowd streams, when it has cohorts. */
   streams?: TripStreams;
+  /** Linked groups coordinator, when the world declares groups or cohort group_size. */
+  groups?: LinkedGroups;
 }
 
 export interface StepSimfileTickResult {
@@ -205,15 +204,7 @@ export interface StepSimfileTickResult {
   nextSeq: number;
 }
 
-/**
- * Advances the world by exactly one tick: resolve the clock, apply any
- * queued world.acts, run generators, recompute derived variables, evaluate
- * rules (minting their world-effect events), then fold the tick's ending
- * values back into `ctx.state`. This is the pure REFACTOR extraction of
- * `runSimfileTrace`'s former inline per-tick loop body — same inputs, same
- * outputs, same mutation order — so a live driver can call it once per
- * wall-clock tick instead of only ever inside one big batch loop.
- */
+/** Advances the world by one tick: clock, acts, spatial movement, generators, derived vars, rules, and policies. */
 export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): StepSimfileTickResult => {
   const { simTime, phase } = resolveClockState(ctx.clock, tick);
   const presence = ctx.presence ?? ctx.runtime.initialPresence;
@@ -244,6 +235,16 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       seq = slot.next;
     }
   };
+  const groupTransitions = ctx.groups?.transitions;
+  const emitGroupTransitions = (): void => {
+    for (const { kind, causes, ...info } of groupTransitions?.splice(0) ?? []) {
+      const slot = ledgerSlot(ctx.streams, info.actor, kind, seq, info.place);
+      emitTickEvent(createTraceEvent(ctx.runId, slot.seq, kind, simTime, info.actor, info.group, info.place,
+        { group: info.group, leader: info.leader, members: [...info.members], reason: info.reason, tick: info.tick },
+        causes ?? [clockSync.event_id], slot.stream));
+      seq = slot.next;
+    }
+  };
 
   const navigation = ctx.runtime.clearance?.navigation;
   for (const change of navigation?.advance(tick) ?? []) {
@@ -259,6 +260,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   });
   ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
   if (transitions?.length) emitServiceTransitions();
+  emitGroupTransitions();
   const arrivals: { actor: string; place: string; eventId: string; through?: readonly string[] }[] = [];
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
@@ -276,7 +278,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(createTraceEvent(ctx.runId, slot.seq, "presence.arrived", simTime, state.agent, state.to, state.to, {
       agent: state.agent,
       place: state.to,
-      tick, ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
+      tick, ...(state.group && { group: state.group }), ...transitFootFields(state), ...(placement && { at: placement, footPlacement: true }),
       ...(state.at && state.motion && { motion: state.motion }),
       ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
@@ -299,8 +301,9 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
 
   const goals = ctx.goals;
   const goalStep: GoalStepContext = { runId: ctx.runId, tick, simTime, clockSyncId: clockSync.event_id, emit: emitTickEvent,
-    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance, ...(ctx.streams && { streams: ctx.streams }) } };
+    spatial: { presence, transit, travel: ctx.runtime.travel, clearance: ctx.runtime.clearance, ...(ctx.streams && { streams: ctx.streams }), ...(ctx.groups && { groups: ctx.groups }) } };
   if (goals) seq = goals.settle(goalStep, seq, arrivals);
+  emitGroupTransitions();
 
   const tickState: Record<string, number> = { ...ctx.state };
   seq = applyWorldActsAtTick(tick, simTime, ctx.worldActsForTick, tickState, {
@@ -316,6 +319,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   // Mechanical acts land after agentic and external ones, in actor id order.
   if (goals) seq = goals.applyDecided(goalStep, seq);
   if (transitions?.length) emitServiceTransitions();
+  emitGroupTransitions();
 
   for (const generator of ctx.runtime.generators) {
     runGenerator(generator, tickState, tick, simTime, phase, candidates, ctx.seed);
@@ -357,9 +361,10 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       clockSync.event_id,
       presence,
       transit,
-      ctx.runtime.travel, ctx.runtime.clearance
+      ctx.runtime.travel, ctx.runtime.clearance, ctx.groups
     );
     if (transitions?.length) emitServiceTransitions();
+    emitGroupTransitions();
   }
 
   goals?.decide(tick, simTime, presence, transit);

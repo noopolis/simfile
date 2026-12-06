@@ -5,6 +5,7 @@ import { clampAndRound, type RangeSpec } from "./numeric.js";
 import type { TravelResolver, TravelRoute } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 import type { ClearanceWorld } from "./clearance-world.js";
+import type { LinkedGroups } from "./linked-groups.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 
 const WORLD_ACTOR = "@world";
@@ -91,6 +92,8 @@ export interface SpatialActionContext {
   travel: TravelResolver;
   /** The run's crowd streams, when it has cohorts: where each traveller's events go. */
   streams?: TripStreams;
+  /** Linked groups coordinator, when the world declares groups or cohort group_size. */
+  groups?: LinkedGroups;
 }
 
 const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, TransitState>): boolean =>
@@ -103,6 +106,8 @@ export interface PartyDeparture {
   /** Whether the move named its route, which the departure then records. */
   named: boolean;
   travel: TravelRoute | undefined;
+  /** Linked group id when departing as a linked party. */
+  group?: string;
   /** Extra fields for each `presence.left` payload. */
   extra?: Record<string, unknown>;
 }
@@ -146,6 +151,7 @@ export const departParty = (
     delete spatial.presence[id];
     spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen,
       ...(profileId !== undefined && { profile: profileId }),
+      ...(departure.group !== undefined && { group: departure.group }),
       ...(travel.through && { through: travel.through }), arrivalTick: tick + travel.ticks,
       ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(id)!.pose) });
     if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
@@ -155,7 +161,7 @@ export const departParty = (
   for (const id of riders) {
     const slot = ledgerSlot(spatial.streams, id, "presence.left", next);
     emit(createActionEvent(runId, slot.seq, "presence.left", simTime, id, from, from, {
-      agent: id, place: from, tick, ...chosen, ...through, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
+      agent: id, place: from, tick, ...chosen, ...(departure.group !== undefined && { group: departure.group }), ...through, ...departure.extra, ...transitFootFields(spatial.transit.get(id)!)
     }, causeEventIds, slot.stream));
     next = slot.next;
   }
@@ -183,9 +189,11 @@ const emitRuleActionEvents = (
 
   if (action.action === "move") {
     const from = spatial.presence[action.agent];
-    const riders = [action.agent, ...(action.with ?? [])];
-    const travel = from === undefined ? undefined : spatial.travel(riders, from, action.to, action.route);
-    return departParty(runId, seq, tick, simTime, { riders, to: action.to, named: action.route !== undefined, travel }, causeEventIds, spatial, emit).seq;
+    const party = from !== undefined && !action.with && spatial.groups
+      ? spatial.groups.departureParty(action.agent, from, (id) => spatial.presence[id], spatial.transit, undefined, tick, causeEventIds)
+      : { riders: [action.agent, ...(action.with ?? [])] };
+    const travel = from === undefined ? undefined : spatial.travel(party.riders, from, action.to, action.route);
+    return departParty(runId, seq, tick, simTime, { riders: party.riders, to: action.to, named: action.route !== undefined, travel, ...(party.groupId && { group: party.groupId }) }, causeEventIds, spatial, emit).seq;
   }
 
   // Frozen-in-transit agents cannot receive agent-targeted effects. The

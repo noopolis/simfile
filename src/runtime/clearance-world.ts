@@ -6,6 +6,7 @@ import { effectiveStopAt, guidance, refreshNavigation, reported, type GuidedTrip
 import type { NavigationGates } from "../schema/movement.js";
 import { profileFilterKey, type ResolvedMovementProfile, type SimfileMovementProfile } from "../schema/profiles.js";
 import { ScheduledServices } from "./scheduled-services.js";
+import type { LinkedGroups } from "./linked-groups.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
 import { courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
@@ -40,6 +41,7 @@ export class ClearanceWorld {
   readonly navigation?: NavigationWorld;
   readonly hasProfiles: boolean;
   readonly profileOf?: (actor: string) => ResolvedMovementProfile;
+  groups?: LinkedGroups;
 
   constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec,
     profiles?: Readonly<Record<string, SimfileMovementProfile>>, profileOf?: (actor: string) => ResolvedMovementProfile) {
@@ -139,7 +141,7 @@ export class ClearanceWorld {
 
   startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
     const out = new Map<string, FootJourney>();
-    const parties = this.navigation!.feet || binding.by_agent || this.hasProfiles ? riders.map(id => [id]) : [riders];
+    const parties = this.navigation!.feet || binding.by_agent || this.hasProfiles || (this.groups && riders.length > 1) ? riders.map(id => [id]) : [riders];
     for (const party of parties) {
       const profile = this.hasProfiles ? this.profileOf?.(party[0]!) : undefined;
       const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest", undefined, profile);
@@ -182,6 +184,7 @@ export class ClearanceWorld {
     if (this.hasProfiles && this.navigation) {
       applySharedNodeYielding(this.navigation, this.walks, this.activeBodyViews(), transit);
     }
+    this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {
       crowd.updateTick(presence ?? {}, transit, (actor) => feet.poseOf(actor), (id) => this.bodies.get(id)?.at);
       for (const walk of this.walks.keys()) walk.syncDetail();

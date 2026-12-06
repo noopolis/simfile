@@ -25,7 +25,7 @@ export interface QueuedGoAct {
   at_tick: number;
   act_id: string;
   action: "affordance:go";
-  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown>; through?: ThroughEntry[]; replan?: true };
+  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown>; through?: ThroughEntry[]; replan?: true; group?: "together" | "split" | "rejoin" };
   actor: string;
   principal_id: string;
   cause_event_ids?: string[];

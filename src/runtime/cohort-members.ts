@@ -2,6 +2,8 @@ import { parseDurationSeconds } from "../kernel/duration.js";
 import { drawUnitForKey, normalQuantile } from "../kernel/stochastic.js";
 import { memberId, PARAM_BOUNDS, parseMemberId, type ClockValue, type CohortGoal, type DurationValue, type NumberValue, type SimfileCohort, type WeightedPlaces } from "../schema/cohorts.js";
 import type { Simfile } from "../schema/model.js";
+import { DEFAULT_GROUP_COHESION } from "../schema/profiles.js";
+import type { LinkedGroupSpec } from "./linked-groups.js";
 import { compileGoal, type CompiledGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY } from "./goal-types.js";
 
@@ -83,19 +85,49 @@ export class CohortMembers {
   private readonly cohorts = new Map<string, CohortEntry>();
   private readonly setups = new Map<string, MemberSetup>();
   private readonly seed: string;
+  readonly cohortGroups: readonly LinkedGroupSpec[];
+  private readonly leaderByMember = new Map<string, string>();
 
   constructor(simfile: Pick<Simfile, "cohorts">, seed: string) {
     this.seed = seed.trim();
+    const groups: LinkedGroupSpec[] = [];
     for (const id of Object.keys(simfile.cohorts ?? {}).sort()) {
       const spec = simfile.cohorts![id]!;
+      const cohortSeed = spec.seed ?? id;
       this.cohorts.set(id, {
-        id, spec, seed: spec.seed ?? id, start: spec.start ?? Object.keys(spec.anchors)[0]!,
+        id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
         goals: spec.goals.map((goal, index) => ({
           spec: goal,
           base: compileGoal({ ...goal, at: typeof goal.at === "string" ? goal.at : "", by: undefined, not_before: undefined, stay: undefined }, index)
         }))
       });
+      if (spec.group_size !== undefined) {
+        let cursor = 0, groupIndex = 0;
+        while (cursor < spec.count) {
+          const drawn = typeof spec.group_size === "number"
+            ? spec.group_size
+            : spec.group_size.uniform[0] + Math.floor(
+              drawUnitForKey(`${this.seed}:group:${cohortSeed}:${groupIndex}`)
+              * (spec.group_size.uniform[1] - spec.group_size.uniform[0] + 1)
+            );
+          const size = Math.min(drawn, spec.count - cursor);
+          if (size >= 2) {
+            const members = Array.from({ length: size }, (_, k) => memberId(id, cursor + k));
+            const leader = members[0]!;
+            groups.push({
+              id: `${id}#${groupIndex}`, leader, members,
+              cohesion: spec.cohesion ?? DEFAULT_GROUP_COHESION,
+              split: spec.split ?? "never",
+              rejoin: spec.rejoin ?? "at_destination"
+            });
+            for (const m of members) this.leaderByMember.set(m, leader);
+          }
+          cursor += size;
+          groupIndex += 1;
+        }
+      }
     }
+    this.cohortGroups = groups;
   }
 
   get size(): number {
@@ -136,7 +168,11 @@ export class CohortMembers {
     const parsed = parseMemberId(id), cohort = parsed && this.cohorts.get(parsed.cohort);
     if (!cohort || parsed!.index >= cohort.spec.count) return undefined;
     const key = `${cohort.seed}:${parsed!.index}`;
-    const anchors = new Map(Object.entries(cohort.spec.anchors).map(([name, places]) => [name, pickPlace(places, this.unit("anchor", key, name))]));
+    const leaderId = this.leaderByMember.get(id);
+    const leaderSetup = leaderId !== undefined && leaderId !== id ? this.setup(leaderId) : undefined;
+    const anchors = leaderSetup
+      ? leaderSetup.anchors
+      : new Map(Object.entries(cohort.spec.anchors).map(([name, places]) => [name, pickPlace(places, this.unit("anchor", key, name))]));
     const params = cohort.spec.params;
     const param = (name: keyof typeof PARAM_BOUNDS, form: Form) => {
       const value = params[name];
@@ -175,9 +211,11 @@ export class CohortMembers {
 
   /** A member's goal `goal` as it holds it on `day`: its own anchors, and spreads drawn for that day. */
   goalOn(member: MemberSetup, goal: number, day: number): CompiledGoal {
-    const { base, spec } = this.cohorts.get(member.cohort)!.goals[goal]!;
-    const unit = (name: string) => () => drawUnitForKey(`${this.seed}:goal:${member.key}:${goal}:${day}:${name}`);
-    const at = typeof spec.at !== "string" ? pickPlace(spec.at, unit("at")()) : member.anchors.get(spec.at) ?? spec.at;
+    const leaderId = this.leaderByMember.get(member.id);
+    const source = leaderId !== undefined && leaderId !== member.id ? this.setup(leaderId)! : member;
+    const { base, spec } = this.cohorts.get(source.cohort)!.goals[goal]!;
+    const unit = (name: string) => () => drawUnitForKey(`${this.seed}:goal:${source.key}:${goal}:${day}:${name}`);
+    const at = typeof spec.at !== "string" ? pickPlace(spec.at, unit("at")()) : source.anchors.get(spec.at) ?? spec.at;
     const by = spec.by === undefined ? undefined : drawValue(spec.by, "clock", unit("by"), DAY);
     const notBefore = spec.not_before === undefined ? undefined : drawValue(spec.not_before, "clock", unit("not_before"), DAY);
     const stay = spec.stay === undefined ? 0 : drawValue(spec.stay, "duration", unit("stay"), SPAN);

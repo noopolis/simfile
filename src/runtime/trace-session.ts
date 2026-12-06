@@ -19,6 +19,7 @@ import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
 import { CrowdDetail } from "./crowd-detail.js";
 import type { CohortFootCensus } from "./foot-traffic.js";
+import { LinkedGroups } from "./linked-groups.js";
 import { TripStreams } from "./trip-streams.js";
 
 const DEFAULT_PRECISION = 6;
@@ -130,7 +131,14 @@ export const createSimfileTraceSession = (
   }
 
   const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf, profileOf);
-  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams);
+  const groups = (simfile.groups && Object.keys(simfile.groups).length > 0) || (members && members.cohortGroups.length > 0)
+    ? new LinkedGroups(simfile, members?.cohortGroups)
+    : undefined;
+  if (groups && runtime.clearance) {
+    runtime.clearance.groups = groups;
+    if (runtime.clearance.services) runtime.clearance.services.groups = groups;
+  }
+  const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups);
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
@@ -182,7 +190,8 @@ export const createSimfileTraceSession = (
       worldActResultsByActId: worldActs.resultsByActId,
       ...(goals && { goals }),
       ...(planners.size > 0 && { planners }),
-      ...(streams && { streams })
+      ...(streams && { streams }),
+      ...(groups && { groups })
     });
     seq = result.nextSeq;
     nextTick = tick + 1;
