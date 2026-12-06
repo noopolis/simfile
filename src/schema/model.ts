@@ -13,13 +13,17 @@ import { simfileCohortsSchema } from "./cohorts.js";
 // Named here so declaration output refers to these types directly, not through the package barrel.
 import type { LocalResourceReference, WorldId } from "../world/addresses.js";
 import { simfileAccessSchema, simfileWorldSchema } from "./access.js";
-import { SIMFILE_VERSIONS } from "./version.js";
 import { navigationSchema, simfileBodySchema, simfileMoveSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
 
 export { simfileIdentifierSchema } from "./identifier.js";
 export { simfileAccessSchema, simfileAccessSetSchema, simfileWorldSchema, holderGrants, engineGrants, worldAccess, worldParticipants, isEngineReference } from "./access.js";
 export type { AccessHolder, HolderGrants, SimfileAccessSet, SimfileWorld, SimfileWorldAccess, SimfileWorldGrant } from "./access.js";
 export { navigationSchema, simfilePlaceSchema, simfileRouteSchema, simfileServiceSchema } from "./movement.js";
+
+/** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
+export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
+export type SimfileVersion = typeof SIMFILE_VERSIONS[number];
+export const CURRENT_SIMFILE_VERSION: SimfileVersion = "0.2";
 
 const simfileDurationSchema = z.string().regex(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:ms|s|m|h|d|w)$/u, {
   message: "expected duration string (e.g. 20s, 1.5m, 2h)"

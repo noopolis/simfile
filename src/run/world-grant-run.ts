@@ -1,7 +1,6 @@
 import type { DynamicsSession } from "../dynamics/session.js";
 import type { DynamicsStepResult } from "../dynamics/types.js";
-import { worldAccess } from "../schema/access.js";
-import type { Simfile } from "../schema/model.js";
+import { worldAccess, type Simfile } from "../schema/model.js";
 import type { WorldSurfaceRegistry } from "../world-surface/index.js";
 import { composeWorldRuntimeInput } from "../world/runtimeComposition.js";
 import { createWorldRuntime, type WorldRuntime } from "../world/runtime.js";

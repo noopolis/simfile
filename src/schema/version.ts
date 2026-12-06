@@ -1,12 +1,9 @@
 import YAML, { Document, isAlias, isMap, isScalar, type Pair, type Scalar, type YAMLMap } from "yaml";
 
 import { isSimfileIdentifier } from "./identifier.js";
+import { CURRENT_SIMFILE_VERSION, SIMFILE_VERSIONS, type SimfileVersion } from "./model.js";
 import { renderVersion01Plan } from "./version-text.js";
 
-/** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
-export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
-export type SimfileVersion = typeof SIMFILE_VERSIONS[number];
-export const CURRENT_SIMFILE_VERSION: SimfileVersion = "0.2";
 
 const NEW_KEYS = { actors: ["access", "senses", "affordances", "entity"], cohorts: ["access", "senses", "affordances"] } as const;
 
@@ -122,7 +119,11 @@ const planVersion01 = (doc: Document, raw: Raw): Version01Plan => {
     }
     const actor = isObject(raw.actors) && isObject(raw.actors[id]) ? raw.actors[id] : undefined;
     const policy = actor?.policy === undefined && !Object.hasOwn(presence, id) ? { policy: "agent" as const } : {};
-    const merged = (kind: "senses" | "affordances") => [...new Set([...plan!.add[kind] ?? [], ...list(grant[kind])])];
+    // A sense both places grant is written once; a repeat within world.grants stays an error, as in 0.1.
+    const merged = (kind: "senses" | "affordances") => {
+      const held = plan!.add[kind] ?? [];
+      return [...held, ...list(grant[kind]).filter((reference) => !held.includes(reference))];
+    };
     plan.add = { ...plan.add.access !== undefined && { access: plan.add.access }, ...policy,
       ...grant.entity !== undefined && { entity: String(grant.entity) },
       senses: merged("senses"), affordances: merged("affordances") };

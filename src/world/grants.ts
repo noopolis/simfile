@@ -65,7 +65,7 @@ const uniqueReferences = (
   const parsed: LocalResourceReference[] = [];
   const seen = new Set<string>();
   for (const [index, value] of references.entries()) {
-    const path = `actors.${participant}.${kind}s[${index}]`;
+    const path = `actors.${participant}.${kind}s ${String(value)}`;
     const reference = declaredReference(localReferenceOfKind(value, kind, path), declarations, path);
     if (seen.has(reference)) throw new TypeError(`${path} duplicates a ${kind} grant`);
     seen.add(reference);
