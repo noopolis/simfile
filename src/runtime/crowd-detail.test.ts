@@ -324,9 +324,11 @@ presence:
   watcher: mid
 `;
     const session = createSimfileTraceSession(parseSimfileSource(corridor).simfile, { runId: "mid", seed: "m-1", ticks: 35 });
-    for (let tick = 0; tick < 35; tick += 1) session.step();
+    let last;
+    for (let tick = 0; tick < 35; tick += 1) last = session.step();
     const bucket = session.footCensus()!.byCohort.passers!;
     assert.ok(bucket.coarse > 0, "passers walk coarsely outside the midpoint observer zone");
     assert.ok(bucket.full > 0 && bucket.spacingChecks > 0, "passers promote to full spacing while passing the observer at mid");
+    assert.equal(last!.sample.crowd?.at.finish, 6, "all simultaneously promoted walkers reach finish without overlapping deadlock");
   });
 });

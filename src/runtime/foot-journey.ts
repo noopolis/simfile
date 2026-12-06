@@ -102,8 +102,7 @@ export class FootJourney {
           this.stationaryHeld = feet.holdStationary(this.actor, t.path, feet.spacing);
         }
       } else if (!this.account) {
-        const promotedAt = t.progressSteps > 0 ? footPosition(t.path, startFrac) : undefined;
-        this.account = feet.join(this.actor, this.hold, () => this.courseAccess(), promotedAt);
+        this.account = feet.join(this.actor, this.hold, () => this.courseAccess());
       }
       return;
     }

@@ -69,29 +69,31 @@ export class FootTraffic {
     return false;
   }
 
-  join(actor: string, hold: boolean, course: FootAccount["course"], promotedAt?: BodyPose): FootAccount {
+  join(actor: string, hold: boolean, course: FootAccount["course"]): FootAccount {
     const previous = this.stationary.get(actor);
     this.vacate(actor);
     const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, side: 1, held: [] };
-    const w = this.walker(token), start = promotedAt ?? pose(w, 0);
+    const w = this.walker(token), frac = w.step / w.trip.totalSteps, center = pose(w, w.step);
     for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
-    token.diameter = w.lane.size(promotedAt ? w.step / w.trip.totalSteps : 0);
-    if (promotedAt) {
-      token.at = promotedAt;
-      token.here = promotedAt;
-    } else {
-      const space = new FootSpace(this.maximum), gates = new Map<string, number | FootAccount>();
-      for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
-      for (const other of this.active) {
-        if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
-        if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
-      }
-      if (this.allowed(w, 0, 0, { space, gates }, start)) {
-        token.at = start;
-        token.held = claimFootGates(token, w.lane.gates, gates, 0, 0);
-      }
-      if (!token.at && previous) { token.at = previous.at; token.diameter = previous.diameter; }
+    token.diameter = w.lane.size(frac);
+    const space = new FootSpace(this.maximum), gates = new Map<string, number | FootAccount>();
+    const margin = w.step > 0 ? this.maximum * 4 : this.maximum;
+    for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, center, margin)) space.occupy(owner, at, at, diameter);
+    for (const other of this.active) {
+      if (other.at && this.near(other.at, center, margin)) space.occupy(other, other.at, other.at, other.diameter);
+      if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
     }
+    const sides = w.step > 0 ? [1, 0, -1, 1.85, -1.85] : [1];
+    for (const side of sides) {
+      const start = side === 1 ? center : pose(w, w.step, side);
+      if (this.allowed(w, w.step, w.step, { space, gates }, start, false, side)) {
+        token.side = side;
+        token.at = start;
+        token.held = claimFootGates(token, w.lane.gates, gates, frac, frac);
+        break;
+      }
+    }
+    if (!token.at && previous) { token.at = previous.at; token.diameter = previous.diameter; }
     this.active.add(token);
     this.activeByActor.set(actor, token);
     return token;
@@ -110,8 +112,7 @@ export class FootTraffic {
   }
 
   // Two resting bodies can only touch within the largest body width of each other.
-  private near(a: BodyPose, b: BodyPose): boolean {
-    const m = this.maximum;
+  private near(a: BodyPose, b: BodyPose, m = this.maximum): boolean {
     return Math.abs(a[0] - b[0]) <= m && Math.abs(a[1] - b[1]) <= m && Math.abs(a[2] - b[2]) <= m;
   }
 
