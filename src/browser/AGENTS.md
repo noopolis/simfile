@@ -30,6 +30,9 @@ step a Simfile one tick at a time over the native trace engine.
 - `movementProfilesBenchmark.ts` and `movementProfilesBenchmark.test.ts`
   exercise 5,000 movers mixed across 3 movement profiles with cyclic timed
   openings and linked groups in `simfile/browser`.
+- `coarseJumpBenchmark.ts` and `coarseJumpBenchmark.test.ts` measure coarse
+  06:00 to 18:00 `seek()` jumps and `coarse -> full` handoff speedup on a
+  5,000-member, 60-named-actor, 18-body / 13-service settlement world.
 - `apronExample.test.ts` covers `examples/apron` in browser and native runs.
 
 ## Rules
