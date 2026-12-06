@@ -259,7 +259,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
   });
   ctx.runtime.clearance?.advance(tick, transit, simTime);
   if (transitions?.length) emitServiceTransitions();
-  const arrivals: { actor: string; place: string; eventId: string }[] = [];
+  const arrivals: { actor: string; place: string; eventId: string; through?: readonly string[] }[] = [];
   for (const state of [...transit.values()]
     .filter((candidate) => candidate.arrivalTick === tick)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)) {
@@ -281,7 +281,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       ...(state.body && { body: state.body, driver: state.driver, motion: state.motion }),
       ...(state.service && { service: state.service, board: state.board, alight: state.alight, motion: state.motion })
     }, [clockSync.event_id], slot.stream));
-    arrivals.push({ actor: state.agent, place: state.to, eventId: tickEvents.at(-1)!.event_id });
+    arrivals.push({ actor: state.agent, place: state.to, eventId: tickEvents.at(-1)!.event_id,
+      ...(state.through && { through: state.through.map((mark) => mark.place) }) });
     seq = slot.next;
   }
 

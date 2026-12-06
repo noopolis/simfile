@@ -133,10 +133,19 @@ export class GoalEngine {
   }
 
   /** Arrivals close the goals they reach; then goals open and give up on the clock. */
-  settle(ctx: GoalStepContext, seq: number, arrivals: readonly { actor: string; place: string; eventId: string }[]): number {
+  settle(ctx: GoalStepContext, seq: number, arrivals: readonly { actor: string; place: string; eventId: string; through?: readonly string[] }[]): number {
     this.tick = ctx.tick;
     const woken = new Set(this.queue.take(ctx.tick));
     if (this.wakeEveryMember) for (const actor of this.crowd) woken.add(actor);
+    for (const [actorId, state] of ctx.spatial.transit) {
+      if (!state.through) continue;
+      const actor = this.actors.get(actorId);
+      if (!actor) continue;
+      const passed = state.through.filter((mark) => (state.progress ?? 0) >= mark.progress - 1e-9).length;
+      for (let i = actor.passed; i < passed; i += 1) actor.agenda.visit(state.through[i]!.place);
+      actor.passed = passed;
+    }
+    const arrivedThrough = new Map<string, readonly string[]>();
     for (const arrival of arrivals) {
       const actor = this.actors.get(arrival.actor);
       if (!actor) continue;
@@ -150,11 +159,16 @@ export class GoalEngine {
         this.moving.delete(actor);
         woken.add(actor);
       }
-      const outcome = actor.agenda.arrive(arrival.place, ctx.simTime);
+      if (arrival.through) {
+        for (let i = actor.passed; i < arrival.through.length; i += 1) actor.agenda.visit(arrival.through[i]!);
+        arrivedThrough.set(actor.id, arrival.through);
+      }
+      actor.passed = 0;
+      const outcome = actor.agenda.arrive(arrival.place, ctx.simTime, arrival.through);
       if (outcome) seq = this.emitOutcome(ctx, seq, actor.id, outcome, [arrival.eventId]);
     }
     for (const actor of [...this.named, ...[...woken].sort(byOrdinal)]) {
-      for (const outcome of actor.agenda.advance(ctx.simTime, this.placeOf(actor, ctx.spatial.presence)))
+      for (const outcome of actor.agenda.advance(ctx.simTime, this.placeOf(actor, ctx.spatial.presence), arrivedThrough.get(actor.id)))
         seq = this.emitOutcome(ctx, seq, actor.id, outcome, [ctx.clockSyncId]);
       if (!actor.member) continue;
       this.touched.add(actor);
@@ -205,7 +219,10 @@ export class GoalEngine {
       this.rest(member, undefined);
       this.moving.add(member);
     }
-    if (actor) actor.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks };
+    if (actor) {
+      actor.passed = 0;
+      actor.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks };
+    }
     return { seq: result.seq, events, ...(typeof lookup === "string" && { warning: lookup }) };
   }
 
@@ -223,7 +240,11 @@ export class GoalEngine {
         slot: () => slot = ledgerSlot(this.streams, actorId, "presence.rerouted", seq) });
     if (!event) return { code: "already_travelling" };
     // A trip changed on the way teaches no habit.
-    delete this.actors.get(actorId)?.trip;
+    const actor = this.actors.get(actorId);
+    if (actor) {
+      delete actor.trip;
+      actor.passed = 0;
+    }
     return { seq: slot!.next, events: [event] };
   }
 

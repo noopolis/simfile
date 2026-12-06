@@ -200,4 +200,60 @@ describe("waypoints", () => {
     assert.deepEqual(ask("11m"), [[["walk", ["market"]]], 8]);
     assert.deepEqual(ask("13m"), [[["walk", ["market", "park"]]], 20]);
   });
+
+  it("scores required waypoints in order from recorded movement for agents, policies and cohorts", () => {
+    const withGoals = (goal: string, extra = "") => WAYS(goal, extra)
+      .replace("ana: { policy: agent, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] } }",
+        `ana: { policy: agent, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:30", give_up: 10m${goal} }] }`);
+    const outcomes = (events: readonly RuntimeTraceEvent[], actor: string) =>
+      events.filter((event) => event.kind.startsWith("goal.") && event.actor === actor).map((event) => event.kind);
+
+    // An agent walking straight to work skips required waypoint `park` and misses the goal.
+    const skipped = runSimfileTrace(parseSimfileSource(withGoals(", through: [park]")).simfile, {
+      runId: "skip", seed: "way-1", ticks: 45, worldActs: [goAct(1, { to: "work" })]
+    });
+    assert.deepEqual(outcomes(skipped.events, "ana"), ["goal.missed"]);
+    assert.deepEqual(outcomes(skipped.events, "bo"), ["goal.met"]);
+
+    // Visiting required waypoints out of order does not meet the goal; visiting in order (one walk or multi-leg) does.
+    const wrongOrder = runSimfileTrace(parseSimfileSource(withGoals(", through: [market, park]")).simfile, {
+      runId: "wrong", seed: "way-1", ticks: 45, worldActs: [goAct(1, { to: "work", through: ["park", "market"] })]
+    });
+    assert.deepEqual(outcomes(wrongOrder.events, "ana"), ["goal.missed"]);
+
+    const rightWalk = runSimfileTrace(parseSimfileSource(withGoals(", through: [market, park]")).simfile, {
+      runId: "right", seed: "way-1", ticks: 45, worldActs: [goAct(1, { to: "work", through: ["market", "park"] })]
+    });
+    assert.deepEqual(outcomes(rightWalk.events, "ana"), ["goal.met"]);
+
+    const multiLeg = runSimfileTrace(parseSimfileSource(withGoals(", through: [market, park]")).simfile, {
+      runId: "legs", seed: "way-1", ticks: 45,
+      worldActs: [goAct(1, { to: "market" }), goAct(10, { to: "park" }), goAct(20, { to: "work" })]
+    });
+    assert.deepEqual(outcomes(multiLeg.events, "ana"), ["goal.met"]);
+
+    // Soft waypoint skipped by detour rule still meets the goal when required waypoints are visited.
+    const soft = runSimfileTrace(parseSimfileSource(withGoals(", through: [market, { at: park, detour: 11m }]")).simfile, {
+      runId: "soft", seed: "way-1", ticks: 45, worldActs: [goAct(1, { to: "work", through: ["market"] })]
+    });
+    assert.deepEqual(outcomes(soft.events, "ana"), ["goal.met"]);
+    assert.deepEqual(outcomes(soft.events, "bo"), ["goal.met"]);
+
+    // A rule moving a mechanical actor straight to work without visiting the required waypoint leaves the goal unmet until it walks through the park.
+    const ruleSkip = WAYS(', by: "00:30", give_up: 30m, through: [park]',
+      'rules:\n  shove: { fire: once, when: { event: clock.sync }, do: [{ action: move, agent: bo, route: cart, to: work }] }\n');
+    const pushed = runSimfileTrace(parseSimfileSource(ruleSkip).simfile, { runId: "shove", seed: "way-1", ticks: 65 });
+    const boEvents = pushed.events.filter((event) => event.actor === "bo" && /^(presence\.arrived|goal\.)/u.test(event.kind))
+      .map((event) => `${event.kind}@${(event.payload as { tick: number }).tick}:${(event.payload as { place: string }).place}`);
+    assert.ok(boEvents.includes("presence.arrived@3:work"), "cart reaches work at tick 3");
+    assert.equal(boEvents.some((entry) => entry === "goal.met@3:work"), false, "arriving by cart without park cannot meet the goal");
+    assert.ok(boEvents.some((entry) => entry.startsWith("goal.met@") && !entry.startsWith("goal.met@3:")), "goal is met only after walking through park");
+
+    // Cohort members with required waypoints score them too.
+    const cohortWorld = WAYS("",
+      'cohorts:\n  walkers:\n    count: 2\n    policy: seeker\n    grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }\n    anchors: { origin: [home], dest: [work] }\n    goals: [{ at: dest, by: "00:30", through: [park] }]\n');
+    const crowd = runSimfileTrace(parseSimfileSource(cohortWorld).simfile, { runId: "crowd", seed: "way-1", ticks: 45, tripDetail: "everyone" });
+    assert.deepEqual(outcomes(crowd.events, "walkers.0"), ["goal.met"]);
+    assert.deepEqual(outcomes(crowd.events, "walkers.1"), ["goal.met"]);
+  });
 });
