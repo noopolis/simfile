@@ -90,6 +90,8 @@ export interface GoInput {
   query?: Record<string, unknown>;
   /** Waypoints, in order; the go then walks the map's way through them. */
   through?: ThroughEntry[];
+  /** From an actor already on foot: leave the way where it stands and walk on from there. */
+  replan?: true;
 }
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */

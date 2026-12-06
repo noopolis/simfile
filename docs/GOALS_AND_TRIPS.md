@@ -340,6 +340,11 @@ Decisions the design left open:
   senses the hold `full` while the full vehicle stands there, `waiting`
   again once it leaves. A missed vehicle needs nothing new: the rider waits
   for the next, and its goal can end late.
+- **Replanning is opted into** so old worlds keep their bytes: a go mid-way
+  carries `replan: true` (agents send it; a `goal_seeker` with its own
+  `replan: true` does), and without it is refused `already_travelling` as
+  before. `fixtures/maps/reroute` without the opt-in runs byte-identical to
+  the engine before slice 4.
 - **Replanning is `go` again**, for every actor kind, and only from what it
   senses. A go from an actor on foot (walking alone, walking to its stop or
   waiting there with a walking `access` course) leaves its way at the node
@@ -349,14 +354,15 @@ Decisions the design left open:
   cannot (`already_travelling`), and only a walk can start mid-way. A walker
   already standing where it is going takes one still tick.
 - **`presence.rerouted`** is a new mechanical event kind (`agent`, `from` the
-  trip's origin, `to`, `tick`, `route: walk`, `through`, `at`), caused like
-  a departure. The trip keeps its origin and teaches no habit. A lookup
+  trip's origin, `to`, `tick`, `route: walk`, `hold`, `through`, `at`),
+  caused like a departure and, when a closure held the walker, by the
+  `navigation.closed` event of each closed section on the rest of its way. The trip keeps its origin and teaches no habit. A lookup
   cited by a go mid-way is not recorded.
 - **The goal_seeker's replanning.** Held `blocked` (a closure the engine
   found no way around), it turns back to its origin when the map offers
   another way from there; held `full`, it walks on from the stop when the
   map offers a walk. Either way it avoids the failed way (origin,
-  destination and way id) for 24 hours. `crowded`, `waiting` and the other
+  destination and way id) until that goal instance ends. `crowded`, `waiting` and the other
   holds it sits out. Without another way it waits, as before.
 - **Waypoints** are walks only: a declared route passes none, so `through`
   beside any `route` but `walk` is refused `unknown_route`, and an empty or

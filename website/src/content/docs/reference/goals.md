@@ -126,6 +126,7 @@ town, with no planner installed.
 | `margin` | Extra time it leaves ahead: a duration, or drawn per trip with `uniform: [a, b]`, `normal: [mean, deviation]` or `exponential: mean`. Default `0s`. |
 | `learn` | How far one trip moves a habit, 0 to 1. Default `0.5`. |
 | `modes` | A preference per mode, such as `{tram: 2, walk: 1}`; unlisted modes count 1 and `0` never. Each must be a mode of this world (`walk`, or a service's or route's `mode`), and not every mode may be `0`. |
+| `replan` | `true` to change course on the way when a sensed hold stops it (see below). Default `false`: it sits every hold out. |
 
 It works toward the open or coming goal with the earliest deadline that is
 somewhere else. For each way the map offers (declared routes in id order,
@@ -144,10 +145,11 @@ world refuses its act, it is asked again at once and tries another way. A
 goal with waypoints is walked through them, and its habit is kept apart
 from the plain walk's.
 
-On the way it [replans](#on-the-way) only on what it senses: held by a
-closure it cannot pass, it turns back when the map offers another way from
-where it set out; finding its vehicle full, it walks on from the stop. It
-avoids the way that failed for a day. Crowds and waits it sits out.
+With `replan: true` it [replans](#on-the-way) on the way, only on what it
+senses: held by a closure it cannot pass, it turns back when the map offers
+another way from where it set out; finding its vehicle full, it walks on from
+the stop. It avoids the way that failed until that goal ends. Crowds and
+waits it sits out.
 
 With `estimate: planner`, in a world that installs a planner, it asks the
 planner instead, once per mode it
@@ -199,7 +201,7 @@ it `lost`.
 ## The go act
 
 `affordance:go` moves the actor along the one movement path rule moves use.
-Its input is `{to, route?, mode?, lookup?, query?, through?}` and nothing else. `route` is a way id: a
+Its input is `{to, route?, mode?, lookup?, query?, through?, replan?}` and nothing else. `route` is a way id: a
 declared route's id, or `walk` for the walk derived from the map (so, in a world with
 policies, no route may be called `walk`). Without it, `mode` takes the first way of that
 mode, else the first way the map offers. `lookup` and `query` cite a [planner
@@ -273,19 +275,24 @@ and a vehicle with no room leaves a rider waiting (a service's
 Each shows in `sense:here` as a hold, and so becomes a notice.
 
 An actor replans only on what it senses, and every kind does it the same
-way: it acts `go` again. A go from an actor on foot (walking, walking to its
+way: it acts `go` again with `replan: true`. Nothing changes course unless it
+says so: a go mid-way without it is refused `already_travelling`, as in
+worlds before replanning, and a `goal_seeker` replans only with its own
+`replan: true`. A go from an actor on foot (walking, walking to its
 stop, or waiting there) leaves its way where it stands and walks the map's
 shortest way from there, through any waypoints, to the place it names. Its
 trip keeps its origin and is recorded as `presence.rerouted` (`agent`,
-`from`, `to`, `tick`, `route: walk`, `through`, `at`), caused by the tick's
-`clock.sync` or the agent's `world.act`. Only a walk can start mid-way: a go
+`from`, `to`, `tick`, `route: walk`, `hold`, `through`, `at`), caused by the
+tick's `clock.sync` or the agent's `world.act` and, when a closure held it,
+by the `navigation.closed` event of each closed section on the rest of its
+way. Only a walk can start mid-way: a go
 naming another way, or from a rider aboard a vehicle or on a walk shared
 with others, is refused `already_travelling`. A trip changed on the way
 teaches no habit.
 
 ```json
 { "at_tick": 536, "act_id": "ana-back", "action": "affordance:go",
-  "input": { "to": "home", "route": "walk" }, "actor": "ana", "principal_id": "agent:ana" }
+  "input": { "to": "home", "route": "walk", "replan": true }, "actor": "ana", "principal_id": "agent:ana" }
 ```
 
 ## Route planners

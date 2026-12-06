@@ -11,8 +11,8 @@ export interface HabitStore {
   habit: Map<string, number>;
   /** The way it last set off on, so a trip that fails can be avoided. */
   going?: { from: string; to: string; way: string };
-  /** Ways (`from>to>way`) it avoids until the simulated time given, after one failed it. */
-  avoid?: Map<string, number>;
+  /** Ways that failed a goal instance, as `<goal>:<day>|<from>><to>><way>`: avoided until that goal ends. */
+  avoid?: Set<string>;
 }
 
 export const habitKey = (from: string, to: string, option: string): string => `${from}>${to}>${option}`;
@@ -21,8 +21,6 @@ export const habitKey = (from: string, to: string, option: string): string => `$
 export const habitWay = (way: string, through?: readonly ThroughEntry[]): string =>
   through && through.length > 0 ? `${way}+${through.map(throughPlace).join("+")}` : way;
 
-/** How long a way that failed is avoided: the rest of the day, near enough. */
-const AVOID_SECONDS = 86_400;
 
 /** One unit draw in [0, 1) from the actor's own seeded stream, by key. */
 export type PolicyDraw = (key: string) => number;
@@ -47,6 +45,8 @@ export interface CompiledGoalSeeker {
   stochastic: boolean;
   learn: number;
   preference(mode: string): number;
+  /** Whether it changes course on the way when a sensed hold stops it. */
+  replan: boolean;
 }
 
 export const compileGoalSeeker = (policy: GoalSeekerPolicy): CompiledGoalSeeker => {
@@ -61,7 +61,8 @@ export const compileGoalSeeker = (policy: GoalSeekerPolicy): CompiledGoalSeeker 
             : drawn((u) => -seconds(margin.exponential) * Math.log(1 - u)),
     stochastic: margin !== undefined && typeof margin !== "string",
     learn: policy.learn ?? DEFAULT_LEARN,
-    preference: (mode) => policy.modes?.[mode] ?? 1
+    preference: (mode) => policy.modes?.[mode] ?? 1,
+    replan: policy.replan ?? false
   };
 };
 
@@ -131,11 +132,12 @@ export const decideGoalSeeker = (
     .filter((entry) => (entry.state === "open" || entry.state === "upcoming") && entry.opens !== undefined && entry.at !== at)
     .sort((a, b) => deadline(a) - deadline(b) || a.opens! - b.opens! || a.day - b.day || a.goal - b.goal)[0];
   if (!target) return { acts: [] };
-  if (at === undefined) return replan(map, situation, store, target);
-  const spt = map.secondsPerTick, now = situation.now.sim_time;
-  // A way the world just refused for this place is not tried again in this decision, nor one that failed it today.
+  if (at === undefined) return policy.replan ? replan(map, situation, store, target) : { acts: [] };
+  const spt = map.secondsPerTick;
+  // A way the world just refused for this place is not tried again in this decision, nor one that failed this goal.
   const refused = new Set(situation.refused.map((entry) => `${entry.input.to}>${entry.input.route}`));
-  for (const [key, until] of store.avoid ?? []) if (until > now && key.startsWith(`${at}>`)) refused.add(key.slice(at.length + 1));
+  const failed = `${target.goal}:${target.day}|${at}>`;
+  for (const key of store.avoid ?? []) if (key.startsWith(failed)) refused.add(key.slice(failed.length));
   const margin = policy.margin(draw, `${target.goal}:${target.day}:margin`);
   const ahead = target.early === undefined ? margin : Math.min(margin, target.early);
   const planned = planner && planJourney(policy, planner, situation, target, ahead, refused, spt);
@@ -173,10 +175,10 @@ export const decideGoalSeeker = (
 };
 
 /**
- * On the way, a goal_seeker replans only on what it senses. Held by a closure it cannot pass
+ * On the way, a goal_seeker with `replan: true` replans only on what it senses. Held by a closure it cannot pass
  * (`blocked`), it turns back when the map offers another way from where it set out, and avoids
- * the failed way for the day; finding its vehicle full, it walks on from the stop to its goal
- * and avoids the ride. Otherwise it keeps going.
+ * the failed way until that goal ends; finding its vehicle full, it walks on from the stop to
+ * its goal and avoids the ride. Otherwise it keeps going.
  */
 const replan = (map: PublicMap, situation: Situation, store: HabitStore, target: AgendaEntry): Decision => {
   const here = situation.senses["sense:here"];
@@ -186,8 +188,8 @@ const replan = (map: PublicMap, situation: Situation, store: HabitStore, target:
   if (!held || !going) return { acts: [] };
   const others = map.options(origin, target.at, target.through).filter((option) => held === "full" ? option.mode === "walk" : option.key !== going.way);
   if (others.length === 0) return { acts: [] };
-  (store.avoid ??= new Map()).set(`${going.from}>${going.to}>${going.way}`, situation.now.sim_time + AVOID_SECONDS);
+  (store.avoid ??= new Set()).add(`${target.goal}:${target.day}|${going.from}>${going.to}>${going.way}`);
   const to = held === "blocked" ? origin : target.at;
   store.going = { from: origin, to, way: "walk" };
-  return { acts: [{ affordance: "affordance:go", input: { to, route: "walk", ...(held === "full" && target.through && { through: target.through }) } }] };
+  return { acts: [{ affordance: "affordance:go", input: { to, route: "walk", replan: true, ...(held === "full" && target.through && { through: target.through }) } }] };
 };

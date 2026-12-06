@@ -2,7 +2,7 @@ import type { TransitState } from "./types.js";
 import type { ActorObservations, AgendaEntry, AgendaObservation, HereObservation, Notice } from "./goal-types.js";
 
 /** What holds a traveller, if anything: a crowd, a closure, a full place or a vehicle not yet come. */
-const holdOf = (state: TransitState): string | undefined =>
+export const holdOf = (state: TransitState): string | undefined =>
   state.navigation === "blocked" || state.navigation === "crowded" ? state.navigation
     : state.awaitingPlace ? "awaiting_place"
       : state.awaitingEntry ? "awaiting_entry"

@@ -95,7 +95,9 @@ export const goalSeekerPolicySchema = z.object({
   planner: simfileIdentifierSchema.optional(),
   margin: marginSchema.optional(),
   learn: z.number().min(0).max(1).optional(),
-  modes: z.record(z.string().trim().min(1), z.number().finite().nonnegative()).optional()
+  modes: z.record(z.string().trim().min(1), z.number().finite().nonnegative()).optional(),
+  // Opt in to changing course on the way when a sensed hold stops it; off, it sits every hold out.
+  replan: z.boolean().optional()
 }).strict().superRefine((policy, context) => {
   if (policy.estimate === "planner" && policy.planner === undefined)
     context.addIssue({ code: "custom", message: "estimate planner names the instrument it asks in planner", path: ["planner"] });

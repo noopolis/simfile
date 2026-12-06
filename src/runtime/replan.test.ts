@@ -31,7 +31,7 @@ bodies: { t1: { at: pa, size: [10, 2, 2], service: { line: line, start: a } } }
 routes:
   tram: { from: hub, to: work, travel_ticks: 14, ride: { line: line, board: a, alight: b, access_ticks: 1, exit_ticks: 5, access: { from: hub-door, to: pa } } }
 policies:
-  rider: { kind: goal_seeker, modes: { tram: 3 } }
+  rider: { kind: goal_seeker, modes: { tram: 3 }, replan: true }
 actors:
   a1: { policy: agent, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:45", late: 2m }] }
   a2: { policy: agent, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:45", late: 2m }] }
@@ -98,7 +98,7 @@ describe("replanning on what an actor senses", () => {
       for (const notice of notices) {
         if (notice.kind === "here.held" && notice.hold === "blocked") {
           heldAt.agt = tick;
-          world.ingestWorldActs([go("agt", world.nextTick, { to: "home", route: "walk" })]);
+          world.ingestWorldActs([go("agt", world.nextTick, { to: "home", route: "walk", replan: true })]);
         }
         if (notice.kind === "here.arrived" && notice.place === "home") world.ingestWorldActs([go("agt", world.nextTick, { to: "work", route: "cart" })]);
       }
@@ -122,9 +122,41 @@ describe("replanning on what an actor senses", () => {
     assert.equal(events.some((event) => event.kind === "service.boarded" && event.actor === "pla"), false);
   });
 
+  it("keeps an old world's course: without the opt-in nobody turns, and an agent's go mid-way is refused as before", () => {
+    const old = REROUTE.replaceAll(", replan: true", "");
+    const { events } = runSimfileTrace(parseSimfileSource(old).simfile, { runId: "reroute", seed: "reroute-1", ticks: 601 });
+    assert.equal(events.some((event) => event.kind === "presence.rerouted"), false);
+    assert.deepEqual(events.filter((event) => event.kind === "goal.missed").map((event) => event.actor), ["det", "sto"], "they wait at the bridge");
+    const agent = `${old}  agt:\n    policy: agent\n    grants: *walker\n`.replace("presence: { det: home, sto: home }", "presence: { det: home, sto: home, agt: home }");
+    const world = createSimfileTraceSession(parseSimfileSource(agent).simfile, { runId: "kinds", seed: "reroute-1", ticks: 540 });
+    const results = world.ingestWorldActs([go("agt", 530, { to: "work", route: "walk" }), go("agt", 536, { to: "home", route: "walk" }),
+      { ...go("agt", 537, { to: "home", route: "walk" }), act_id: "agt-x", input: { to: "home", route: "walk", replan: false as unknown as true } }]);
+    assert.equal(results[2]!.code, "invalid_input");
+    while (world.nextTick < world.ticks) world.step();
+    assert.deepEqual(world.actResults.slice(0, 2).map((result) => result.code ?? "accepted"), ["accepted", "already_travelling"]);
+  });
+
+  it("cites the hold that turned it: the closure's event", () => {
+    const { events } = runSimfileTrace(parseSimfileSource(REROUTE).simfile, { runId: "reroute", seed: "reroute-1", ticks: 540 });
+    const closed = events.find((event) => event.kind === "navigation.closed")!;
+    const turned = events.find((event) => event.kind === "presence.rerouted" && event.actor === "det")!;
+    assert.equal((turned.payload as { hold: string }).hold, "blocked");
+    assert.ok(turned.cause_event_ids!.includes(closed.event_id));
+  });
+
+  it("learns no habit from a trip changed on the way", () => {
+    // Day 0 the shuttle comes full and pla walks; day 1 it rides again, trusting the shuttle as before.
+    const pla = `  pla: { policy: rider, grants: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }, goals: [{ at: work, by: "00:37" }, { at: hub, not_before: "12:00" }] }`;
+    const { events } = runSimfileTrace(parseSimfileSource(SHUTTLE("capacity: 1,", pla)).simfile, { runId: "full", seed: "shuttle-1", ticks: 1500,
+      worldActs: [go("a1", 3, { to: "work", route: "tram" })] });
+    const fromHub = events.filter((event) => event.kind === "presence.left" && event.actor === "pla" && (event.payload as { place: string }).place === "hub");
+    assert.deepEqual(fromHub.map((event) => [tickOf(event), (event.payload as { route: string }).route]), [[23, "tram"], [1463, "tram"]]);
+    assert.ok(events.some((event) => event.kind === "presence.rerouted" && event.actor === "pla" && tickOf(event) === 25));
+  });
+
   it("refuses a go mid-way that is not a walk, and one from a traveller not on foot", () => {
     const { actResults } = runSimfileTrace(parseSimfileSource(SHUTTLE()).simfile, { runId: "mid", seed: "shuttle-1", ticks: 40,
-      worldActs: [go("a1", 3, { to: "work", route: "tram" }), go("a1", 5, { to: "work", route: "tram" }), go("a1", 30, { to: "hub", route: "walk" })] });
+      worldActs: [go("a1", 3, { to: "work", route: "tram" }), go("a1", 5, { to: "work", route: "tram", replan: true }), go("a1", 30, { to: "hub", route: "walk", replan: true })] });
     assert.deepEqual(actResults.map((result) => result.code ?? "accepted"), ["accepted", "already_travelling", "already_travelling"], "a rider aboard cannot walk away");
   });
 });

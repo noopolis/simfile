@@ -2,7 +2,8 @@ simfile_version: "0.1"
 name: reroute
 # The bridge on the only footpath to work closes just after two neighbours set off on foot, and
 # nobody can sense it before reaching it. Both are held at the bridge, turn back, and take the
-# cart instead: they arrive late. One leaves by a fixed rule, the other draws its margin.
+# cart instead: they arrive late. One leaves by a fixed rule, the other draws its margin; both
+# opt in to replanning on the way (`replan: true`), which no policy does unless it says so.
 
 clock: { seed: reroute-1, tick: 1s, sim_per_tick: 1m }
 
@@ -32,8 +33,8 @@ routes:
   cart: { from: home, to: work, mode: cart, travel_ticks: 25 }
 
 policies:
-  fixed: { kind: goal_seeker }
-  drawn: { kind: goal_seeker, margin: { uniform: [0s, 0s] } }
+  fixed: { kind: goal_seeker, replan: true }
+  drawn: { kind: goal_seeker, margin: { uniform: [0s, 0s] }, replan: true }
 
 actors:
   det:

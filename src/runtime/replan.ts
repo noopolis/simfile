@@ -4,6 +4,7 @@ import type { BodyPose } from "../schema/movement.js";
 import type { ClearanceWorld } from "./clearance-world.js";
 import type { DerivedWalking } from "./derived-walk.js";
 import { FootJourney, setFoot, transitFootFields } from "./foot-journey.js";
+import { holdOf } from "./goal-senses.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { segmentLength } from "./navigation-world.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
@@ -23,7 +24,13 @@ const standing = (clearance: ClearanceWorld, actor: string, state: TransitState)
   const next = Math.max(0, via.findIndex(([gate]) => gate >= progress - 1e-11));
   const nodes = [via[Math.max(0, next - 1)]![1], via[next]![1]];
   const node = nodes.reduce((best, candidate) => segmentLength(clearance.navigation!.nodes[candidate]!, at) < segmentLength(clearance.navigation!.nodes[best]!, at) ? candidate : best);
-  return { foot, riding: !!riding, at, node };
+  // The closures that hold it: each closed section on the rest of its way.
+  const blocking = new Set<string>();
+  for (let i = Math.max(1, next); i < via.length; i++) {
+    const section = clearance.navigation.blocked(via[i - 1]![1], via[i]![1]);
+    if (section) blocking.add(section);
+  }
+  return { foot, riding: !!riding, at, node, blocking: [...blocking].sort() };
 };
 
 export interface Reroute {
@@ -51,6 +58,9 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   if (!state || !here || !derived) return undefined;
   const walk = derived.fromHere(request.actor, [here.at[0], here.at[1], here.at[2]], here.node, request.to, request.through);
   if (!walk) return undefined;
+  // The hold that stopped it is part of why it turns: a closure cites the event that closed it.
+  const hold = holdOf(state);
+  const closures = hold === "blocked" ? here.blocking.flatMap((section) => clearance!.navigation!.closedBy.get(section) ?? []) : [];
   here.foot.release();
   if (here.riding) clearance!.services!.leave(request.actor);
   else clearance!.walks.delete(here.foot);
@@ -63,8 +73,8 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   return createCanonicalEventEnvelope({
     runId: request.runId, seq: request.seq, kind: "presence.rerouted", simTime: request.simTime, provenance: "mechanical",
     actor: request.actor, target: request.to, scope: request.to,
-    payload: { agent: request.actor, from: state.from, to: request.to, tick: request.tick, route: DERIVED_WALK,
+    payload: { agent: request.actor, from: state.from, to: request.to, tick: request.tick, route: DERIVED_WALK, ...(hold && { hold }),
       ...(walk.through && { through: walk.through.map((mark) => mark.place) }), ...request.extra, ...transitFootFields(state) },
-    streamId: DEFAULT_EMITTER_STREAM_ID, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: request.causes
+    streamId: DEFAULT_EMITTER_STREAM_ID, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [...request.causes, ...closures]
   }) as RuntimeTraceEvent;
 };

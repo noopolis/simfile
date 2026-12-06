@@ -117,8 +117,6 @@ describe("notices and habit", () => {
     const source = world(actors).replace("desk: [600, 0],", "mid: [300, 0], desk: [600, 0],")
       .replace("ways: [door - desk, shed - hut]", "ways: [door - mid, { chain: mid - desk, section: bridge }, shed - hut]")
       .replace("  lane: { from: home, to: work, travel_ticks: 40, walk: { from: door, to: desk } }\n", "")
-      // With no other way to work, she waits at the closure instead of turning back.
-      .replace("routes:\n  cart: { from: home, to: work, travel_ticks: 25, mode: cart }\n", "routes: {}\n")
       .replace("presence:", "navigation: { changes: [{ tick: 535, section: bridge, closed: true }, { tick: 555, section: bridge, closed: false }] }\npresence:");
     const trace = runSimfileTrace(parseSimfileSource(source).simfile, { runId: "w", seed: "ways-1", ticks: 2 * 1440 });
     const morning = trace.events.filter((event) => event.kind === "presence.left" && (event.payload as { place: string }).place === "home")

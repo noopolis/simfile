@@ -162,7 +162,8 @@ export class GoalEngine {
    */
   private goOnFoot(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): GoAttempt {
     if (!ctx.spatial.transit.has(actorId)) return { code: "no_way" };
-    if ((input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
+    // Changing course on the way is opted into by the act itself, so a world that never does keeps its course.
+    if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
     const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
       { runId: ctx.runId, seq, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra });
     if (!event) return { code: "already_travelling" };

@@ -262,6 +262,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     const kind = change.closed ? "navigation.closed" : "navigation.opened";
     emitTickEvent(createTraceEvent(ctx.runId, seq++, kind, simTime, WORLD_ACTOR, change.section, change.section,
       { ...change }, [clockSync.event_id]));
+    navigation!.closedBy.set(change.section, tickEvents.at(-1)!.event_id);
   }
   publishSnapshots(ctx.planners, tick, navigation?.closed, (planner, snapshot) => {
     const event = createTraceEvent(ctx.runId, seq++, "instrument.published", simTime, WORLD_ACTOR, planner, "global", { ...snapshot }, [clockSync.event_id]);
