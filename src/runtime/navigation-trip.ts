@@ -27,12 +27,31 @@ export interface GuidedTrip {
   progressSteps: number;
   totalSteps: number;
   stopAt?: number;
+  /** Temporary hold step for a closed timed opening (signal): mover waits without rerouting. */
+  waitingStopAt?: number;
+  /** Temporary hold step for cross-profile yielding at a shared node. */
+  yieldStopAt?: number;
+  /** Temporary pacing hold step to maintain linked group cohesion distance. */
+  cohesionStopAt?: number;
+  /** Profile network filter for profile-aware detours. */
+  filterKey?: string;
+  moverClasses?: ReadonlySet<string>;
+  altitude?: readonly [number, number];
   navigation?: Guidance;
   // A service run lists its legs in order. When a closure leaves no route to the next
   // stop, the trip continues to the end of the first later leg it can still reach.
   legs?: TripLeg[];
   skipped?: number;
 }
+
+/** Effective upper step bound on `trip`, combining closure, timed-opening, yield, and cohesion holds. */
+export const effectiveStopAt = (trip: GuidedTrip): number | undefined => {
+  let limit = trip.stopAt;
+  if (trip.waitingStopAt !== undefined && (limit === undefined || trip.waitingStopAt < limit)) limit = trip.waitingStopAt;
+  if (trip.yieldStopAt !== undefined && (limit === undefined || trip.yieldStopAt < limit)) limit = trip.yieldStopAt;
+  if (trip.cohesionStopAt !== undefined && (limit === undefined || trip.cohesionStopAt < limit)) limit = trip.cohesionStopAt;
+  return limit;
+};
 
 export function guidance(path: ClearanceCourse, via: NavigationGates, steps: number): Guidance {
   const start = via[0][0], end = via.at(-1)![0];
@@ -151,7 +170,7 @@ export function refreshNavigation(trip: GuidedTrip, world: NavigationWorld, at: 
     const legs = trip.legs ?? [{ path: nav.original, via: [nav.via[0], nav.via.at(-1)!], steps: nav.originalSteps }];
     for (let j = 0; j < legs.length; j++) {
       const target = j === (trip.skipped ?? 0) ? nav.via.at(-1)![1] : legs[j].via.at(-1)![1];
-      const nodes = world.route(nav.via[gate][1], target);
+      const nodes = world.route(nav.via[gate][1], target, trip.filterKey, trip.moverClasses, trip.altitude);
       if (!nodes) continue;
       if (j !== (trip.skipped ?? 0)) {
         nav.original = legs[j].path;
@@ -179,7 +198,7 @@ function turnAround(trip: GuidedTrip, nav: Guidance, world: NavigationWorld, at:
     .sort((a, b) => a.d - b.d || a.id - b.id);
   for (const { id } of candidates)
     for (let j = 0; j < legs.length; j++) {
-      const nodes = world.route(id, legs[j].via.at(-1)![1]);
+      const nodes = world.route(id, legs[j].via.at(-1)![1], trip.filterKey, trip.moverClasses, trip.altitude);
       if (!nodes) continue;
       if (j !== (trip.skipped ?? 0)) {
         nav.original = legs[j].path;

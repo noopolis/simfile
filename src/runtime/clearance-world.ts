@@ -2,13 +2,20 @@ import { fromStation, reverseCourse, reverseGates } from "../kernel/course.js";
 import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js";
 import { PrivateFootParty } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
-import { guidance, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
+import { effectiveStopAt, guidance, refreshNavigation, reported, type GuidedTrip } from "./navigation-trip.js";
 import type { NavigationGates } from "../schema/movement.js";
+import { profileFilterKey, type ResolvedMovementProfile, type SimfileMovementProfile } from "../schema/profiles.js";
 import { ScheduledServices } from "./scheduled-services.js";
+import type { LinkedGroups } from "./linked-groups.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
-import { courseHorizon, courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
+import { courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
-import type { BodySample, TransitState } from "./types.js";
+import {
+  applySharedNodeYielding, approachingBody, fromStallCourse,
+  yieldingBodies, type Forecast, type YieldBodyView
+} from "./profile-yield.js";
+import { computeCrowdFlows, computeFlowSample } from "./tick-sample.js";
+import type { BodySample, FlowSample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;
 // A later leg a service vehicle may continue to, and the stop it ends at.
@@ -17,122 +24,48 @@ interface Journey extends GuidedTrip {
   foot?: PrivateFootParty; goals?: string[]; riders: readonly string[];
   departed: number; destination: string; motion: number[]; forecast?: Forecast;
 }
-interface Passage { space: Envelope; heading: number }
-interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
 interface Body {
   id: string; size: BodySpec["size"]; at: BodyPose; place?: string; journey?: Journey;
+  profile?: string; yieldPriority: number; classes?: ReadonlySet<string>; altitude?: readonly [number, number];
   trail?: BodyPose[]; motion?: number[]; waiting: boolean; footprint: Envelope;
   heldAtStop?: boolean; skipped?: number; stall?: BodyPose; stalledTicks?: number; deadlock?: RoadDeadlockState;
-}
-
-// A body parked in its stall first pulls into the start of the path, over one tick.
-function fromStall(stall: BodyPose, path: ClearanceCourse, via: NavigationGates | undefined, steps: number) {
-  const share = slicesPerTick / (steps + slicesPerTick);
-  const scale = (p: number) => share + (1 - share) * p;
-  return {
-    path: [[0, ...stall], ...path.map(([p, ...pose]) => [scale(p), ...pose])] as ClearanceCourse,
-    via: via?.map(([p, node]) => [scale(p), node]) as NavigationGates | undefined,
-    steps: steps + slicesPerTick
-  };
-}
-
-function approaching(body: Body): Forecast {
-  const trip = body.journey!;
-  if (trip.foot?.approaching || trip.foot?.docked) return { step: trip.progressSteps, segments: [] };
-  if (trip.forecast?.step === trip.progressSteps) return trip.forecast;
-  const segments: Passage[] = [];
-  const span = Math.max(body.size[0], body.size[1]), start = trip.progressSteps / trip.totalSteps;
-  const horizon = Math.min((trip.stopAt ?? trip.totalSteps) / trip.totalSteps, courseHorizon(trip.path, start, body.at, 2 * span));
-  const ahead = horizon > start ? Math.ceil(horizon * trip.totalSteps) - trip.progressSteps : 0;
-  // Long-duration routes need the same short corridor as fast ones. Retain all geometric knots.
-  const count = Math.min(32, Math.ceil(ahead));
-  let previous = body.at, section = 0, poses = [body.at], previousProgress = start;
-  for (let i = 1; i <= count; i++) {
-    const progress = Math.min(trip.stopAt ?? trip.totalSteps, trip.progressSteps + Math.ceil(ahead * i / count)) / trip.totalSteps;
-    const end = poseOnCourse(trip.path, progress);
-    const sweep = courseSweep(trip.path, previousProgress, progress, previous, end);
-    for (let j = 1; j < sweep.length; j++) poses.push(sweep[j]);
-    section += Math.hypot(end[0] - previous[0], end[1] - previous[1], end[2] - previous[2]);
-    if (section >= span / 2 || i === count) {
-      segments.push({ space: sweptEnvelope(body.size, poses), heading: end[3] });
-      poses = [end];
-      section = 0;
-    }
-    previous = end;
-    previousProgress = progress;
-  }
-  const end = Math.min(trip.stopAt ?? trip.totalSteps, trip.progressSteps + 1) / trip.totalSteps;
-  const next = segments.length ? sweptEnvelopes(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
-  trip.forecast = { step: trip.progressSteps, segments, next };
-  return trip.forecast;
-}
-
-function inLaneAhead(from: Body, other: Body): boolean {
-  const dx = other.at[0] - from.at[0], dz = other.at[2] - from.at[2];
-  const x = Math.cos(from.at[3]), z = Math.sin(from.at[3]);
-  const yaw = other.at[3] - from.at[3];
-  const across = Math.abs(Math.cos(yaw)) * other.size[1] + Math.abs(Math.sin(yaw)) * other.size[0];
-  return dx * x + dz * z > 0 && Math.abs(dz * x - dx * z) < (from.size[1] + across) / 2;
-}
-
-function yieldingBodies(active: readonly Body[], slice: number): { held: Set<Body>; waiters: Map<string, Set<string>> } {
-  const held = new Set<Body>();
-  const waiters = new Map<string, Set<string>>();
-  const addWait = (waiter: Body, blocker: Body) => {
-    let set = waiters.get(waiter.id);
-    if (!set) { set = new Set(); waiters.set(waiter.id, set); }
-    set.add(blocker.id);
-  };
-  if (active.length < 2) return { held, waiters };
-  for (const body of active) if (body.deadlock?.role === "loser") held.add(body);
-  const passages = active.map(body => body.journey!.foot?.drivingBudget(slice) === 0
-    ? { step: body.journey!.progressSteps, segments: [], next: undefined } : approaching(body));
-  for (let i = 0; i < active.length; i++) {
-    const first = active[i], a = passages[i].segments;
-    if (held.has(first) || !a.length) continue;
-    for (let j = i + 1; j < active.length; j++) {
-      const second = active[j], b = passages[j].segments;
-      if (held.has(second) || !b.length) continue;
-      // Following bodies use ordinary occupied space. Reserve only a conflicting crossing or turn.
-      const crossing = a.some(p => b.some(q => Math.cos(p.heading - q.heading) < .92 && overlaps(p.space, q.space)));
-      if (!crossing) continue;
-      if (first.deadlock?.role === "winner" && first.deadlock.partners.has(second.id)) { held.add(second); addWait(second, first); continue; }
-      if (second.deadlock?.role === "winner" && second.deadlock.partners.has(first.id)) { held.add(first); addWait(first, second); break; }
-      const secondInside = a.some(p => overlaps(p.space, second.footprint));
-      const firstInside = b.some(q => overlaps(q.space, first.footprint));
-      if (secondInside && firstInside) {
-        // A follower must leave the turning space open until the leading body clears its lane.
-        const followsSecond = inLaneAhead(first, second), followsFirst = inLaneAhead(second, first);
-        if (followsSecond && !followsFirst) { held.add(first); addWait(first, second); break; }
-        if (followsFirst && !followsSecond) { held.add(second); addWait(second, first); continue; }
-      }
-      // Give a body already in the crossing room to exit. Otherwise keep the stable departure order.
-      if (secondInside && !firstInside) {
-        if (b.some(q => passages[i].next!.some(s => overlaps(q.space, s)))) { held.add(first); addWait(first, second); break; }
-      } else if (a.some(p => passages[j].next!.some(s => overlaps(p.space, s)))) { held.add(second); addWait(second, first); }
-    }
-  }
-  return { held, waiters };
 }
 
 export class ClearanceWorld {
   private readonly exiting = new Set<Journey>();
   readonly walks = new Map<FootJourney, readonly string[]>();
+  readonly walkByActor = new Map<string, FootJourney>();
   private readonly bodies = new Map<string, Body>();
   private readonly reversed = new WeakMap<ClearanceCourse, ClearanceCourse>();
 
   readonly services?: ScheduledServices;
   readonly navigation?: NavigationWorld;
+  readonly hasProfiles: boolean;
+  readonly profileOf?: (actor: string) => ResolvedMovementProfile;
+  groups?: LinkedGroups;
 
-  constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec) {
-    if (navigation) this.navigation = new NavigationWorld(navigation);
+  constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec,
+    profiles?: Readonly<Record<string, SimfileMovementProfile>>, profileOf?: (actor: string) => ResolvedMovementProfile) {
+    this.hasProfiles = profiles !== undefined && Object.keys(profiles).length > 0;
+    this.profileOf = profileOf;
+    const maxDiam = Object.values(profiles ?? {}).reduce((max, p) => {
+      const d = p.size ? Math.max(p.size[0], p.size[1]) : 0;
+      return navigation?.foot_spacing && d <= navigation.foot_spacing * 2.5 ? Math.max(max, d) : max;
+    }, 0);
+    if (navigation) this.navigation = new NavigationWorld(navigation, maxDiam);
     if (lines) this.services = new ScheduledServices(lines, specs, this.navigation);
     for (const [id, spec] of Object.entries(specs)) {
       const footprint = sweptEnvelope(spec.size, [spec.at]);
       for (const existing of this.bodies.values())
         if (overlaps(footprint, existing.footprint)) throw new Error("overlapping initial bodies " + id + " and " + existing.id);
-      this.bodies.set(id, { id, ...spec, place: spec.service?.start ?? spec.place, at: [...spec.at], footprint, waiting: false,
-        ...(spec.stall && { stall: [...spec.stall] as BodyPose }) });
+      const prof = spec.profile ? profiles?.[spec.profile] : undefined;
+      this.bodies.set(id, {
+        id, ...spec, place: spec.service?.start ?? spec.place, at: [...spec.at], footprint, waiting: false,
+        yieldPriority: prof?.yield_priority ?? 0,
+        ...(prof?.classes && { classes: new Set(prof.classes) }),
+        ...(prof?.altitude && { altitude: prof.altitude }),
+        ...(spec.stall && { stall: [...spec.stall] as BodyPose })
+      });
     }
   }
 
@@ -157,10 +90,12 @@ export class ClearanceWorld {
     let steps = slicesPerTick * duration;
     if (!samePose(body.at, poseOnCourse(path, 0), .012)) {
       if (!body.stall || !samePose(body.at, body.stall, .012) || binding.access || binding.exit) return false;
-      ({ path, via, steps } = fromStall(body.stall, path, via, steps));
+      ({ path, via, steps } = fromStallCourse(body.stall, path, via, steps));
     }
+    const filterKey = profileFilterKey(body.classes, body.altitude);
     const trip: Journey = { path, riders, destination: to, departed: tick, progressSteps: 0,
-      totalSteps: steps, motion: [0] };
+      totalSteps: steps, motion: [0],
+      ...(filterKey !== "" && { filterKey, moverClasses: body.classes, altitude: body.altitude }) };
     if (this.navigation && (binding.access || binding.exit))
       trip.foot = new PrivateFootParty(this.navigation, binding, reverse, path, duration, riders);
     if (via && this.navigation) {
@@ -197,15 +132,45 @@ export class ClearanceWorld {
     this.bodies.get(body)?.journey?.foot?.observe(state, tick);
   }
 
+  registerWalk(walk: FootJourney, riders: readonly string[]): void {
+    this.walks.set(walk, riders);
+    for (const id of riders) this.walkByActor.set(id, walk);
+  }
+
+  unregisterWalk(walk: FootJourney): void {
+    const riders = this.walks.get(walk);
+    this.walks.delete(walk);
+    if (riders) for (const id of riders) if (this.walkByActor.get(id) === walk) this.walkByActor.delete(id);
+  }
+
   startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
     const out = new Map<string, FootJourney>();
-    const parties = this.navigation!.feet || binding.by_agent ? riders.map(id => [id]) : [riders];
+    const parties = this.navigation!.feet || binding.by_agent || this.hasProfiles || (this.groups && riders.length > 1) ? riders.map(id => [id]) : [riders];
     for (const party of parties) {
-      const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest");
-      this.walks.set(walk, party);
+      const profile = this.hasProfiles ? this.profileOf?.(party[0]!) : undefined;
+      const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest", undefined, profile);
+      this.registerWalk(walk, party);
       for (const id of party) out.set(id, walk);
     }
     return out;
+  }
+
+  private activeBodyViews(): YieldBodyView[] {
+    const views: YieldBodyView[] = [];
+    for (const body of this.bodies.values()) {
+      if (!body.journey) continue;
+      views.push({ id: body.id, profile: body.profile, yieldPriority: body.yieldPriority, at: body.at,
+        size: body.size, departed: body.journey.departed, riders: body.journey.riders, trip: body.journey });
+    }
+    return views;
+  }
+
+  flows(transit: ReadonlyMap<string, TransitState>): FlowSample {
+    return computeFlowSample(this.navigation, this.walkByActor, this.activeBodyViews(), transit);
+  }
+
+  crowdFlows(transit: ReadonlyMap<string, TransitState>, cohortOf: (actor: string) => string | undefined) {
+    return computeCrowdFlows(this.walkByActor, transit, cohortOf);
   }
 
   bodyPose(id: string): BodyPose | undefined {
@@ -216,6 +181,14 @@ export class ClearanceWorld {
   // occupied at the start plus everything already traversed in this slice.
   advance(tick: number, transit: Map<string, TransitState>, simTime?: number, presence?: Readonly<Record<string, string>>): void {
     const feet = this.navigation?.feet, crowd = this.navigation?.crowdDetail;
+    if (this.navigation?.hasOpenings) {
+      for (const walk of this.walks.keys()) walk.syncOpening(tick);
+      this.services?.syncOpenings(tick);
+    }
+    if (this.hasProfiles && this.navigation) {
+      applySharedNodeYielding(this.navigation, this.walks, this.activeBodyViews(), transit);
+    }
+    this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {
       crowd.updateTick(presence ?? {}, transit, (actor) => feet.poseOf(actor), (id) => this.bodies.get(id)?.at);
       for (const walk of this.walks.keys()) walk.syncDetail();
@@ -245,7 +218,7 @@ export class ClearanceWorld {
         state.arrivalTick = tick + Math.ceil(walk.remaining);
         setFoot(state, interval.pose);
       }
-      if (walk.done) this.walks.delete(walk);
+      if (walk.done) this.unregisterWalk(walk);
     }
     this.advanceBodies(tick, transit);
     this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
@@ -269,6 +242,10 @@ export class ClearanceWorld {
         delete body.journey.forecast;
         refreshNavigation(body.journey, this.navigation, body.at);
       }
+      if (guidance && this.navigation?.hasOpenings) {
+        body.journey.waitingStopAt = this.navigation.openingStopStep(guidance.via, body.journey.progressSteps, body.journey.totalSteps, tick, body.classes);
+        delete body.journey.forecast;
+      } else delete body.journey.waitingStopAt;
       active.push(body);
       body.trail = [body.at];
       body.journey.motion = [previous];
@@ -277,8 +254,9 @@ export class ClearanceWorld {
     const startSteps = new Map(active.map(b => [b.id, b.journey!.progressSteps]));
     active.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
     const deadlockNodes: RoadBodyNode[] = active.map(b => {
-      const trip = b.journey!, canDrive = !trip.foot?.approaching && !trip.foot?.docked && (trip.stopAt === undefined || trip.progressSteps < trip.stopAt);
-      return { id: b.id, footprint: b.footprint, stalledTicks: b.stalledTicks, deadlock: b.deadlock, canDrive, nextSwept: canDrive ? approaching(b).next : undefined };
+      const trip = b.journey!, stop = effectiveStopAt(trip);
+      const canDrive = !trip.foot?.approaching && !trip.foot?.docked && (stop === undefined || trip.progressSteps < stop);
+      return { id: b.id, footprint: b.footprint, stalledTicks: b.stalledTicks, deadlock: b.deadlock, canDrive, nextSwept: canDrive ? approachingBody(b).next : undefined };
     });
     resolveRoadDeadlocks(deadlockNodes, yieldingBodies(active, 0).waiters, tick);
     for (let i = 0; i < active.length; i++) active[i].deadlock = deadlockNodes[i].deadlock;
@@ -309,14 +287,15 @@ export class ClearanceWorld {
         }
         const progress = before / trip.totalSteps;
         const limit = trip.foot?.drivingLimit(trip) ?? trip.totalSteps;
-        const boundary = Math.min(trip.stopAt ?? trip.totalSteps, limit);
+        const stop = effectiveStopAt(trip);
+        const boundary = Math.min(stop ?? trip.totalSteps, limit);
         const step = trip.foot && before + budget >= boundary - 1e-10 ? boundary : Math.min(boundary, before + budget);
         const next = step / trip.totalSteps;
         // The exact dock pose survives fractional timestamps and becomes the next departure.
         const docking = !!trip.foot && step === limit;
         const to = docking ? fromStation(trip.path.at(-1)!) : poseOnCourse(trip.path, next);
         const poses = courseSweep(trip.path, progress, next, body.at, to);
-        body.waiting = yieldToTraffic.has(body) || (trip.stopAt !== undefined && step <= trip.progressSteps);
+        body.waiting = yieldToTraffic.has(body) || (stop !== undefined && step <= trip.progressSteps);
         const exactDock = docking && to.some((value, axis) => value !== body.at[axis]);
         if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
           const swept = sweptEnvelopes(body.size, poses);
@@ -364,7 +343,8 @@ export class ClearanceWorld {
         if (trip.foot?.docked && !trip.foot.finished) this.exiting.add(trip);
       } else {
         const moved = trip.progressSteps > startSteps.get(body.id)!;
-        const closureBlocked = trip.stopAt !== undefined && trip.progressSteps >= trip.stopAt;
+        const stop = effectiveStopAt(trip);
+        const closureBlocked = stop !== undefined && trip.progressSteps >= stop;
         const driving = !trip.foot?.approaching && !trip.foot?.docked && !closureBlocked;
         if (moved) body.stalledTicks = 0;
         else if (driving) body.stalledTicks = (body.stalledTicks ?? 0) + 1;
@@ -378,10 +358,10 @@ export class ClearanceWorld {
       const service = this.services?.sample(body.id);
       const trip = body.journey;
       const blocked = body.heldAtStop || (trip?.stopAt !== undefined && trip.progressSteps >= trip.stopAt);
-      const navigation = blocked ? "blocked" : trip?.navigation?.detour ? "detour" : undefined;
-      // A closure that cuts off the next stop sends the run on to a later one.
+      const waitingSignal = !blocked && trip?.waitingStopAt !== undefined && trip.progressSteps >= trip.waitingStopAt - 1e-10;
+      const navigation = blocked ? "blocked" : waitingSignal ? "waiting" : trip?.navigation?.detour ? "detour" : undefined;
       const skipping = trip?.skipped && trip.goals ? { nextStop: trip.goals[trip.skipped], skipping: trip.goals.slice(0, trip.skipped) } : undefined;
-      return { id: body.id, ...(navigation && { navigation }), at: [...body.at], ...(!service && body.place && { place: body.place }), ...service, ...skipping,
+      return { id: body.id, ...(navigation && { navigation }), ...(body.profile && { profile: body.profile }), at: [...body.at], ...(!service && body.place && { place: body.place }), ...service, ...skipping,
         ...(body.waiting && { waiting: true }), ...(body.trail && { trail: body.trail.map(at => [...at] as BodyPose) }) };
     });
   }

@@ -19,8 +19,19 @@ const standing = (clearance: ClearanceWorld, actor: string, state: TransitState)
   let walk: FootJourney | undefined;
   for (const [candidate, riders] of clearance.walks) if (riders.length === 1 && riders[0] === actor) walk = candidate;
   const riding = walk ? undefined : clearance.services?.footOf(actor, state);
-  const foot = walk ?? riding, at = state.at as BodyPose | undefined, via = foot?.trip.navigation?.via;
-  if (!foot || !at || !via || !clearance.navigation) return undefined;
+  const foot = walk ?? riding, at = state.at as BodyPose | undefined;
+  if (!at || !clearance.navigation) return undefined;
+  if (!foot) {
+    if (!state.full) return undefined;
+    let node = 0, best = Infinity;
+    for (let i = 0; i < clearance.navigation.nodes.length; i += 1) {
+      const d = segmentLength(clearance.navigation.nodes[i]!, at);
+      if (d < best) { best = d; node = i; }
+    }
+    return { foot: undefined, riding: false, at, node, blocking: [] as string[] };
+  }
+  const via = foot.trip.navigation?.via;
+  if (!via) return undefined;
   const progress = foot.trip.progressSteps / foot.trip.totalSteps;
   const next = Math.max(0, via.findIndex(([gate]) => gate >= progress - 1e-11));
   const nodes = [via[Math.max(0, next - 1)]![1], via[next]![1]];
@@ -63,13 +74,17 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   // The hold that stopped it is part of why it turns: a closure cites the event that closed it.
   const hold = holdOf(state);
   const closures = hold === "blocked" ? here.blocking.flatMap((section) => clearance!.navigation!.closedBy.get(section) ?? []) : [];
-  here.foot.release();
-  if (here.riding) clearance!.services!.leave(request.actor);
-  else clearance!.walks.delete(here.foot);
-  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at);
-  clearance!.walks.set(journey, [request.actor]);
+  if (here.foot) {
+    here.foot.release();
+    if (here.riding) clearance!.services!.leave(request.actor);
+    else clearance!.unregisterWalk(here.foot);
+  }
+  const profile = clearance!.hasProfiles ? clearance!.profileOf?.(request.actor) : undefined;
+  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at, profile);
+  clearance!.registerWalk(journey, [request.actor]);
   for (const field of TRIP_FIELDS) delete state[field];
   Object.assign(state, { to: request.to, route: DERIVED_WALK, departedAt: request.tick, progress: 0, arrivalTick: request.tick + walk.ticks,
+    ...(profile?.id !== undefined && { mode: profile.id, profile: profile.id }),
     ...(walk.through && { through: walk.through }) });
   setFoot(state, journey.pose);
   const slot = request.slot();

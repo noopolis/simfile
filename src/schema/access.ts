@@ -38,10 +38,12 @@ const uniqueList = <T extends z.ZodTypeAny>(item: T, label: string) => z.array(i
   if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: `${label} must be unique` });
 });
 
-/** Senses and affordances, as an access set and every holder write them. */
+/** Senses, affordances, movement classes, and profile, as an access set and every holder write them. */
 export const accessFields = {
   senses: uniqueList(senseReferenceSchema, "senses").optional(),
-  affordances: uniqueList(affordanceReferenceSchema, "affordances").optional()
+  affordances: uniqueList(affordanceReferenceSchema, "affordances").optional(),
+  classes: uniqueList(simfileIdentifierSchema, "classes").min(1).optional(),
+  profile: simfileIdentifierSchema.optional()
 };
 
 /** A named permission set, referenced by name from actors and cohorts. */
@@ -70,6 +72,8 @@ export interface AccessHolder {
   readonly access?: string;
   readonly senses?: readonly string[];
   readonly affordances?: readonly string[];
+  readonly classes?: readonly string[];
+  readonly profile?: string;
 }
 
 export interface HolderGrants {
@@ -78,7 +82,7 @@ export interface HolderGrants {
 }
 
 interface AccessSource {
-  readonly access?: Readonly<Record<string, SimfileAccessSet>>;
+  readonly access?: Readonly<Record<string, AccessHolder>>;
 }
 
 const union = (...lists: (readonly string[] | undefined)[]): readonly string[] => Object.freeze([...new Set(lists.flatMap((list) => list ?? []))]);
@@ -87,6 +91,18 @@ const union = (...lists: (readonly string[] | undefined)[]): readonly string[] =
 export const holderGrants = (simfile: AccessSource, holder: AccessHolder): HolderGrants => {
   const set = holder.access === undefined ? undefined : simfile.access?.[holder.access];
   return Object.freeze({ senses: union(set?.senses, holder.senses), affordances: union(set?.affordances, holder.affordances) });
+};
+
+/** Network classes granted to a holder through its access set and inline `classes`. */
+export const holderAccessClasses = (simfile: AccessSource, holder: AccessHolder): readonly string[] => {
+  const set = holder.access === undefined ? undefined : simfile.access?.[holder.access];
+  return union(set?.classes, holder.classes);
+};
+
+/** Movement profile assigned to a holder inline, else by its access set. */
+export const holderAccessProfile = (simfile: AccessSource, holder: AccessHolder): string | undefined => {
+  if (holder.profile !== undefined) return holder.profile;
+  return holder.access === undefined ? undefined : simfile.access?.[holder.access]?.profile;
 };
 
 /** The part of a holder's grants the goal engine serves. */

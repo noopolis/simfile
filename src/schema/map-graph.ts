@@ -1,7 +1,7 @@
 import { authoredPosition, mapError, pointLabel, type IssuePath, type MapSource } from "./map-model.js";
 
 export type Position = readonly [number, number, number];
-type LinkOptions = { lanes?: number; width?: number };
+type LinkOptions = { lanes?: number; width?: number; classes?: string[] };
 export type LoweredLink =
   | [number, number]
   | [number, number, string]
@@ -61,8 +61,12 @@ export const buildMapGraph = (source: MapSource): MapGraph => {
   const outgoing = positions.map(() => new Map<number, number>());
   for (const way of source.ways) {
     const section = way.section;
-    const options: LinkOptions | undefined = way.lanes !== undefined || way.width !== undefined
-      ? { ...(way.lanes !== undefined && { lanes: way.lanes }), ...(way.width !== undefined && { width: way.width }) }
+    const options: LinkOptions | undefined = way.lanes !== undefined || way.width !== undefined || way.classes !== undefined
+      ? {
+        ...(way.lanes !== undefined && { lanes: way.lanes }),
+        ...(way.width !== undefined && { width: way.width }),
+        ...(way.classes !== undefined && { classes: [...way.classes] })
+      }
       : undefined;
     const add = (from: number, to: number) => {
       const key = `${from}>${to}`, first = declared.get(key);

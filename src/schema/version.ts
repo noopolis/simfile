@@ -6,7 +6,10 @@ import { lowerSimfileMap, type SimfileFiles } from "./map-lower.js";
 import { CURRENT_SIMFILE_VERSION, SIMFILE_VERSIONS, simfileSchema, type SimfileVersion } from "./model.js";
 import { renderVersion01Plan } from "./version-text.js";
 
-const NEW_KEYS = { actors: ["access", "senses", "affordances", "entity"], cohorts: ["access", "senses", "affordances"] } as const;
+const NEW_KEYS = {
+  actors: ["access", "senses", "affordances", "entity", "classes", "profile", "speed"],
+  cohorts: ["access", "senses", "affordances", "classes", "profile", "group_size", "cohesion", "split", "rejoin"]
+} as const;
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -59,9 +62,24 @@ export interface Version01Plan {
 
 /** Refuses 0.2 keys in a file that declares 0.1, and says whether it holds any 0.1 grants to lower. */
 const inspect01 = (raw: Raw): boolean => {
-  if (Object.hasOwn(raw, "access")) throw new Error("access is a 0.2 key; this file declares simfile_version \"0.1\" (run simfile migrate)");
-  if (isObject(raw.navigation) && Object.hasOwn(raw.navigation, "detail_radius"))
-    throw new Error("navigation.detail_radius is a 0.2 key; this file declares simfile_version \"0.1\" (run simfile migrate)");
+  for (const key of ["access", "movement_profiles", "groups"] as const)
+    if (Object.hasOwn(raw, key)) throw new Error(`${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+  for (const key of ["detail_radius", "openings"] as const)
+    if (isObject(raw.navigation) && Object.hasOwn(raw.navigation, key))
+      throw new Error(`navigation.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+  if (isObject(raw.places)) {
+    for (const [id, place] of Object.entries(raw.places))
+      if (isObject(place)) {
+        for (const key of ["classes", "rest_capacity"] as const)
+          if (Object.hasOwn(place, key))
+            throw new Error(`places.${id}.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+      }
+  }
+  if (isObject(raw.bodies)) {
+    for (const [id, body] of Object.entries(raw.bodies))
+      if (isObject(body) && Object.hasOwn(body, "profile"))
+        throw new Error(`bodies.${id}.profile is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+  }
   let grants = isObject(raw.world) && Object.hasOwn(raw.world, "grants");
   for (const section of ["actors", "cohorts"] as const) {
     const holders = raw[section];

@@ -1,5 +1,6 @@
 import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
 import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
+import type { LinkedGroups } from "./linked-groups.js";
 import type { NavigationWorld } from "./navigation-world.js";
 import type { BodySample, FootPose, TransitState } from "./types.js";
 
@@ -59,6 +60,8 @@ export class ScheduledServices {
   private readonly bookings = new Map<string, Booking>();
   // The last tick a run left each stop, so bodies leaving stalls take the bay one at a time.
   private readonly departures = new Map<string, number>();
+  private readonly groupBoardings = new Map<string, { run: Run | null; allowed: Set<string>; waitCompanion?: boolean }>();
+  groups?: LinkedGroups;
   readonly transitions: Transition[] = [];
 
   constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>,
@@ -93,6 +96,7 @@ export class ScheduledServices {
     const line = this.lines.get(trip.line)!;
     const board = line.index.get(trip.board)!, alight = line.index.get(trip.alight)!;
     const duration = this.travelTime(line, board, alight);
+    const registered: { id: string; booking: Booking; state: TransitState }[] = [];
     for (const id of riders) {
       const booking: Booking = { binding: trip, board, alight, duration, departure: tick, reverse };
       if (trip.access) booking.walk = new FootJourney(this.navigation!, trip.access, reverse, trip.access_ticks, id, "wait");
@@ -100,11 +104,68 @@ export class ScheduledServices {
       const state = transit.get(id)!;
       Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
         departedAt: tick, stage: "access", stageProgress: 0, progress: 0 });
-      this.updatePassenger(id, booking, state, tick, causes);
+      registered.push({ id, booking, state });
+    }
+    this.groupBoardings.clear();
+    for (const { id, booking, state } of registered) {
+      this.updatePassenger(id, booking, state, tick, transit, causes);
     }
   }
 
-  private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, causes?: readonly string[]): void {
+  private selectBoardingRun(id: string, booking: Booking, here: Run[], capacity: number | undefined, tick: number,
+    transit: ReadonlyMap<string, TransitState>): { run?: Run; waitCompanion?: boolean } {
+    const group = this.groups?.groupOf(id);
+    if (!group || !group.linked.has(id)) {
+      return { run: here.find(r => capacity === undefined || r.passengers.size < capacity) };
+    }
+    const key = `${group.spec.id}\u0000${booking.binding.line}\u0000${booking.board}\u0000${booking.alight}`;
+    let decision = this.groupBoardings.get(key);
+    if (!decision) {
+      const booked = group.spec.members.filter((m) => {
+        if (!group.linked.has(m)) return false;
+        const b = this.bookings.get(m);
+        const st = transit.get(m);
+        return b && st && b.binding.line === booking.binding.line && b.board === booking.board && b.alight === booking.alight
+          && (st.stage === "access" || st.stage === "waiting");
+      });
+      const ready = booked.filter((m) => {
+        if (m === id) return true;
+        const b = this.bookings.get(m)!;
+        const st = transit.get(m)!;
+        return st.stage === "waiting" || (b.walk ? b.walk.done : tick - b.departure >= b.binding.access_ticks);
+      });
+      const readySet = new Set(ready);
+      const lagging = booked.filter((m) => !readySet.has(m));
+      if (lagging.length > 0 && group.spec.split !== "on_wait") {
+        decision = { run: null, allowed: new Set(), waitCompanion: true };
+      } else if (capacity === undefined) {
+        const chosen = here[0] ?? null;
+        if (chosen && lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
+        decision = { run: chosen, allowed: chosen ? readySet : new Set() };
+      } else {
+        const fitsAll = here.find((r) => capacity - r.passengers.size >= ready.length);
+        if (fitsAll) {
+          if (lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
+          decision = { run: fitsAll, allowed: readySet };
+        } else if (group.spec.split === "on_capacity") {
+          const partial = here.find((r) => capacity - r.passengers.size > 0);
+          if (partial) {
+            const seats = capacity - partial.passengers.size;
+            const boarding = ready.slice(0, seats);
+            const overflow = ready.slice(seats);
+            if (overflow.length > 0) this.groups!.splitMembers(group.spec.id, overflow, "capacity", tick, booking.binding.board);
+            decision = { run: partial, allowed: new Set(boarding) };
+          } else decision = { run: null, allowed: new Set() };
+        } else {
+          decision = { run: null, allowed: new Set() };
+        }
+      }
+      this.groupBoardings.set(key, decision);
+    }
+    return { run: decision.allowed.has(id) ? decision.run ?? undefined : undefined, waitCompanion: decision.waitCompanion };
+  }
+
+  private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>, causes?: readonly string[]): void {
     const trip = booking.binding, line = this.lines.get(trip.line)!;
     delete state.exitBody;
     const previous = state.progress ?? 0;
@@ -120,9 +181,9 @@ export class ScheduledServices {
     } else if (state.stage === "waiting" && booking.walk) setFoot(state, booking.walk.pose);
     if (state.stage === "waiting") {
       const here = [...this.runs.values()].filter(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);
-      const run = here.find(r => line.spec.capacity === undefined || r.passengers.size < line.spec.capacity);
+      const { run, waitCompanion } = this.selectBoardingRun(id, booking, here, line.spec.capacity, tick, transit);
       // Full while a full vehicle stands at the stop; waiting again once it has gone.
-      if (!run && here.length) state.full = true;
+      if (!run && here.length && !waitCompanion) state.full = true;
       else delete state.full;
       if (run) {
         booking.run = run;
@@ -208,6 +269,11 @@ export class ScheduledServices {
     for (const booking of this.bookings.values()) booking.walk?.syncDetail();
   }
 
+  /** Syncs timed-opening waits for every active rider walk at `tick`. */
+  syncOpenings(tick: number): void {
+    for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick);
+  }
+
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
@@ -239,7 +305,8 @@ export class ScheduledServices {
       }
       run.since = tick; run.moving = false; run.fraction = 0;
     }
-    for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick);
+    this.groupBoardings.clear();
+    for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick, transit);
     for (const run of this.runs.values()) {
       if (run.moving) continue;
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];

@@ -1,4 +1,5 @@
-import { navigationChangeSchema, type BodyPose, type NavigationChange, type NavigationSpec } from "../schema/movement.js";
+import { navigationChangeSchema, type BodyPose, type NavigationChange, type NavigationGates, type NavigationOpening, type NavigationSpec } from "../schema/movement.js";
+import { linkAllowedForProfile } from "../schema/profiles.js";
 
 import type { CrowdDetail } from "./crowd-detail.js";
 import { FootTraffic } from "./foot-traffic.js";
@@ -8,7 +9,7 @@ export function segmentLength(a: BodyPose, b: BodyPose): number {
   return Math.max(1e-7, Math.sqrt(x * x + y * y + z * z));
 }
 
-interface Link { from: number; length: number; section?: string; lanes?: number; width?: number }
+interface Link { from: number; length: number; section?: string; lanes?: number; width?: number; classes?: readonly string[] }
 type Entry = [distance: number, node: number];
 const earlier = (a: Entry, b: Entry) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 const changeBatch = navigationChangeSchema.array();
@@ -58,12 +59,16 @@ export class NavigationWorld {
   private readonly outgoing: Map<number, Link>[];
   private readonly incoming: Link[][];
   private readonly paths = new Map<number, Int32Array>();
+  private readonly profilePaths = new Map<string, Int32Array>();
+  private readonly openingsBySection = new Map<string, NavigationOpening[]>();
+  private readonly openingsByNode = new Map<number, NavigationOpening[]>();
+  readonly hasOpenings: boolean;
 
-  constructor(spec: NavigationSpec) {
+  constructor(spec: NavigationSpec, maxProfileDiameter = 0) {
     this.nodes = spec.nodes;
     this.footPlaces = spec.foot_places;
     this.narrow = new Set(spec.single_file);
-    if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance, spec.foot_detail, spec.foot_interest);
+    if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance, spec.foot_detail, spec.foot_interest, maxProfileDiameter);
     this.outgoing = this.nodes.map(() => new Map());
     this.incoming = this.nodes.map(() => []);
     for (const [from, to, third, fourth] of spec.links) {
@@ -74,6 +79,7 @@ export class NavigationWorld {
         section,
         lanes: options?.lanes,
         width: options?.width,
+        ...(options?.classes && { classes: options.classes }),
         length: segmentLength(this.nodes[from], this.nodes[to])
       };
       this.outgoing[from].set(to, link);
@@ -81,6 +87,20 @@ export class NavigationWorld {
       if (section) this.sections.add(section);
     }
     this.store(spec.changes ?? []);
+    const openings = spec.openings ?? [];
+    this.hasOpenings = openings.length > 0;
+    for (const opening of openings) {
+      if (opening.section !== undefined) {
+        const list = this.openingsBySection.get(opening.section) ?? [];
+        list.push(opening);
+        this.openingsBySection.set(opening.section, list);
+      }
+      if (opening.node !== undefined) {
+        const list = this.openingsByNode.get(opening.node) ?? [];
+        list.push(opening);
+        this.openingsByNode.set(opening.node, list);
+      }
+    }
   }
 
   placeFoot(actor: string, place: string): BodyPose | false | undefined {
@@ -129,8 +149,68 @@ export class NavigationWorld {
     if (observed.length) {
       this.version++;
       this.paths.clear();
+      this.profilePaths.clear();
     }
     return observed;
+  }
+
+  corridorOf(from: number, to: number): string {
+    return this.outgoing[from]?.get(to)?.section ?? `${from}>${to}`;
+  }
+
+  linkInfo(from: number, to: number): { length: number; lanes?: number } | undefined {
+    const link = this.outgoing[from]?.get(to);
+    return link && { length: link.length, lanes: link.lanes };
+  }
+
+  private openingApplies(opening: NavigationOpening, moverClasses?: ReadonlySet<string>): boolean {
+    if (!opening.classes || opening.classes.length === 0) return true;
+    return !!moverClasses && opening.classes.some((cls) => moverClasses.has(cls));
+  }
+
+  private openingOpenAt(opening: NavigationOpening, tick: number): boolean {
+    const offset = opening.offset_ticks ?? 0;
+    const phase = (((tick - offset) % opening.cycle_ticks) + opening.cycle_ticks) % opening.cycle_ticks;
+    return phase < opening.open_ticks;
+  }
+
+  private nodeOpeningClosed(node: number, tick: number, moverClasses?: ReadonlySet<string>): boolean {
+    const list = this.openingsByNode.get(node);
+    if (!list) return false;
+    return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
+  }
+
+  private sectionOpeningClosed(section: string, tick: number, moverClasses?: ReadonlySet<string>): boolean {
+    const list = this.openingsBySection.get(section);
+    if (!list) return false;
+    return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
+  }
+
+  /**
+   * Returns the step along `via` where an approaching mover must wait for a currently closed
+   * timed opening at `tick`, or undefined when all upcoming openings are open. A mover already
+   * inside a gated section or past a gated node finishes clearing it without stopping.
+   */
+  openingStopStep(via: NavigationGates, progressSteps: number, totalSteps: number, tick: number, moverClasses?: ReadonlySet<string>): number | undefined {
+    if (!this.hasOpenings || via.length < 2) return undefined;
+    const current = progressSteps / totalSteps;
+    const eps = 1e-11;
+    for (let i = 0; i < via.length; i++) {
+      const [gateProgress, node] = via[i]!;
+      if (gateProgress < current - eps) continue;
+      if (i < via.length - 1 && this.nodeOpeningClosed(node, tick, moverClasses)) {
+        return Math.max(progressSteps, gateProgress * totalSteps);
+      }
+      if (i + 1 < via.length) {
+        const nextNode = via[i + 1]![1];
+        const prevSection = i > 0 ? this.outgoing[via[i - 1]![1]]?.get(node)?.section : undefined;
+        const link = this.outgoing[node]?.get(nextNode);
+        if (link?.section && link.section !== prevSection && this.sectionOpeningClosed(link.section, tick, moverClasses)) {
+          return Math.max(progressSteps, gateProgress * totalSteps);
+        }
+      }
+    }
+    return undefined;
   }
 
   blocked(from: number, to: number): string | undefined {
@@ -161,18 +241,22 @@ export class NavigationWorld {
   }
 
   // Every trip to the same goal shares a reverse shortest-path tree until a section changes.
-  private routesTo(goal: number): Int32Array {
+  private routesTo(goal: number, filterKey = "", classes?: ReadonlySet<string>, altitude?: readonly [number, number]): Int32Array {
     const next = new Int32Array(this.nodes.length).fill(-1);
     const cost = new Float64Array(this.nodes.length).fill(Infinity);
     const settled = new Uint8Array(this.nodes.length);
     const queue: Entry[] = [[0, goal]];
     cost[goal] = 0;
+    const filter = filterKey !== "" || classes !== undefined || altitude !== undefined;
     while (queue.length) {
       const [length, node] = dequeue(queue);
       if (settled[node]) continue;
       settled[node] = 1;
+      const toY = this.nodes[node]![1];
       for (const edge of this.incoming[node]) {
         if (settled[edge.from] || (edge.section && this.closed.has(edge.section))) continue;
+        if (filter && !linkAllowedForProfile(edge.classes, this.nodes[edge.from]![1], toY, classes, altitude)) continue;
+        if (!filter && edge.classes && edge.classes.length > 0) continue;
         const distance = length + edge.length;
         if (distance < cost[edge.from]) {
           next[edge.from] = node;
@@ -183,12 +267,15 @@ export class NavigationWorld {
         }
       }
     }
-    this.paths.set(goal, next);
+    if (filterKey === "") this.paths.set(goal, next);
+    else this.profilePaths.set(`${filterKey}\u0000${goal}`, next);
     return next;
   }
 
-  route(start: number, goal: number): number[] | undefined {
-    const next = this.paths.get(goal) ?? this.routesTo(goal);
+  route(start: number, goal: number, filterKey = "", classes?: ReadonlySet<string>, altitude?: readonly [number, number]): number[] | undefined {
+    const next = filterKey === ""
+      ? (this.paths.get(goal) ?? this.routesTo(goal))
+      : (this.profilePaths.get(`${filterKey}\u0000${goal}`) ?? this.routesTo(goal, filterKey, classes, altitude));
     if (start !== goal && next[start] < 0) return;
     const sequence = [start];
     while (start !== goal) {

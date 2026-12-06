@@ -12,41 +12,24 @@ import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js
 import { DERIVED_WALK, freezeClone, type ActorObservations, type GoAct, type GoInput, type GoRefusal, type Situation } from "./goal-types.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
+import type { LinkedGroups } from "./linked-groups.js";
+import type { ProfileRestTracker } from "./profile-rest.js";
+import type { ResolvedMovementProfile } from "../schema/profiles.js";
 import { rerouteOnFoot } from "./replan.js";
 import type { PlannerAnswer, PlannerLookup, RoutePlanner } from "./route-planner.js";
 import type { TravelOptions } from "./trace-compile.js";
 import type { RuntimeTraceEvent, TransitState } from "./types.js";
 
-/** What one tick lends the engine to move actors and mint events. */
 export interface GoalStepContext {
-  runId: string;
-  tick: number;
-  simTime: number;
-  clockSyncId: string;
-  spatial: SpatialActionContext;
-  emit: (event: RuntimeTraceEvent) => void;
+  runId: string; tick: number; simTime: number; clockSyncId: string; spatial: SpatialActionContext; emit: (event: RuntimeTraceEvent) => void;
 }
-
-/** Why a lookup a `go` cites was not recorded; the go still moves, without the cause. */
 export type LookupWarning = "lookup_expired";
-
-/** A `go` that set off (its events, not yet emitted) or why it could not. */
 export type GoAttempt = { seq: number; events: RuntimeTraceEvent[]; code?: undefined; warning?: LookupWarning } | { code: GoRefusal };
-
 export type ObserveResult =
   | { ok: true; observation: NonNullable<ActorObservations[ActorSense]> | null }
   | { ok: false; code: "unknown_actor" | "unknown_sense" | "not_granted" | "invalid_input" };
 
-/**
- * Goals, notices and policies for every actor with goals. Each tick it settles arrivals,
- * openings and give-ups; mechanical policies decide from the sealed state at the end of a
- * tick and their acts land at the next tick after agentic acts, in actor id order. Agents
- * read the same senses and notices and act through `world_act`.
- *
- * Named actors are read every tick. Cohort members are woken only when something is due for
- * them (an opening, a give-up, a new day, a requested decision time, a planner snapshot, an
- * arrival) or while they travel; a member at rest holds no presence, transit or foot state.
- */
+/** Goals, notices and policies for every actor with goals (named actors and cohort members). */
 export class GoalEngine {
   private readonly actors = new Map<string, EngineActor>();
   private readonly named: EngineActor[];
@@ -68,8 +51,12 @@ export class GoalEngine {
 
   constructor(simfile: Simfile, private readonly travelOptions: TravelOptions, private readonly seed: string,
     private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
-    private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams) {
-    this.modes = [...new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
+    private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams,
+    private readonly groups?: LinkedGroups, private readonly restTracker?: ProfileRestTracker,
+    private readonly profileOf?: (actor: string) => ResolvedMovementProfile,
+    private readonly speedOf?: (actor: string) => number | undefined) {
+    this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
+      ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
     this.named = namedActors(simfile, planners);
     for (const actor of this.named) this.actors.set(actor.id, actor);
@@ -89,29 +76,19 @@ export class GoalEngine {
     }
   }
 
-  get size(): number {
-    return this.actors.size;
-  }
-
-  /** Whether an external `go` act from this actor is allowed: an agent granted `affordance:go`. */
-  mayGo(actor: string): boolean {
-    const entry = this.actors.get(actor);
-    return !!entry?.agent && entry.affordances.includes("affordance:go");
-  }
-
-  /** Whether a lookup id is of the form `<planner>:<snapshot>:<hash>` and names a planner this actor is granted. */
+  get size(): number { return this.actors.size; }
+  mayGo(actor: string): boolean { const entry = this.actors.get(actor); return !!entry?.agent && entry.affordances.includes("affordance:go"); }
   mayCite(actor: string, lookup: string): boolean {
     const match = /^(.+):[1-9][0-9]*:[0-9a-f]{16}$/u.exec(lookup);
     return !!match && this.planners.has(match[1]!) && !!this.actors.get(actor)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${match[1]}`);
   }
-
-  /** Members at rest, by place, and how many are travelling: the crowd as counts. */
   crowdCounts(): { at: Record<string, number>; travelling: number } {
     return { at: Object.fromEntries([...this.resting].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), travelling: this.moving.size };
   }
-
-  private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined {
-    return actor.resting ?? presence[actor.id];
+  private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined { return actor.resting ?? presence[actor.id]; }
+  private placeOfId(id: string, presence: Readonly<Record<string, string>>): string | undefined {
+    const entry = this.actors.get(id);
+    return entry ? this.placeOf(entry, presence) : presence[id];
   }
 
   private rest(actor: EngineActor, place: string | undefined): void {
@@ -164,6 +141,7 @@ export class GoalEngine {
       actor.passed = 0;
       const outcome = actor.agenda.arrive(arrival.place, ctx.simTime, arrival.through);
       if (outcome) seq = this.emitOutcome(ctx, seq, actor.id, outcome, [arrival.eventId]);
+      this.groups?.onArrival(arrival.actor, arrival.place, (id) => this.placeOfId(id, ctx.spatial.presence), ctx.tick, arrival.eventId);
     }
     for (const actor of [...this.named, ...[...woken].sort(byOrdinal)]) {
       for (const outcome of actor.agenda.advance(ctx.simTime, this.placeOf(actor, ctx.spatial.presence), arrivedThrough.get(actor.id)))
@@ -175,63 +153,75 @@ export class GoalEngine {
     return seq;
   }
 
-  /**
-   * Lowers a `go` onto the one movement path: the way named in `route` (a declared route id,
-   * or `walk` for the derived walk), else the first way of `mode`, else the first way the map
-   * offers. Its events come back unemitted so an agent's act can be ledgered before them;
-   * a `go` that cannot start changes nothing and says why.
-   */
   go(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>,
     cited?: PlannerLookup): GoAttempt {
-    const actor = this.actors.get(actorId);
-    const from = actor ? this.placeOf(actor, ctx.spatial.presence) : ctx.spatial.presence[actorId];
+    const placeOf = (id: string) => this.placeOfId(id, ctx.spatial.presence);
+    const from = placeOf(actorId);
     if (from === undefined) return this.goOnFoot(ctx, seq, actorId, input, causes, extra);
-    if (from === input.to && !input.through) return { code: "already_there" };
-    const options = this.travelOptions([actorId], from, input.to, input.through);
-    const picked = input.route !== undefined ? options.find((entry) => entry.option.key === input.route)
-      : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode) : options[0];
+    if (from === input.to && !input.through) {
+      if (input.group === "rejoin") this.groups?.departureParty(actorId, from, placeOf, ctx.spatial.transit, "rejoin", ctx.tick, causes);
+      return { code: "already_there" };
+    }
+    const party = this.groups
+      ? this.groups.departureParty(actorId, from, placeOf, ctx.spatial.transit, input.group, ctx.tick, causes)
+      : { riders: [actorId] as string[] };
+    const options = this.travelOptions(party.riders, from, input.to, input.through);
+    const picked = input.route !== undefined
+      ? options.find((entry) => entry.option.key === input.route && (input.mode === undefined || entry.option.mode === input.mode) && !entry.option.transferTo)
+        ?? options.find((entry) => entry.option.key === input.route && (input.mode === undefined || entry.option.mode === input.mode))
+      : input.mode !== undefined ? options.find((entry) => entry.option.mode === input.mode && !entry.option.transferTo)
+        ?? options.find((entry) => entry.option.mode === input.mode)
+      : options.find((entry) => !entry.option.transferTo) ?? options[0];
     if (!picked) return { code: input.mode !== undefined && input.route === undefined && options.length > 0 ? "unknown_mode" : "no_way" };
-    // A cited lookup is ledgered first, and the departure names it as a cause. An agent's must be its
-    // own and describe this go: its first leg goes where the go goes, by the way the go names.
+    if (picked.travel.excluded?.length) {
+      if (!party.groupId) return { code: "no_way" };
+      this.groups!.splitMembers(party.groupId, picked.travel.excluded, "no_route", ctx.tick, from, causes);
+      const dropped = new Set(picked.travel.excluded);
+      party.riders = party.riders.filter((id) => !dropped.has(id));
+    }
+    const targetTo = picked.travel.transferTo ?? input.to;
     const lookup = input.lookup === undefined ? undefined : cited ?? this.lookupOf(actorId, input.lookup, input.query);
     if (lookup === "lookup_mismatch") return { code: "lookup_mismatch" };
     const first = typeof lookup === "object" ? lookup.answer.legs[0] : undefined;
-    if (!cited && first && (first.to !== input.to || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
-    // A member at rest takes up its presence to set out; its trip's stream is chosen now.
-    const member = actor?.member ? actor : undefined;
-    if (member?.resting !== undefined) ctx.spatial.presence[actorId] = from;
-    const undoTrip = member && this.streams?.startTrip(actorId, { ends: [from, input.to], passed: (input.through ?? []).map(throughPlace),
-      goals: this.members!.goalPlaces(member.member!), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
+    if (!cited && first && (first.to !== targetTo || (input.route !== undefined && first.way !== input.route))) return { code: "lookup_mismatch" };
+    if (picked.travel.switchFrom && picked.travel.profile && this.restTracker) {
+      if (party.riders.some((id) => !this.restTracker!.canSwitchAt(id, from, picked.travel.switchFrom, picked.travel.profile))) return { code: "no_way" };
+      for (const id of party.riders) this.restTracker.switchAt(id, from, picked.travel.switchFrom, picked.travel.profile, ctx.tick, causes);
+    }
+    const restingMembers: EngineActor[] = [], undoTrips: (() => void)[] = [];
+    for (const id of party.riders) {
+      const entry = this.actors.get(id);
+      if (!entry?.member) continue;
+      if (entry.resting !== undefined) { ctx.spatial.presence[id] = from; restingMembers.push(entry); }
+      const undo = this.streams?.startTrip(id, { ends: [from, targetTo], passed: (input.through ?? []).map(throughPlace),
+        goals: this.members!.goalPlaces(entry.member), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
+      if (undo) undoTrips.push(undo);
+    }
     const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
     const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,
-      { riders: [actorId], to: input.to, named: input.route !== undefined, travel: picked.travel,
-        extra: { ...extra, ...(answered && { lookup: input.lookup }) } },
+      { riders: party.riders, to: targetTo, named: input.route !== undefined, travel: picked.travel,
+        ...(party.groupId && { group: party.groupId }), extra: { ...extra, ...(answered && { lookup: input.lookup }) } },
       answered ? [...causes, answered.event.event_id] : causes, ctx.spatial, (event) => events.push(event));
     if (!result.departed) {
-      undoTrip?.();
-      if (member?.resting !== undefined) delete ctx.spatial.presence[actorId];
+      undoTrips.forEach((undo) => undo());
+      for (const entry of restingMembers) delete ctx.spatial.presence[entry.id];
       return { code: "no_way" };
     }
-    if (member) {
-      this.rest(member, undefined);
-      this.moving.add(member);
-    }
-    if (actor) {
-      actor.passed = 0;
-      actor.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks };
+    if (input.group === "rejoin") this.groups?.markManualRejoin(actorId, input.to);
+    for (const entry of restingMembers) { this.rest(entry, undefined); this.moving.add(entry); }
+    for (const id of party.riders) {
+      const entry = this.actors.get(id);
+      if (entry) { entry.passed = 0; entry.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks }; }
     }
     return { seq: result.seq, events, ...(typeof lookup === "string" && { warning: lookup }) };
   }
 
-  /**
-   * A go from an actor already travelling: on foot (walking, or at or on its way to a stop) it
-   * walks on from where it stands; otherwise it is refused. Only a walk can start mid-way.
-   */
+  /** A go from an actor already travelling on foot. */
   private goOnFoot(ctx: GoalStepContext, seq: number, actorId: string, input: GoInput, causes: readonly string[], extra?: Record<string, unknown>): GoAttempt {
     if (!ctx.spatial.transit.has(actorId)) return { code: "no_way" };
-    // Changing course on the way is opted into by the act itself, so a world that never does keeps its course.
-    if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode ?? "walk") !== "walk") return { code: "already_travelling" };
+    const profileId = ctx.spatial.clearance?.hasProfiles ? ctx.spatial.clearance.profileOf?.(actorId)?.id : undefined;
+    if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode !== undefined && input.mode !== "walk" && input.mode !== profileId)) return { code: "already_travelling" };
     let slot: LedgerSlot | undefined;
     const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
       { runId: ctx.runId, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra,
@@ -310,9 +300,17 @@ export class GoalEngine {
         actor.log!.push(notices);
         continue;
       }
+      if (this.groups?.defersToLeader(actor.id, (id) => this.placeOfId(id, presence))) continue;
       const due = actor.due !== undefined && actor.due <= tick;
       if (actor.decided && !due && notices.length === 0) continue;
-      const map: PublicMap = { secondsPerTick: this.secondsPerTick, options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option) };
+      const map: PublicMap = {
+        secondsPerTick: this.secondsPerTick,
+        options: (from, to, through) => this.travelOptions([actor.id], from, to, through).map((entry) => entry.option),
+        ...(this.restTracker && this.profileOf && {
+          alternateRest: (from, fullPlace, goalPlace) =>
+            this.restTracker!.findAlternateRest(actor.id, this.profileOf!(actor.id), this.speedOf?.(actor.id), from, fullPlace, goalPlace, this.derived)
+        })
+      };
       const draw = (key: string) => drawUnitForKey(`${this.seed.trim()}:goal:${actor.drawKey}:${key}`);
       const refused = actor.refused.splice(0);
       actor.asked.clear();

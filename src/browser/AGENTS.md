@@ -27,6 +27,10 @@ step a Simfile one tick at a time over the native trace engine.
   exported from `index.ts`. `cohortBenchmark.test.ts`,
   `crowdDetailBenchmark.test.ts`, and `routePlannerBenchmark.test.ts` are their
   guarded budgets, `scripts/cohort-benchmark.ts` the documented measurement.
+- `movementProfilesBenchmark.ts` and `movementProfilesBenchmark.test.ts`
+  exercise 5,000 movers mixed across 3 movement profiles with cyclic timed
+  openings and linked groups in `simfile/browser`.
+- `apronExample.test.ts` covers `examples/apron` in browser and native runs.
 
 ## Rules
 

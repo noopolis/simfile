@@ -200,6 +200,13 @@ const lowerNavigation = (out: Json, graph: MapGraph, headings: readonly number[]
     navigation.foot_clearance = Object.fromEntries(Object.entries(navigation.foot_clearance)
       .map(([name, size]) => [String(point(name, ["navigation", "foot_clearance", name])), size]));
   }
+  if (Array.isArray(navigation.openings)) {
+    navigation.openings.forEach((opening, i) => {
+      if (isRecord(opening) && opening.node !== undefined) {
+        opening.node = point(opening.node, ["navigation", "openings", i, "node"]);
+      }
+    });
+  }
   out.navigation = {
     nodes: graph.positions.map((at, node) => [...at, headings[node]!]),
     links: graph.links,

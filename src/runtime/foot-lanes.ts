@@ -24,13 +24,13 @@ const length = (a: BodyPose, b: BodyPose) => Math.hypot(b[0] - a[0], b[1] - a[1]
 
 // Walking lanes stay centered at the actual source, destination and narrow passages.
 // Long open links have a right-hand lane each way; bends have one shared, continuous knot.
-export function footLane(trip: GuidedTrip, world: NavigationWorld): FootLane {
+export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiameter?: number): FootLane {
   const via = trip.navigation!.via,
     source = trip.path;
   const points = source.map(fromStation),
     arc = [0],
     widths: number[] = [];
-  const sizes = via.map(([, node]) => world.feet!.nodeSize(node));
+  const sizes = via.map(([, node]) => footprintDiameter !== undefined ? Math.max(world.feet!.nodeSize(node), footprintDiameter) : world.feet!.nodeSize(node));
   // On ordinary links reserve the larger body throughout its stride. At an
   // abrupt scale transition that would reach back into the smaller room,
   // so preserve the two end diameters of its swept body instead.

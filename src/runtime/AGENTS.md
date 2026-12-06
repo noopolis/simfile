@@ -106,6 +106,20 @@ the equivalence and opt-in scaling tests.
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints
   (`joinWalk`) and settles soft ones (`resolveThrough`), shared with the
   planner. `scheduled-services.ts` holds a rider whose vehicle is full.
+- `profile-yield.ts` resolves shared-node right-of-way (cross-profile and
+  same-profile for non-`FootTraffic` profiles with center-distance vertical
+  separation), longitudinal link following-distance queuing for all profiles,
+  and body crossing yield priority. Flow sampling lives in `tick-sample.ts`.
+- `profile-rest.ts` tracks live place resting capacity (`places.<id>.rest_capacity`),
+  mid-trip profile switching (`switch_to`, parked profile reclamation,
+  `profile.switched`), and multi-leg profile-switch routing for direct policies
+  and `route_planner`.
+- `linked-groups.ts` coordinates top-level `groups` and cohort `group_size`
+  linked parties: shared departures, walking cohesion distance, `on_wait` and
+  `on_capacity` splits, `at_destination` / `next_node` / `manual` rejoins, and
+  `group.split` / `group.rejoined` lifecycle transitions.
+- `planner-openings.ts` indexes cyclic timed openings (`navigation.openings`)
+  for route planner expected wait calculations and canonical profile queries.
 - `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and

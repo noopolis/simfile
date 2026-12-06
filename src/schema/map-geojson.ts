@@ -108,6 +108,15 @@ export const readGeoJsonMap = (source: string, reference: string): MapSource => 
     const section = tags.section === undefined ? undefined : check(z.string().min(1), tags.section, [...where, "properties", "section"]);
     const lanes = tagNumber(tags, "lanes", where, (n) => Number.isInteger(n) && n >= 1, "a whole number of at least 1");
     const width = tagNumber(tags, "width", where, (n) => n > 0, "a positive number of metres");
+    let classes: string[] | undefined;
+    if (tags.classes !== undefined) {
+      const raw = typeof tags.classes === "string"
+        ? tags.classes.split(/[\s,]+/u).map((entry) => entry.trim()).filter(Boolean)
+        : tags.classes;
+      classes = check(z.array(simfileIdentifierSchema).min(1).superRefine((values, context) => {
+        if (new Set(values).size !== values.length) context.addIssue({ code: "custom", message: "classes must be unique" });
+      }), raw, [...where, "properties", "classes"]);
+    }
     const oneway = tags.oneway === undefined ? "both" : ONEWAY.get(tags.oneway);
     if (!oneway) throw fail([...where, "properties", "oneway"], `oneway is yes, no or -1, not ${JSON.stringify(tags.oneway)}`);
     const crossing = isMarked(tags.bridge) || isMarked(tags.tunnel);
@@ -129,6 +138,7 @@ export const readGeoJsonMap = (source: string, reference: string): MapSource => 
     return {
       ...(name !== undefined && { name }), ...(section !== undefined && { section }),
       ...(lanes !== undefined && { lanes }), ...(width !== undefined && { width }),
+      ...(classes !== undefined && { classes }),
       origin: ["map", ...where],
       hops: nodes.slice(1).map((to, k) => ({ from: nodes[k]!, to, oneWay: oneway !== "both" }))
     };

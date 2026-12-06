@@ -9,6 +9,7 @@ import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
 import { EmptySpace, FootSpace } from "./foot-space.js";
 import { assignDetail, interestBox, overlaps } from "./foot-interest.js";
+import { effectiveStopAt } from "./navigation-trip.js";
 import { FootCensusTracker, footSlices, pose, type CohortFootCensus, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
 const eps = 1e-10;
@@ -40,9 +41,10 @@ export class FootTraffic {
     nodes: BodyPose[],
     private readonly clearances: Record<string, number> = {},
     private readonly detail: FootDetail = "adaptive",
-    private readonly margin = 0
+    private readonly margin = 0,
+    maxProfileDiameter = 0
   ) {
-    this.maximum = Object.values(clearances).reduce((max, size) => Math.max(max, size), spacing);
+    this.maximum = Math.max(maxProfileDiameter, Object.values(clearances).reduce((max, size) => Math.max(max, size), spacing));
     const occupied = new FootSpace(this.maximum);
     for (const [id, node] of Object.entries(starts ?? {})) {
       const at = nodes[node],
@@ -69,10 +71,10 @@ export class FootTraffic {
     return false;
   }
 
-  join(actor: string, hold: boolean, course: FootAccount["course"]): FootAccount {
+  join(actor: string, hold: boolean, course: FootAccount["course"], yieldPriority?: number): FootAccount {
     const previous = this.stationary.get(actor);
     this.vacate(actor);
-    const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, side: 1, held: [] };
+    const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, ...(yieldPriority !== undefined && { yieldPriority }), side: 1, held: [] };
     const w = this.walker(token), frac = w.step / w.trip.totalSteps, center = pose(w, w.step);
     for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
     token.diameter = w.lane.size(frac);
@@ -167,7 +169,7 @@ export class FootTraffic {
       const t = w.token;
       t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
       w.token.at = w.at;
-      if (!w.done && w.step < Math.min(w.trip.stopAt ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
+      if (!w.done && w.step < Math.min(effectiveStopAt(w.trip) ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
       if (w.done) this.finish(w.token);
     }
   }
@@ -278,7 +280,7 @@ export class FootTraffic {
     }
     const before = w.step,
       start = w.at ?? pose(w, before),
-      limit = w.trip.stopAt ?? w.trip.totalSteps;
+      limit = effectiveStopAt(w.trip) ?? w.trip.totalSteps;
     if (w.at && w.retry && time < w.retry.after && w.retry.other.here === w.retry.pose && !w.retry.other.resting) {
       w.token.crowded = true;
       slice.space.occupy(w.token, start, start, w.token.diameter);
@@ -337,9 +339,11 @@ export class FootTraffic {
       const other = (w.token.yieldsTo ?? w.token.clearFor) as FootAccount | undefined;
       if (other?.here && Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5) {
         const epoch = Math.floor(this.tick / 4), onSingleFile = w.lane.gates.some((g) => !g.exclusive);
-        const yielding = !!(!other.resting && other.actor && (!onSingleFile && (w.token.stuck ?? 0) > 3
-          ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
-          : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor)));
+        const myPrio = w.token.yieldPriority ?? 0, otherPrio = other.yieldPriority ?? 0;
+        const yielding = !!(!other.resting && other.actor && (myPrio !== otherPrio ? otherPrio > myPrio
+          : (!onSingleFile && (w.token.stuck ?? 0) > 3
+            ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
+            : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))));
         const avoid = steerFoot(w.lane, before / w.trip.totalSteps, limit / w.trip.totalSteps, 2 / w.trip.totalSteps,
           start, other.here, w.token.diameter, yielding, w.token, slice.space, seededUnit(this.tick, w.token.actor, 17));
         if (avoid && (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p)))

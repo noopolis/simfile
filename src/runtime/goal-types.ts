@@ -92,6 +92,8 @@ export interface GoInput {
   through?: ThroughEntry[];
   /** From an actor already on foot: leave the way where it stands and walk on from there. */
   replan?: true;
+  /** Optional linked-group action: depart together (default), split off solo, or rejoin leader. */
+  group?: "together" | "split" | "rejoin";
 }
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */
@@ -127,6 +129,8 @@ export interface TravelOption {
   key: string;
   mode: string;
   ticks: number;
+  /** Intermediate transfer place when this option begins a multi-leg profile switch. */
+  transferTo?: string;
 }
 
 /** Deep-clones a plain value and freezes every object and array in the copy. */

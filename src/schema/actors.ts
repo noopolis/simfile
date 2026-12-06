@@ -3,6 +3,7 @@ import { z } from "zod";
 import { entityReferenceSchema, holderAccessFields } from "./access.js";
 import { simfileGoalSchema } from "./goals.js";
 import { simfileIdentifierSchema } from "./identifier.js";
+import { profileSpeedSchema } from "./profiles.js";
 
 /** Walking speed in metres per second, bounded so no derived walk is absurdly slow or fast. */
 export const WALK_SPEED_BOUNDS = { min: 0.3, max: 3 } as const;
@@ -20,6 +21,7 @@ export const simfileMovementSchema = z.object({
  */
 export const simfileActorSchema = z.object({
   walk_speed: walkSpeedSchema.optional(),
+  speed: profileSpeedSchema.optional(),
   policy: simfileIdentifierSchema.optional(),
   ...holderAccessFields,
   entity: entityReferenceSchema.optional(),
