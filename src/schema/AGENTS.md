@@ -85,8 +85,10 @@ Navigation can declare `foot_spacing`, local diameters in `foot_clearance`, init
 `foot_starts`, and `single_file` section IDs. Each walking binding can
 declare individual `by_agent` gates for actors starting or ending apart.
 `foot_places` maps an actor and destination to the node occupied on an otherwise unbound arrival.
-`foot_detail` (`adaptive` by default, or `full`) and `foot_interest` (extra metres of interest
-radius) tune pedestrian interest management; see `docs/FOOT_INTEREST.md`.
+`foot_detail` (`adaptive` by default, or `full`), `foot_interest` (extra metres of interest
+radius) and `detail_radius` (Simfile 0.2: metres around in-world observers where cohort
+members run at full physical detail, defaulting to `30 * foot_spacing`) tune pedestrian
+interest management; see `docs/FOOT_INTEREST.md` and `docs/GOALS_AND_TRIPS.md`.
 
 An optional top-level `map` is the authored form of that network: named
 points and ways, inline or in a GeoJSON file beside the Simfile. `parse.ts`

@@ -35,6 +35,8 @@ export function validateNavigation(world: Simfile): void {
     }
     if ((network.foot_detail || network.foot_interest !== undefined) && !network.foot_spacing)
       throw new Error("foot_detail and foot_interest require foot_spacing");
+    if (network.detail_radius !== undefined && !network.foot_spacing)
+      throw new Error("detail_radius requires foot_spacing");
     if (network.single_file?.length && !network.foot_spacing) throw new Error("single_file requires foot_spacing");
     for (const section of network.single_file ?? [])
       if (!sections.has(section)) throw new Error("unknown single-file section " + section);

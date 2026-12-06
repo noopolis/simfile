@@ -44,6 +44,23 @@ cohorts:
   residents: { count: 800, policy: commuter, access: commuter }
 ```
 
+### Observer-driven crowd detail
+
+- Under the default `navigation.foot_detail: adaptive`, cohort members run at
+  full physical detail (bodily spacing, queues, platform placement, door
+  clearance) only near in-world observers: named actors (actors with their own
+  policy, mind or declared presence) and places or stops measured by a rule,
+  generator, probe, marker or granted sense (`sense:<place>`). Elsewhere cohort
+  members run coarse, keeping their trips, timings, vehicle capacity and counts
+  while passing through each other and skipping spacing work.
+- Added `navigation.detail_radius` (optional nonnegative metres, requires
+  `foot_spacing`, default `30 * foot_spacing`): radius around each observer
+  pose and watched place. Setting `navigation.foot_detail: full` forces full
+  physical spacing for every cohort member everywhere.
+- `simfile view` places visible crowd members on demand from the run seed and
+  recorded crowd counts for drawing only, without touching the run state or
+  ledger.
+
 ### How 0.1 reads as 0.2
 
 - An actor's or cohort's `grants: { senses, affordances }` becomes its own

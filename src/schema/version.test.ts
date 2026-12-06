@@ -212,6 +212,11 @@ world: { id: town }
     assert.throws(() => migrateSimfileSource(world01.replace('"0.1"', '"0.3"')), /simfile_version must be one of/u);
     assert.throws(() => parseSimfileSource(world01.replace("actors:", "access: {}\nactors:")), /access is a 0\.2 key/u);
     assert.throws(() => parseSimfileSource(world01.replace("  bo:\n", "  bo:\n    senses: [sense:here]\n")), /actors\.bo\.senses is a 0\.2 key/u);
+    const withRadius = `${world01}navigation:\n  nodes: [[0,0,0,0],[10,0,0,0]]\n  links: [[0,1]]\n  foot_spacing: 0.65\n  detail_radius: 25\n`;
+    assert.throws(() => parseSimfileSource(withRadius), /navigation\.detail_radius is a 0\.2 key/u);
+    const v02 = `simfile_version: "0.2"\nname: radius\nclock: { seed: r, tick: 1s }\nnavigation:\n  nodes: [[0,0,0,0],[10,0,0,0]]\n  links: [[0,1]]\n  foot_spacing: 0.65\n  detail_radius: 25\n`;
+    assert.equal(parseSimfileSource(v02).simfile.navigation?.detail_radius, 25);
+    assert.throws(() => parseSimfileSource(v02.replace("  foot_spacing: 0.65\n", "")), /detail_radius requires foot_spacing/u);
   });
 
   it("migrates whole-actor YAML aliases without corrupting ranges or leaking world grants", () => {

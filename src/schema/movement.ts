@@ -52,9 +52,12 @@ export const navigationSchema = z.object({
   foot_clearance: z.record(z.string().regex(/^(0|[1-9][0-9]*)$/), size).optional(),
   single_file: z.array(key).optional(),
   // Interest management: "adaptive" (default) skips collision work for walkers nobody can reach
-  // in the tick; "full" always does it. foot_interest widens every interest region, in metres.
+  // in the tick and keeps cohort members coarse outside observer zones; "full" always does full
+  // spacing everywhere. foot_interest widens every interest region, and detail_radius sets the
+  // radius in metres around in-world observers (default: 30 * foot_spacing).
   foot_detail: z.enum(["adaptive", "full"]).optional(),
   foot_interest: finite.nonnegative().optional(),
+  detail_radius: finite.nonnegative().optional(),
   // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,
   // "everyone" writes them. It never changes what happens in the run.
   trip_detail: z.enum(["crowd", "everyone"]).optional(),
