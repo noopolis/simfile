@@ -170,6 +170,7 @@ export interface TransitSample extends Partial<FootPose> {
   from: string;
   to: string;
   route?: string;
+  corridor?: string;
   mode?: string;
   body?: string;
   driver?: string;

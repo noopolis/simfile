@@ -1,4 +1,6 @@
 import { fromStation, reverseCourse, reverseGates } from "../kernel/course.js";
+import { CoarseMovement } from "./coarse-movement.js";
+import { advanceCoarseBodies, enterCoarseClearance, syncCoarseBodyPoses, type CoarseBodyView, type CoarseJourneyView } from "./coarse-bodies.js";
 import { FootJourney, footMotion, footSlices, setFoot } from "./foot-journey.js";
 import { PrivateFootParty } from "./private-foot.js";
 import { NavigationWorld } from "./navigation-world.js";
@@ -43,6 +45,7 @@ export class ClearanceWorld {
   readonly hasProfiles: boolean;
   readonly profileOf?: (actor: string) => ResolvedMovementProfile;
   groups?: LinkedGroups;
+  coarseMovement?: CoarseMovement;
 
   constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec,
     profiles?: Readonly<Record<string, SimfileMovementProfile>>, profileOf?: (actor: string) => ResolvedMovementProfile) {
@@ -138,10 +141,36 @@ export class ClearanceWorld {
   }
 
   unregisterWalk(walk: FootJourney): void {
+    this.coarseMovement?.untrackWalk(walk);
     const riders = this.walks.get(walk);
     this.walks.delete(walk);
     if (riders) for (const id of riders) if (this.walkByActor.get(id) === walk) this.walkByActor.delete(id);
   }
+
+  trackCoarseWalk(walk: FootJourney, riders: readonly string[], tick: number, transit: Map<string, TransitState>): void {
+    if (!this.navigation) return;
+    (this.coarseMovement ??= new CoarseMovement(this.navigation)).trackWalk(walk, riders, tick, transit, (w) => this.unregisterWalk(w));
+  }
+  private serviceHooks(tick: number) {
+    return {
+      depart: (id: string, from: string, to: string, path: ClearanceCourse, duration: number, via?: NavigationGates, onward?: OnwardLeg[]) => this.depart({ body: id, path, via }, false, from, to, tick, duration, [], onward),
+      skipped: (id: string) => this.bodies.get(id)!.skipped ?? 0,
+      stalled: (id: string) => { const b = this.bodies.get(id)!; return !!b.stall && samePose(b.at, b.stall, .012); },
+      park: (id: string) => this.park(id, tick)
+    };
+  }
+  enterCoarse(tick: number, transit: Map<string, TransitState>): void {
+    this.coarseMovement = enterCoarseClearance(this.navigation, this.coarseMovement, this.walks, this.bodies as Map<string, CoarseBodyView>, this.exiting as Set<CoarseJourneyView>, this.services, tick, transit, (w) => this.unregisterWalk(w));
+  }
+  advanceCoarse(tick: number, transit: Map<string, TransitState>, simTime?: number): void {
+    this.coarseMovement?.advance(tick, transit, (w) => this.unregisterWalk(w));
+    advanceCoarseBodies(this.bodies as Map<string, CoarseBodyView>, this.exiting as Set<CoarseJourneyView>, this.navigation, tick, transit);
+    if (!this.services) return;
+    const h = this.serviceHooks(tick);
+    this.services.advanceCoarse(tick, transit, (id) => { const j = this.bodies.get(id)?.journey; return j ? j.progressSteps / Math.max(1, j.totalSteps) : 1; }, h.depart, h.skipped, h.stalled, simTime, h.park);
+  }
+  syncCoarse(tick: number, transit: Map<string, TransitState>): void { this.coarseMovement?.syncProgress(tick, transit); syncCoarseBodyPoses(this.bodies as Map<string, CoarseBodyView>); }
+  bodiesForHandoff(): { bodies: ReadonlyMap<string, CoarseBodyView>; exiting: ReadonlySet<CoarseJourneyView> } { return { bodies: this.bodies as Map<string, CoarseBodyView>, exiting: this.exiting as Set<CoarseJourneyView> }; }
 
   startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
     const out = new Map<string, FootJourney>();
@@ -221,11 +250,10 @@ export class ClearanceWorld {
       if (walk.done) this.unregisterWalk(walk);
     }
     this.advanceBodies(tick, transit);
-    this.services?.advance(tick, transit, id => this.bodies.get(id)!.motion,
-      (id, from, to, path, duration, via, onward) => this.depart({ body: id, path, via }, false, from, to, tick, duration, [], onward),
-      id => this.bodies.get(id)!.skipped ?? 0,
-      id => { const body = this.bodies.get(id)!; return !!body.stall && samePose(body.at, body.stall, .012); },
-      simTime, id => this.park(id, tick));
+    if (this.services) {
+      const h = this.serviceHooks(tick);
+      this.services.advance(tick, transit, (id) => this.bodies.get(id)!.motion, h.depart, h.skipped, h.stalled, simTime, h.park);
+    }
   }
 
   private advanceBodies(tick: number, transit: Map<string, TransitState>): void {

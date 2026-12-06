@@ -1,3 +1,4 @@
+import { poseOnCourse } from "../kernel/course.js";
 import { createCanonicalEventEnvelope, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import type { ThroughEntry } from "../schema/goals.js";
 import type { BodyPose } from "../schema/movement.js";
@@ -19,7 +20,8 @@ const standing = (clearance: ClearanceWorld, actor: string, state: TransitState)
   let walk: FootJourney | undefined;
   for (const [candidate, riders] of clearance.walks) if (riders.length === 1 && riders[0] === actor) walk = candidate;
   const riding = walk ? undefined : clearance.services?.footOf(actor, state);
-  const foot = walk ?? riding, at = state.at as BodyPose | undefined;
+  const foot = walk ?? riding;
+  const at = (state.at as BodyPose | undefined) ?? (foot ? poseOnCourse(foot.trip.path, foot.trip.progressSteps / foot.trip.totalSteps) : undefined);
   if (!at || !clearance.navigation) return undefined;
   if (!foot) {
     if (!state.full) return undefined;
@@ -83,10 +85,17 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
   const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at, profile);
   clearance!.registerWalk(journey, [request.actor]);
   for (const field of TRIP_FIELDS) delete state[field];
+  delete state.corridor;
   Object.assign(state, { to: request.to, route: DERIVED_WALK, departedAt: request.tick, progress: 0, arrivalTick: request.tick + walk.ticks,
     ...(profile?.id !== undefined && { mode: profile.id, profile: profile.id }),
     ...(walk.through && { through: walk.through }) });
-  setFoot(state, journey.pose);
+  if (clearance!.navigation!.coarseMode) {
+    setFoot(state);
+    delete state.motion;
+    clearance!.trackCoarseWalk(journey, [request.actor], request.tick, transit);
+  } else {
+    setFoot(state, journey.pose);
+  }
   const slot = request.slot();
   return createCanonicalEventEnvelope({
     runId: request.runId, seq: slot.seq, kind: "presence.rerouted", simTime: request.simTime, provenance: "mechanical",

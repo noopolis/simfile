@@ -92,6 +92,57 @@ class PrivateFoot {
     return reported(trip);
   }
 
+  beginTickCoarse(trip?: GuidedTrip): void {
+    this.segments = [];
+    this.progressCurves = [];
+    this.driveFrom = 0;
+    if (this.exit) {
+      const t = this.exit.trip;
+      t.progressSteps = Math.min(t.totalSteps, t.progressSteps + footSlices);
+    } else if (this.access) {
+      const t = this.access.trip;
+      const before = t.progressSteps;
+      t.progressSteps = Math.min(t.totalSteps, before + footSlices);
+      const used = t.progressSteps - before;
+      this.driveFrom = this.access.done ? used : footSlices;
+      if (trip) trip.progressSteps = this.accessTicks * footSlices * this.access.progress;
+      if (this.access.done) this.access = undefined;
+    }
+  }
+
+  dockCoarse(trip: GuidedTrip): void {
+    if (!this.exitBinding || this.exit || trip.progressSteps < this.drivingLimit(trip)) return;
+    this.exit = new FootJourney(this.network, this.exitBinding, this.reverse, this.exitTicks, this.actor, "rest");
+    trip.progressSteps = trip.totalSteps;
+  }
+
+  observeCoarse(state: TransitState, tick: number): void {
+    delete state.footStage;
+    delete state.footProgress;
+    delete state.footSegments;
+    setFoot(state);
+    delete state.motion;
+    const leg = this.access ?? this.exit;
+    if (leg) {
+      state.footStage = this.access ? "access" : "egress";
+      state.footProgress = leg.progress;
+      if (this.exit) state.arrivalTick = tick + Math.ceil(this.exit.remaining);
+      else state.arrivalTick = Math.max(state.arrivalTick, tick + 1);
+    }
+  }
+
+  activeLegs(): FootJourney[] {
+    const out: FootJourney[] = [];
+    if (this.access) out.push(this.access);
+    if (this.exit) out.push(this.exit);
+    return out;
+  }
+
+  release(): void {
+    this.access?.release();
+    this.exit?.release();
+  }
+
   observe(state: TransitState, tick: number): void {
     delete state.footStage;
     delete state.footProgress;
@@ -151,6 +202,31 @@ export class PrivateFootParty {
   }
   progress(trip: GuidedTrip, fraction: number): number {
     return Math.min(...this.members.map(m=>m.progress(trip,fraction)));
+  }
+  beginTickCoarse(trip?: GuidedTrip): void {
+    if (!trip) { for (const m of this.members) m.beginTickCoarse(); return; }
+    const before = trip.progressSteps;
+    let allowed = Infinity, finished = before;
+    for (const m of this.members) {
+      trip.progressSteps = before;
+      const approaching = m.approaching;
+      m.beginTickCoarse(trip);
+      if (m.approaching) allowed = Math.min(allowed, trip.progressSteps);
+      else if (approaching) finished = Math.max(finished, trip.progressSteps);
+    }
+    trip.progressSteps = Number.isFinite(allowed) ? allowed : finished;
+  }
+  dockCoarse(trip: GuidedTrip): void {
+    for (const m of this.members) m.dockCoarse(trip);
+  }
+  observeCoarse(state: TransitState, tick: number): void {
+    this.byId.get(state.agent)?.observeCoarse(state, tick);
+  }
+  activeLegs(): FootJourney[] {
+    return this.members.flatMap((m) => m.activeLegs());
+  }
+  release(): void {
+    for (const m of this.members) m.release();
   }
   observe(state: TransitState, tick: number): void {
     this.byId.get(state.agent)?.observe(state,tick);

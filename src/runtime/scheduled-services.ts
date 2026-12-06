@@ -1,4 +1,5 @@
 import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
+import { advanceCoarseServiceRuns, StopWaitQueues, updateCoarseServicePassenger, type ServiceWaitEntry } from "./coarse-services.js";
 import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
 import type { LinkedGroups } from "./linked-groups.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -61,6 +62,7 @@ export class ScheduledServices {
   // The last tick a run left each stop, so bodies leaving stalls take the bay one at a time.
   private readonly departures = new Map<string, number>();
   private readonly groupBoardings = new Map<string, { run: Run | null; allowed: Set<string>; waitCompanion?: boolean }>();
+  private readonly waitQueues = new StopWaitQueues();
   groups?: LinkedGroups;
   readonly transitions: Transition[] = [];
 
@@ -107,8 +109,10 @@ export class ScheduledServices {
       registered.push({ id, booking, state });
     }
     this.groupBoardings.clear();
+    const coarse = !!this.navigation?.coarseMode;
     for (const { id, booking, state } of registered) {
-      this.updatePassenger(id, booking, state, tick, transit, causes);
+      if (coarse) this.updateCoarseOne(id, booking, state, tick, transit, true, causes);
+      else this.updatePassenger(id, booking, state, tick, transit, causes);
     }
   }
 
@@ -262,6 +266,26 @@ export class ScheduledServices {
   /** The rider gives up its ride. */
   leave(id: string): void {
     this.bookings.delete(id);
+    this.waitQueues.remove(id);
+  }
+
+  /** Prepares active service bookings for `coarse` fidelity by releasing FootTraffic and seeding FIFO queues. */
+  enterCoarse(tick: number, transit: ReadonlyMap<string, TransitState>): void {
+    for (const [id, booking] of this.bookings) {
+      booking.walk?.release();
+      const state = transit.get(id);
+      if (state?.stage === "waiting") this.waitQueues.enqueue(booking.binding.line, booking.board, id, tick);
+    }
+  }
+
+  handoffSnapshot(): { lines: ReadonlyMap<string, { capacity?: number }>; runs: ReadonlyMap<string, { id: string; line: string; passengers: ReadonlySet<string>; moving: boolean; fraction: number }>; bookings: ReadonlyMap<string, { walk?: FootJourney; binding: RideSpec }>; waitQueues: [string, readonly ServiceWaitEntry[]][] } {
+    return { lines: new Map([...this.lines].map(([id, l]) => [id, { capacity: l.spec.capacity }])), runs: this.runs, bookings: this.bookings, waitQueues: this.waitQueues.allQueues() };
+  }
+
+  private updateCoarseOne(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>, allow: boolean, causes?: readonly string[]): void {
+    updateCoarseServicePassenger(id, booking, state, this.lines.get(booking.binding.line)!, this.runs, this.bookings, this.waitQueues, this.navigation, tick, transit,
+      (l, a, b) => this.travelTime(l as Line, a, b), (actor, b, h, cap, t, tr) => this.selectBoardingRun(actor, b as Booking, h as Run[], cap, t, tr),
+      (kind, agent, service, body, stop, c) => this.transitions.push({ kind, agent, service, body, stop, ...(c && { causes: c }) }), allow, causes);
   }
 
   /** Syncs observer-driven detail for every active rider walk before foot traffic steps. */
@@ -307,6 +331,28 @@ export class ScheduledServices {
     }
     this.groupBoardings.clear();
     for (const [id, booking] of this.bookings) this.updatePassenger(id, booking, transit.get(id)!, tick, transit);
+    this.departReadyRuns(tick, depart, stalled, park);
+  }
+
+  advanceCoarse(tick: number, transit: Map<string, TransitState>,
+    bodyProgress: (id: string) => number | undefined,
+    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
+      onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
+    skipped: (id: string) => number = () => 0,
+    stalled: (id: string) => boolean = () => false,
+    simTime?: number,
+    park: (id: string) => void = () => {}): void {
+    advanceCoarseServiceRuns(this.runs, this.lines, this.bookings, this.waitQueues, transit, tick,
+      (line) => open(line as Line, simTime), bodyProgress, skipped, () => this.groupBoardings.clear(),
+      (id, booking, state, allow) => this.updateCoarseOne(id, booking as Booking, state, tick, transit, allow));
+    this.departReadyRuns(tick, depart, stalled, park);
+  }
+
+  private departReadyRuns(tick: number,
+    depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
+      onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
+    stalled: (id: string) => boolean,
+    park: (id: string) => void): void {
     for (const run of this.runs.values()) {
       if (run.moving) continue;
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
