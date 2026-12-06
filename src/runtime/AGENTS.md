@@ -76,13 +76,19 @@ the equivalence and opt-in scaling tests.
 - Route planners (`reference/goals#route-planners`): `route-planner.ts` is the
   instrument (closure history, snapshots every `refresh` sampled `latency`
   ago, query normalization and hashing, answers cached per snapshot, seeded
-  noise, lookup ids and their two-snapshot retention); `planner-search.ts`
-  the journey search over places (earliest arrival or latest departure, one
-  tick per change of way); `planner-closures.ts` filters declared walk, ride,
-  clearance routes and service lines by snapshot closures; `planner-timetable.ts` the declared timetable of
-  each line. `step-tick.ts` publishes snapshots after the tick's closures
-  change; `goal-engine.ts` records a cited lookup as `instrument.answered`
-  just before the departure that cites it.
+  noise, lookup ids, their two-snapshot retention, and an unhashed fast path
+  for non-departing mechanical policy reads); `planner-graph.ts` caches
+  speed-independent open graphs, mode-filtered declared-route adjacency lists,
+  and all-pairs walk-length matrices computed by single-source Dijkstra under
+  bounded LRU limits; `planner-search.ts` runs indexed earliest-arrival and
+  latest-departure searches with early target termination and hub-pruned
+  derived-walk expansion (one tick per change of way); `planner-closures.ts`
+  filters declared walk, ride, clearance routes and service lines by snapshot
+  closures; `planner-timetable.ts` holds the declared timetable of each line.
+  `step-tick.ts` publishes snapshots after the tick's closures change;
+  `goal-engine.ts` skips waking planner-wired cohort members on unchanged
+  noiseless snapshots and records a cited lookup as `instrument.answered` just
+  before the departure that cites it.
 - Cohorts (`reference/goals#cohorts`): `cohort-members.ts` expands members
   from the run seed (setup draws per index, goals resolved per member per
   day); `goal-actors.ts` builds engine actors and the `WakeQueue`, a

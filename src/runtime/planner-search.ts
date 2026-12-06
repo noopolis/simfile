@@ -1,3 +1,6 @@
+import { walkTicks } from "./derived-walk.js";
+import { DERIVED_WALK } from "./goal-types.js";
+import { buildModeAdjacency, type PlannerSearchGraph } from "./planner-graph.js";
 import type { Timetable } from "./planner-timetable.js";
 
 /** One way between two places as a planner knows it: a timetabled ride, or a fixed number of ticks. */
@@ -36,25 +39,18 @@ const travelForward = (way: PlannerWay, depart: number, timetable: Timetable): J
     ride: { line: way.ride.line, board: way.ride.board, alight: way.ride.alight, boards, wait: boards - ready } };
 };
 
+/** Scalar arrival tick for search relaxations, avoiding JourneyLeg allocations. */
+const travelForwardArrive = (way: PlannerWay, depart: number, timetable: Timetable): number | undefined => {
+  if (!way.ride) return depart + way.ticks;
+  const ride = timetable.next(way.ride.line, way.ride.board, way.ride.alight, depart + way.ride.access);
+  return ride && ride.arrive + way.ride.exit;
+};
+
 /** The latest tick a way can be set off and still reach its end by `by`. */
 const latestDeparture = (way: PlannerWay, by: number, timetable: Timetable): number | undefined => {
   if (!way.ride) return by - way.ticks;
   const ride = timetable.last(way.ride.line, way.ride.board, way.ride.alight, by - way.ride.exit);
   return ride && ride.at + ride.dwell - way.ride.access;
-};
-
-interface Label {
-  time: number;
-  ways: PlannerWay[];
-}
-
-/** Earlier (or, searching back, later) times win; then fewer legs; then way ids in order. */
-const better = (a: Label, b: Label | undefined, later: boolean): boolean => {
-  if (!b) return true;
-  if (a.time !== b.time) return later ? a.time > b.time : a.time < b.time;
-  if (a.ways.length !== b.ways.length) return a.ways.length < b.ways.length;
-  const left = a.ways.map((way) => `${way.from}>${way.to}>${way.way}`).join("|"), right = b.ways.map((way) => `${way.from}>${way.to}>${way.way}`).join("|");
-  return left < right;
 };
 
 /**
@@ -63,28 +59,160 @@ const better = (a: Label, b: Label | undefined, later: boolean): boolean => {
  */
 export const TRANSFER_TICKS = 1;
 
-/** Label-setting search over places: from the origin forward in time, or from the destination back. */
-const search = (ways: readonly PlannerWay[], start: string, time: number, later: boolean,
-  step: (way: PlannerWay, at: number) => number | undefined): Map<string, Label> => {
-  const labels = new Map<string, Label>([[start, { time, ways: [] }]]);
-  const settled = new Set<string>();
+interface HeapItem {
+  readonly place: number;
+  readonly time: number;
+  readonly len: number;
+}
+
+const heapBetter = (a: HeapItem, b: HeapItem, later: boolean): boolean =>
+  a.time !== b.time ? (later ? a.time > b.time : a.time < b.time) : a.len < b.len;
+
+const heapPush = (heap: HeapItem[], item: HeapItem, later: boolean): void => {
+  let i = heap.push(item) - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (!heapBetter(item, heap[parent]!, later)) break;
+    heap[i] = heap[parent]!;
+    i = parent;
+  }
+  heap[i] = item;
+};
+
+const heapPop = (heap: HeapItem[], later: boolean): HeapItem => {
+  const first = heap[0]!, last = heap.pop()!;
+  if (heap.length === 0) return first;
+  let i = 0;
+  const n = heap.length;
   for (;;) {
-    let place: string | undefined;
-    for (const [id, label] of labels)
-      if (!settled.has(id) && (place === undefined || better(label, labels.get(place), later))) place = id;
-    if (place === undefined) return labels;
-    settled.add(place);
-    const label = labels.get(place)!;
-    for (const way of ways) {
-      const near = later ? way.to : way.from, far = later ? way.from : way.to;
-      if (near !== place || settled.has(far)) continue;
-      const at = place === start ? label.time : later ? label.time - TRANSFER_TICKS : label.time + TRANSFER_TICKS;
-      const next = step(way, at);
-      if (next === undefined) continue;
-      const candidate = { time: next, ways: later ? [way, ...label.ways] : [...label.ways, way] };
-      if (better(candidate, labels.get(far), later)) labels.set(far, candidate);
+    let child = (i << 1) + 1;
+    if (child >= n) break;
+    if (child + 1 < n && heapBetter(heap[child + 1]!, heap[child]!, later)) child += 1;
+    if (!heapBetter(heap[child]!, last, later)) break;
+    heap[i] = heap[child]!;
+    i = child;
+  }
+  heap[i] = last;
+  return first;
+};
+
+/**
+ * Indexed label-setting search over places using declared adjacency lists and a shared walk-length
+ * matrix. Stops as soon as `targetIdx` is settled and skips dominated consecutive derived walks.
+ */
+const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: number, time: number,
+  later: boolean, timetable: Timetable): { time: number; ways: PlannerWay[] } | undefined => {
+  const { places, adj, walks, speed, secondsPerTick } = graph;
+  const count = places.length;
+  const empty = later ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+  const bestTime = new Float64Array(count).fill(empty);
+  const bestLen = new Int32Array(count);
+  const bestPrev = new Int32Array(count).fill(-1);
+  const bestWay: (PlannerWay | undefined)[] = new Array(count);
+  const bestWalkTicks = new Int32Array(count);
+  const settled = new Uint8Array(count);
+
+  bestTime[startIdx] = time;
+  const heap: HeapItem[] = [{ place: startIdx, time, len: 0 }];
+
+  const chainKey = (node: number): string => {
+    const parts: string[] = [];
+    for (let cur = node; cur !== startIdx; ) {
+      const prev = bestPrev[cur]!;
+      const wayId = bestWay[cur]?.way ?? DERIVED_WALK;
+      parts.push(later ? `${places[cur]}>${places[prev]}>${wayId}` : `${places[prev]}>${places[cur]}>${wayId}`);
+      cur = prev;
+    }
+    if (!later) parts.reverse();
+    return parts.join("|");
+  };
+
+  const relax = (place: number, far: number, next: number, nextLen: number, way: PlannerWay | undefined, ticks: number): void => {
+    const prevTime = bestTime[far]!;
+    let tied = false;
+    if (prevTime !== empty) {
+      if (next !== prevTime) {
+        if (later ? next < prevTime : next > prevTime) return;
+      } else if (nextLen !== bestLen[far]!) {
+        if (nextLen > bestLen[far]!) return;
+      } else {
+        const seg = later
+          ? `${places[far]}>${places[place]}>${way?.way ?? DERIVED_WALK}`
+          : `${places[place]}>${places[far]}>${way?.way ?? DERIVED_WALK}`;
+        const candKey = place === startIdx ? seg : later ? `${seg}|${chainKey(place)}` : `${chainKey(place)}|${seg}`;
+        if (candKey >= chainKey(far)) return;
+        tied = true;
+      }
+    }
+    bestTime[far] = next;
+    bestLen[far] = nextLen;
+    bestPrev[far] = place;
+    bestWay[far] = way;
+    bestWalkTicks[far] = ticks;
+    if (!tied) heapPush(heap, { place: far, time: next, len: nextLen }, later);
+  };
+
+  const hubs = later ? adj.backwardHubs : adj.forwardHubs;
+  const declared = later ? adj.backward : adj.forward;
+
+  while (heap.length > 0) {
+    const place = heapPop(heap, later).place;
+    if (settled[place]) continue;
+    settled[place] = 1;
+    if (place === targetIdx) {
+      const ways: PlannerWay[] = [];
+      for (let cur = targetIdx; cur !== startIdx; ) {
+        const prev = bestPrev[cur]!;
+        ways.push(bestWay[cur] ?? {
+          from: later ? places[cur]! : places[prev]!,
+          to: later ? places[prev]! : places[cur]!,
+          way: DERIVED_WALK, mode: "walk", ticks: bestWalkTicks[cur]!
+        });
+        cur = prev;
+      }
+      if (!later) ways.reverse();
+      return { time: bestTime[targetIdx]!, ways };
+    }
+    const labelTime = bestTime[place]!;
+    const nextLen = bestLen[place]! + 1;
+    const at = place === startIdx ? labelTime : later ? labelTime - TRANSFER_TICKS : labelTime + TRANSFER_TICKS;
+
+    for (const edge of declared[place]!) {
+      const far = later ? edge.fromIdx : edge.toIdx;
+      if (settled[far]) continue;
+      const next = later ? latestDeparture(edge.way, at, timetable) : travelForwardArrive(edge.way, at, timetable);
+      if (next !== undefined) relax(place, far, next, nextLen, edge.way, 0);
+    }
+
+    if (walks && speed !== undefined) {
+      const arrivedByWalk = place !== startIdx && bestWay[place] === undefined;
+      if (walks.hasSharedSpots) {
+        for (let far = 0; far < count; far += 1) {
+          if (far === place || settled[far]) continue;
+          const len = walks.dist[(later ? far : place) * count + (later ? place : far)]!;
+          if (len < 0) continue;
+          const ticks = walkTicks(len, speed, secondsPerTick);
+          relax(place, far, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
+        }
+      } else if (!arrivedByWalk) {
+        if (targetIdx !== place && !settled[targetIdx]) {
+          const len = walks.dist[(later ? targetIdx : place) * count + (later ? place : targetIdx)]!;
+          if (len >= 0) {
+            const ticks = walkTicks(len, speed, secondsPerTick);
+            relax(place, targetIdx, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
+          }
+        }
+        for (const far of hubs) {
+          if (far === place || far === targetIdx || settled[far]) continue;
+          const len = walks.dist[(later ? far : place) * count + (later ? place : far)]!;
+          if (len < 0) continue;
+          const ticks = walkTicks(len, speed, secondsPerTick);
+          relax(place, far, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
+        }
+      }
     }
   }
+  return undefined;
 };
 
 /** Legs of a fixed sequence of ways set off at `depart`, each leg leaving as the last arrives. */
@@ -100,16 +228,56 @@ export const followWays = (ways: readonly PlannerWay[], depart: number, timetabl
   return legs;
 };
 
-/** The journey that arrives first when leaving `from` at `depart`. */
-export const earliestArrival = (ways: readonly PlannerWay[], from: string, to: string, depart: number, timetable: Timetable): JourneyLeg[] | undefined => {
-  if (from === to) return undefined;
-  const label = search(ways, from, depart, false, (way, at) => travelForward(way, at, timetable)?.arrive).get(to);
-  return label && followWays(label.ways, depart, timetable);
+/** Direct 1-leg derived walk fast path when no declared ways apply and standing spots are distinct. */
+const directWalk = (graph: PlannerSearchGraph, fromIdx: number, toIdx: number, from: string, to: string,
+  time: number, later: boolean): JourneyLeg[] | undefined => {
+  const { walks, speed, secondsPerTick } = graph;
+  if (!walks || speed === undefined) return undefined;
+  const len = walks.dist[fromIdx * walks.placeCount + toIdx]!;
+  if (len < 0) return undefined;
+  const ticks = walkTicks(len, speed, secondsPerTick);
+  return [{ from, to, way: DERIVED_WALK, mode: "walk", depart: later ? time - ticks : time, arrive: later ? time : time + ticks }];
 };
 
-/** The journey that leaves last and still arrives at `to` by `by`. */
-export const latestDepartureBy = (ways: readonly PlannerWay[], from: string, to: string, by: number, timetable: Timetable): JourneyLeg[] | undefined => {
+/** Indexed earliest-arrival journey from `from` leaving at `depart`. */
+export const earliestArrivalGraph = (graph: PlannerSearchGraph, from: string, to: string, depart: number,
+  timetable: Timetable): JourneyLeg[] | undefined => {
   if (from === to) return undefined;
-  const label = search(ways, to, by, true, (way, at) => latestDeparture(way, at, timetable)).get(from);
-  return label && followWays(label.ways, label.time, timetable);
+  const fromIdx = graph.placeIndex.get(from), toIdx = graph.placeIndex.get(to);
+  if (fromIdx === undefined || toIdx === undefined) return undefined;
+  if (graph.adj.forwardHubs.length === 0 && !graph.walks?.hasSharedSpots)
+    return directWalk(graph, fromIdx, toIdx, from, to, depart, false);
+  const found = searchGraph(graph, fromIdx, toIdx, depart, false, timetable);
+  return found && followWays(found.ways, depart, timetable);
 };
+
+/** Indexed latest-departure journey from `from` arriving at `to` by `by`. */
+export const latestDepartureByGraph = (graph: PlannerSearchGraph, from: string, to: string, by: number,
+  timetable: Timetable): JourneyLeg[] | undefined => {
+  if (from === to) return undefined;
+  const fromIdx = graph.placeIndex.get(from), toIdx = graph.placeIndex.get(to);
+  if (fromIdx === undefined || toIdx === undefined) return undefined;
+  if (graph.adj.backwardHubs.length === 0 && !graph.walks?.hasSharedSpots)
+    return directWalk(graph, fromIdx, toIdx, from, to, by, true);
+  const found = searchGraph(graph, toIdx, fromIdx, by, true, timetable);
+  return found && followWays(found.ways, found.time, timetable);
+};
+
+const adHocGraph = (ways: readonly PlannerWay[], from: string, to: string): PlannerSearchGraph => {
+  const places = new Set<string>([from, to]);
+  for (const way of ways) {
+    places.add(way.from);
+    places.add(way.to);
+  }
+  const list = [...places];
+  const placeIndex = new Map(list.map((place, i) => [place, i]));
+  return { places: list, placeIndex, adj: buildModeAdjacency(ways, placeIndex, undefined), secondsPerTick: 1 };
+};
+
+/** The journey that arrives first when leaving `from` at `depart`. */
+export const earliestArrival = (ways: readonly PlannerWay[], from: string, to: string, depart: number, timetable: Timetable): JourneyLeg[] | undefined =>
+  from === to || ways.length === 0 ? undefined : earliestArrivalGraph(adHocGraph(ways, from, to), from, to, depart, timetable);
+
+/** The journey that leaves last and still arrives at `to` by `by`. */
+export const latestDepartureBy = (ways: readonly PlannerWay[], from: string, to: string, by: number, timetable: Timetable): JourneyLeg[] | undefined =>
+  from === to || ways.length === 0 ? undefined : latestDepartureByGraph(adHocGraph(ways, from, to), from, to, by, timetable);
