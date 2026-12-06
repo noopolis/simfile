@@ -98,9 +98,27 @@ export const stableStringify = (value: unknown): string => {
   return JSON.stringify(asJsonCompatible(value));
 };
 
-/** simfile's event_id convention: `simfile:<runId>:<seq>` (system:local, per the shared schema). */
-export const createEventId = (runId: string, seq: number): string =>
-  `${SIMFILE_EMITTER_SYSTEM}:${runId}:${seq}`;
+/**
+ * simfile's event_id convention (system:local, per the shared schema): `simfile:<runId>:<seq>` on
+ * the `world` stream, `simfile:<runId>:<stream>:<seq>` on any other, so every stream numbers its
+ * own events from 1 and the `world` ids never depend on what other streams hold.
+ */
+export const createEventId = (runId: string, seq: number, streamId: string = DEFAULT_EMITTER_STREAM_ID): string =>
+  streamId === DEFAULT_EMITTER_STREAM_ID ? `${SIMFILE_EMITTER_SYSTEM}:${runId}:${seq}` : `${SIMFILE_EMITTER_SYSTEM}:${runId}:${streamId}:${seq}`;
+
+/** The stream and seq a simfile event id of this run names, or undefined for any other id. */
+export const parseEventId = (runId: string, eventId: string): { streamId: string; seq: number } | undefined => {
+  const prefix = `${SIMFILE_EMITTER_SYSTEM}:${runId}:`;
+  if (!eventId.startsWith(prefix)) return undefined;
+  const local = eventId.slice(prefix.length);
+  const split = local.lastIndexOf(":");
+  const seqText = split < 0 ? local : local.slice(split + 1);
+  if (!/^[1-9][0-9]*$/u.test(seqText)) return undefined;
+  const seq = Number(seqText);
+  if (!Number.isSafeInteger(seq)) return undefined;
+  const streamId = split < 0 ? DEFAULT_EMITTER_STREAM_ID : local.slice(0, split);
+  return streamId.length > 0 && streamId !== DEFAULT_EMITTER_STREAM_ID ? { streamId, seq } : split < 0 ? { streamId, seq } : undefined;
+};
 
 const defaultRecordedAt = (simTime: number): string =>
   new Date(Math.max(0, Number.isFinite(simTime) ? simTime : 0) * 1000).toISOString();
@@ -125,7 +143,7 @@ export const createCanonicalEventEnvelope = <TPayload = unknown>(
   return {
     version: CAUSAL_ENVELOPE_VERSION,
     run_id: input.runId,
-    event_id: createEventId(input.runId, input.seq),
+    event_id: createEventId(input.runId, input.seq, streamId),
     emitter: {
       system: SIMFILE_EMITTER_SYSTEM,
       stream_id: streamId,
