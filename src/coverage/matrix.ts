@@ -349,6 +349,13 @@ export const matrix: CoverageRow[] = [
   },
   {
     subject: { kind: "authoring", form: "trips" },
+    claim: "Replanning is opted into (`replan: true` on the policy or the go): without it nobody turns and an agent's go mid-way is refused as before; a reroute cites the closure that held it and teaches no habit.",
+    specRef: "docs/GOALS_AND_TRIPS.md#built-slice-4",
+    status: "implemented",
+    evidence: "src/runtime/replan.test.ts"
+  },
+  {
+    subject: { kind: "authoring", form: "trips" },
     claim: "`fixtures/maps/reroute` runs identically in the browser and the native run, reroutes included.",
     specRef: "docs/GOALS_AND_TRIPS.md#built-slice-4",
     status: "implemented",
