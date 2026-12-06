@@ -326,6 +326,7 @@ export const matrix: CoverageRow[] = [
     status: "implemented",
     evidence: "src/browser/goalFixtures.test.ts"
   },
+  { subject: { kind: "authoring", form: "route-planner" }, claim: "2,000 planner-wired cohort members with continuous walking speeds and 30-minute refreshes run a full day in `simfile/browser` within median-relative budgets, with byte-identical ledgers across closures and delays.", specRef: "docs/GOALS_AND_TRIPS.md#the-route-planner-as-an-instrument", status: "implemented", evidence: "src/browser/routePlannerBenchmark.test.ts" },
   {
     subject: { kind: "authoring", form: "trips" },
     claim: "A rider who misses its vehicle by a tick waits for the next and its goal ends late; a full vehicle holds a rider, who senses `full`, until one with room comes.",
