@@ -52,7 +52,10 @@ export function footMotion(interval: Pick<FootInterval, "progressAt">): number[]
 export class FootJourney {
   readonly trip: GuidedTrip;
   private readonly world: NavigationWorld;
+  private readonly actor: string;
+  private readonly hold: boolean;
   private account?: FootAccount;
+  private stationaryHeld = false;
   private lane?: { source: ClearanceCourse; lane: FootLane };
   // `origin` starts the walk where a walker already on its way stands, before its first gate.
   constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release",
@@ -64,21 +67,65 @@ export class FootJourney {
     if (path.at(-1)![0] < 1) path.push([1, ...fromStation(path.at(-1)!)]);
     const totalSteps = duration * footSlices;
     this.world = world;
+    this.actor = actor;
     this.trip = { path, totalSteps, progressSteps: 0, navigation: guidance(path, via, totalSteps) };
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
-    const hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
-    if (world.feet) this.account = world.feet.join(actor, hold, () => {
-      const t = this.trip;
-      if (t.navigation!.version !== world.version) refreshNavigation(t, world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
-      if (this.lane?.source !== t.path) {
-        const lane = footLane(t, world);
-        if (this.lane && this.account?.at) lane.path[0] = [0,...this.account.at];
-        this.lane = { source: t.path, lane };
-      }
-      return { trip: t, lane: this.lane.lane };
-    });
+    this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
+    const crowd = world.crowdDetail;
+    if (world.feet && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
+      this.account = world.feet.join(actor, this.hold, () => this.courseAccess());
+    }
   }
-  release(): void { if (this.account) this.world.feet!.release(this.account); }
+  private courseAccess(): { trip: GuidedTrip; lane: FootLane } {
+    const t = this.trip;
+    if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
+    if (this.lane?.source !== t.path) {
+      const lane = footLane(t, this.world);
+      if (this.lane && this.account?.at) lane.path[0] = [0, ...this.account.at];
+      this.lane = { source: t.path, lane };
+    }
+    return { trip: t, lane: this.lane.lane };
+  }
+  /** Promotes a cohort walker into full physical detail near an observer, or demotes it back to coarse. */
+  syncDetail(): void {
+    const feet = this.world.feet, crowd = this.world.crowdDetail;
+    if (!feet || !crowd || !crowd.isMember(this.actor)) return;
+    const t = this.trip;
+    if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
+    const startFrac = t.progressSteps / t.totalSteps;
+    const limit = t.stopAt ?? t.totalSteps;
+    const endFrac = Math.min(limit, t.progressSteps + footSlices) / t.totalSteps;
+    const observed = crowd.isObservedCourse(this.actor, t.path, startFrac, endFrac, this.account?.at);
+    if (observed) {
+      if (this.done) {
+        if (this.hold && !this.account && !this.stationaryHeld) {
+          this.stationaryHeld = feet.holdStationary(this.actor, t.path, feet.spacing);
+        }
+      } else if (!this.account) {
+        const promotedAt = t.progressSteps > 0 ? footPosition(t.path, startFrac) : undefined;
+        this.account = feet.join(this.actor, this.hold, () => this.courseAccess(), promotedAt);
+      }
+      return;
+    }
+    if (this.account) {
+      feet.release(this.account);
+      this.account = undefined;
+    }
+    if (this.stationaryHeld) {
+      feet.vacate(this.actor);
+      this.stationaryHeld = false;
+    }
+  }
+  release(): void {
+    if (this.account) {
+      this.world.feet!.release(this.account);
+      this.account = undefined;
+    }
+    if (this.stationaryHeld) {
+      this.world.feet!.vacate(this.actor);
+      this.stationaryHeld = false;
+    }
+  }
   get progress(): number { return reported(this.trip); }
   get done(): boolean { return this.trip.progressSteps === this.trip.totalSteps; }
   get remaining(): number { return (this.trip.totalSteps - this.trip.progressSteps) / footSlices; }
@@ -94,6 +141,7 @@ export class FootJourney {
     const t = this.trip;
     if (this.account && this.done) return { pose: this.pose, used: 0, progressAt: () => 1 };
     if (this.account) return this.physical(this.world.feet!.run(this.account, from, budget), from, budget);
+    if (this.world.feet && this.world.crowdDetail?.isMember(this.actor)) this.world.feet.recordCoarse(this.actor);
     if (t.navigation!.version !== this.world.version)
       refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     const start = t.progressSteps;

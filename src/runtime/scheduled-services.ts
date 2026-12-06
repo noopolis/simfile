@@ -203,6 +203,11 @@ export class ScheduledServices {
     this.bookings.delete(id);
   }
 
+  /** Syncs observer-driven detail for every active rider walk before foot traffic steps. */
+  syncDetail(): void {
+    for (const booking of this.bookings.values()) booking.walk?.syncDetail();
+  }
+
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,

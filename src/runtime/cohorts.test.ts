@@ -136,17 +136,17 @@ describe("cohorts", () => {
     assert.deepEqual(lines(trace(YAML.stringify(shuffled), "everyone").events), lines(trace(YAML.stringify(world), "everyone").events));
   });
 
-  it("moves cohort walkers identically with interest management and at full detail", () => {
-    const world = YAML.parse(example) as Record<string, any>;
-    world.navigation.foot_detail = "full";
-    assert.deepEqual(lines(trace(example, "everyone").events), lines(trace(YAML.stringify(world), "everyone").events));
-    assert.deepEqual(trace(example, "everyone").samples.map(stableStringify), trace(YAML.stringify(world), "everyone").samples.map(stableStringify));
-  });
-
-  it("records every walking crowd trip where named bodies can meet the crowd", () => {
-    const run = trace(example, "crowd");
-    assert.deepEqual(ofStream(run.events, "cohort:residents"), []);
-    assert.ok(run.recorded!.events.filter((event) => event.kind === "presence.left" && event.actor.startsWith("residents.")).length >= 30);
+  it("uses observer-driven crowd detail by default and full spacing everywhere under foot_detail: full", () => {
+    const fullWorld = YAML.parse(example) as Record<string, any>;
+    fullWorld.navigation.foot_detail = "full";
+    const adaptive = trace(example, "crowd");
+    const full = trace(YAML.stringify(fullWorld), "crowd");
+    // Under full detail, every walking crowd trip can meet named bodies and is recorded in world.
+    assert.deepEqual(ofStream(full.events, "cohort:residents"), []);
+    assert.ok(full.recorded!.events.filter((event) => event.kind === "presence.left" && event.actor.startsWith("residents.")).length >= 30);
+    // Under default adaptive detail, trips touching observers are recorded in world while distant walks stay in cohort:residents.
+    assert.ok(adaptive.recorded!.events.some((event) => event.kind === "presence.left" && event.actor.startsWith("residents.")));
+    assert.ok(ofStream(adaptive.events, "cohort:residents").length > 0);
   });
 
   it("steps in the browser exactly as the CLI records, crowd trips as counts", () => {

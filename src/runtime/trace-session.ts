@@ -16,6 +16,8 @@ import { actorWalkSpeed } from "../schema/walking.js";
 import { reactiveEventAtoms } from "../schema/event-atoms.js";
 import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
+import { CrowdDetail } from "./crowd-detail.js";
+import type { CohortFootCensus } from "./foot-traffic.js";
 import { TripStreams } from "./trip-streams.js";
 
 const DEFAULT_PRECISION = 6;
@@ -75,6 +77,8 @@ export interface SimfileTraceSession {
   readonly tripDetail: "crowd" | "everyone";
   /** Every stream's last seq so far, `world` first, and whether `trip_detail` withholds it. */
   streams(): { stream: string; seq: number; withheld: boolean }[];
+  /** Foot traffic detail census (full vs coarse walker-ticks and spacing checks), when `foot_spacing` is active. */
+  footCensus(): { full: number; coarse: number; replayed: number; spacingChecks: number; byCohort: Record<string, CohortFootCensus> } | undefined;
 }
 
 /** Compiles a parsed Simfile into a fresh, fully reset stepping session. */
@@ -96,10 +100,20 @@ export const createSimfileTraceSession = (
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
-  // Named bodies meet walking members when foot traffic keeps spacing and a named individual moves.
-  const contact = !!simfile.navigation?.foot_spacing && (Object.keys(simfile.actors ?? {}).some((id) => isEngineActor(simfile, id))
+  const crowdDetail = members && simfile.navigation?.foot_spacing && simfile.navigation.foot_detail !== "full"
+    ? new CrowdDetail(simfile, members)
+    : undefined;
+  if (crowdDetail && runtime.clearance?.navigation) {
+    runtime.clearance.navigation.crowdDetail = crowdDetail;
+    const feet = runtime.clearance.navigation.feet!;
+    crowdDetail.updateTick(presence, transit, (actor) => feet.poseOf(actor), (id) => runtime.clearance!.bodyPose(id));
+  }
+  // Under full detail, every walking crowd member can meet named bodies. Under adaptive detail,
+  // only walks touching an observer zone can.
+  const contact = !crowdDetail && !!simfile.navigation?.foot_spacing && (Object.keys(simfile.actors ?? {}).some((id) => isEngineActor(simfile, id))
     || Object.values(simfile.rules).some((rule) => rule.do.some((action) => action.action === "move")));
-  const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit, contact);
+  const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit, contact,
+    crowdDetail ? (member, trip) => crowdDetail.isObservedTrip(member, trip.ends, trip.passed) : undefined);
   if (members && runtime.clearance?.navigation) runtime.clearance.navigation.indoors = (id) => members.cohortOf(id) !== undefined;
   const state: Record<string, number> = {};
   for (const [id, value] of Object.entries(runtime.initialState)) {
@@ -227,6 +241,15 @@ export const createSimfileTraceSession = (
     finish,
     tripDetail,
     streams: () => [{ stream: DEFAULT_EMITTER_STREAM_ID, seq: seq - 1, withheld: false },
-      ...(streams?.finals() ?? []).map((entry) => ({ ...entry, withheld: tripDetail === "crowd" }))]
+      ...(streams?.finals() ?? []).map((entry) => ({ ...entry, withheld: tripDetail === "crowd" }))],
+    footCensus: () => {
+      const feet = runtime.clearance?.navigation?.feet;
+      if (!feet) return undefined;
+      return {
+        ...feet.census,
+        spacingChecks: feet.spacingChecks,
+        byCohort: Object.fromEntries([...feet.cohortCensus].map(([cohort, counts]) => [cohort, { ...counts }]))
+      };
+    }
   };
 };

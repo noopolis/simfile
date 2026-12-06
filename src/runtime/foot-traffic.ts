@@ -1,4 +1,5 @@
-import type { BodyPose } from "../schema/movement.js";
+import { poseOnCourse } from "../kernel/course.js";
+import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
 import { footSweep } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
@@ -8,26 +9,30 @@ import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
 import { EmptySpace, FootSpace } from "./foot-space.js";
 import { assignDetail, interestBox, overlaps } from "./foot-interest.js";
-import { footSlices, pose, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
+import { FootCensusTracker, footSlices, pose, type CohortFootCensus, type FootAccount, type FootKnot, type Slice, type Walker } from "./foot-walker.js";
 
 const eps = 1e-10;
 export { footSlices };
 // "adaptive" skips collision work for walkers nobody can reach this tick; "full" never does.
 export type FootDetail = "adaptive" | "full";
-export type { FootAccount, FootKnot };
+export type { CohortFootCensus, FootAccount, FootKnot };
 
 export class FootTraffic {
   private readonly active = new Set<FootAccount>();
+  private readonly activeByActor = new Map<string, FootAccount>();
   private readonly stationary = new Map<string, { at: BodyPose; owner: object; diameter: number }>();
   private readonly maximum: number;
   private readonly ground = new WalkableGround();
+  private readonly tracker = new FootCensusTracker();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
   private coarse: Walker[] = [];
   private readonly empty: Slice = { space: new EmptySpace(), gates: new Map() };
   private tick = -1;
   // Walker-ticks simulated in full and in coarse detail so far, and coarse ticks replayed for mid-tick bodies.
-  readonly census = { full: 0, coarse: 0, replayed: 0 };
+  readonly census = this.tracker.census;
+  get spacingChecks(): number { return this.tracker.spacingChecks; }
+  get cohortCensus(): ReadonlyMap<string, CohortFootCensus> { return this.tracker.byCohort; }
 
   constructor(
     readonly spacing: number,
@@ -54,32 +59,41 @@ export class FootTraffic {
     return this.clearances[node] ?? this.spacing;
   }
 
-  join(actor: string, hold: boolean, course: FootAccount["course"]): FootAccount {
+  recordCoarse(actor: string): void { this.tracker.recordTick(actor, true); }
+  poseOf(actor: string): BodyPose | undefined { return this.activeByActor.get(actor)?.at ?? this.stationary.get(actor)?.at; }
+
+  holdStationary(actor: string, course: ClearanceCourse, diameter: number): boolean {
+    if (this.stationary.has(actor)) return true;
+    const step = Math.max(0.02, diameter * 0.5 / Math.max(1, course.length));
+    for (let p = 1; p >= 0; p = p > 0 && p < step ? 0 : p - step) if (this.arrive(actor, poseOnCourse(course, p), diameter)) return true;
+    return false;
+  }
+
+  join(actor: string, hold: boolean, course: FootAccount["course"], promotedAt?: BodyPose): FootAccount {
     const previous = this.stationary.get(actor);
     this.vacate(actor);
     const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, side: 1, held: [] };
-    const w = this.walker(token),
-      start = pose(w, 0);
-    // The passing lanes the walkers already use are walkable too; single-file links have none.
+    const w = this.walker(token), start = promotedAt ?? pose(w, 0);
     for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
-    token.diameter = w.lane.size(0);
-    const space = new FootSpace(this.maximum),
-      gates = new Map<string, number | FootAccount>();
-    for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
-    for (const other of this.active) {
-      if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
-      if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
-    }
-    if (this.allowed(w, 0, 0, { space, gates }, start)) {
-      token.at = start;
-      token.held = claimFootGates(token, w.lane.gates, gates, 0, 0);
-    }
-    if (!token.at && previous) {
-      // A departing resident already occupies their spot while waiting at its entrance.
-      token.at = previous.at;
-      token.diameter = previous.diameter;
+    token.diameter = w.lane.size(promotedAt ? w.step / w.trip.totalSteps : 0);
+    if (promotedAt) {
+      token.at = promotedAt;
+      token.here = promotedAt;
+    } else {
+      const space = new FootSpace(this.maximum), gates = new Map<string, number | FootAccount>();
+      for (const { at, owner, diameter } of this.stationary.values()) if (this.near(at, start)) space.occupy(owner, at, at, diameter);
+      for (const other of this.active) {
+        if (other.at && this.near(other.at, start)) space.occupy(other, other.at, other.at, other.diameter);
+        if (other.held.length) for (const g of other.held) gates.set(g.section, g.exclusive ? other : g.direction);
+      }
+      if (this.allowed(w, 0, 0, { space, gates }, start)) {
+        token.at = start;
+        token.held = claimFootGates(token, w.lane.gates, gates, 0, 0);
+      }
+      if (!token.at && previous) { token.at = previous.at; token.diameter = previous.diameter; }
     }
     this.active.add(token);
+    this.activeByActor.set(actor, token);
     return token;
   }
 
@@ -107,11 +121,13 @@ export class FootTraffic {
 
   release(token: FootAccount): void {
     this.active.delete(token);
+    if (this.activeByActor.get(token.actor) === token) this.activeByActor.delete(token.actor);
     if (this.stationary.get(token.actor)?.owner === token) this.stationary.delete(token.actor);
   }
 
   private finish(token: FootAccount): void {
     this.active.delete(token);
+    if (this.activeByActor.get(token.actor) === token) this.activeByActor.delete(token.actor);
     token.held = [];
     token.here = token.at;
     token.resting = true;
@@ -141,7 +157,7 @@ export class FootTraffic {
     }
     if (this.detail === "adaptive") assignDetail(movers, this.stationary.values(), this.maximum, this.margin);
     for (const w of movers) {
-      this.census[w.coarse ? "coarse" : "full"]++;
+      this.tracker.recordTick(w.token.actor, !!w.coarse);
       if (w.coarse) w.start = { diameter: w.token.diameter, here: w.token.here };
     }
     this.coarse = movers.filter((w) => w.coarse);
@@ -228,15 +244,12 @@ export class FootTraffic {
   }
 
   private allowed(w: Walker, from: number, to: number, slice: Slice, start: BodyPose, priority = false, side = w.token.side): boolean {
-    const a = from / w.trip.totalSteps,
-      b = to / w.trip.totalSteps;
+    if (!(slice.space instanceof EmptySpace)) this.tracker.recordCheck(w.token.actor);
+    const a = from / w.trip.totalSteps, b = to / w.trip.totalSteps;
     if (!openFootGates(w.token, w.step, w.lane.gates, slice.gates, a, b, priority)) return false;
-    let prev = start,
-      progress = a,
-      diameter = w.lane.size(a);
+    let prev = start, progress = a, diameter = w.lane.size(a);
     for (const mark of footSweep(w.lane.side(side), from, to, w.trip.totalSteps)) {
-      const p = mark.step / w.trip.totalSteps,
-        nextDiameter = w.lane.size(p);
+      const p = mark.step / w.trip.totalSteps, nextDiameter = w.lane.size(p);
       const sizes = w.lane.sweepSize(progress, p, diameter, nextDiameter);
       progress = p;
       const contact = slice.space.blocker(w.token, prev, mark.at, ...sizes);
@@ -321,50 +334,19 @@ export class FootTraffic {
     let steered = false;
     if (next <= before + eps && (w.token.yieldsTo || w.token.clearFor)) {
       const other = (w.token.yieldsTo ?? w.token.clearFor) as FootAccount | undefined;
-      if (
-        other?.here &&
-        Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5
-      ) {
-        const epoch = Math.floor(this.tick / 4);
-        const onSingleFile = w.lane.gates.some((g) => !g.exclusive);
-        const yielding = !!(
-          !other.resting && other.actor && (!onSingleFile && (w.token.stuck ?? 0) > 3
-            ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
-            : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))
-        );
-        const avoid = steerFoot(
-          w.lane,
-          before / w.trip.totalSteps,
-          limit / w.trip.totalSteps,
-          2 / w.trip.totalSteps,
-          start,
-          other.here,
-          w.token.diameter,
-          yielding,
-          w.token,
-          slice.space,
-          seededUnit(this.tick, w.token.actor, 17)
-        );
-        if (
-          avoid &&
-          (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p))) &&
-          openFootGates(
-            w.token,
-            w.step,
-            w.lane.gates,
-            slice.gates,
-            Math.min(before / w.trip.totalSteps, avoid.p),
-            Math.max(before / w.trip.totalSteps, avoid.p)
-          )
-        ) {
+      if (other?.here && Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5) {
+        const epoch = Math.floor(this.tick / 4), onSingleFile = w.lane.gates.some((g) => !g.exclusive);
+        const yielding = !!(!other.resting && other.actor && (!onSingleFile && (w.token.stuck ?? 0) > 3
+          ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
+          : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor)));
+        const avoid = steerFoot(w.lane, before / w.trip.totalSteps, limit / w.trip.totalSteps, 2 / w.trip.totalSteps,
+          start, other.here, w.token.diameter, yielding, w.token, slice.space, seededUnit(this.tick, w.token.actor, 17));
+        if (avoid && (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p)))
+          && openFootGates(w.token, w.step, w.lane.gates, slice.gates, Math.min(before / w.trip.totalSteps, avoid.p), Math.max(before / w.trip.totalSteps, avoid.p))) {
           const sizes = w.lane.sweepSize(before / w.trip.totalSteps, avoid.p, w.token.diameter, w.lane.size(avoid.p));
           slice.space.occupy(w.token, start, avoid.at, ...sizes);
-          w.at = avoid.at;
-          w.token.here = avoid.at;
-          w.token.diameter = w.lane.size(avoid.p);
-          next = avoid.p * w.trip.totalSteps;
-          w.step = next;
-          steered = true;
+          w.at = avoid.at; w.token.here = avoid.at; w.token.diameter = w.lane.size(avoid.p);
+          next = avoid.p * w.trip.totalSteps; w.step = next; steered = true;
           w.knots.push({ time: end, step: next, at: avoid.at });
         }
       }

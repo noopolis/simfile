@@ -52,12 +52,14 @@ export class TripStreams {
   tick = 0;
 
   /**
-   * `contact`: named individuals' bodies can meet walking members (`foot_spacing`, and a named
-   * individual who moves), so a member's walk can change what they do.
+   * `contact`: named individuals' bodies can meet every walking member (`foot_detail: full` with
+   * `foot_spacing`, and a named individual who moves), so every walk is recorded.
+   * `observedTrip`: under observer-driven adaptive detail, only walks that enter an observer zone
+   * can meet an observer.
    */
   constructor(private readonly members: CohortMembers, atoms: readonly EventAtom[], private readonly named: readonly string[],
     private readonly presence: Readonly<Record<string, string>>, private readonly transit: ReadonlyMap<string, TransitState>,
-    private readonly contact = false) {
+    private readonly contact = false, private readonly observedTrip?: (member: string, trip: CrowdTrip) => boolean) {
     this.atoms = atoms.filter((atom) => MEMBER_EVENT_KINDS.has(atom.event) && (atom.actor === undefined || this.members.cohortOf(atom.actor) !== undefined));
   }
 
@@ -91,7 +93,7 @@ export class TripStreams {
    */
   startTrip(member: string, trip: CrowdTrip): () => void {
     const before = this.trips.get(member);
-    const shared = trip.rides || (trip.walks && this.contact);
+    const shared = trip.rides || (trip.walks && (this.contact || !!this.observedTrip?.(member, trip)));
     const stream = shared || this.recorded(member, trip.ends, [...trip.passed ?? [], ...trip.goals ?? []]) ? DEFAULT_EMITTER_STREAM_ID : this.crowd(member);
     const count = this.counts.get(stream);
     this.trips.set(member, { stream });

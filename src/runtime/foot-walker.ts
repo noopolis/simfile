@@ -1,3 +1,4 @@
+import { parseMemberId } from "../schema/cohorts.js";
 import type { BodyPose } from "../schema/movement.js";
 import { footPosition, type FootGate, type FootLane } from "./foot-lanes.js";
 import type { FootSpace } from "./foot-space.js";
@@ -5,6 +6,42 @@ import type { Retreat } from "./foot-jams.js";
 import type { GuidedTrip } from "./navigation-trip.js";
 
 export const footSlices = 48;
+
+export interface CohortFootCensus {
+  full: number;
+  coarse: number;
+  spacingChecks: number;
+}
+
+/** Tracks full/coarse walker-ticks and spacing checks overall and per cohort. */
+export class FootCensusTracker {
+  readonly census = { full: 0, coarse: 0, replayed: 0 };
+  spacingChecks = 0;
+  readonly byCohort = new Map<string, CohortFootCensus>();
+
+  private bucket(actor: string): CohortFootCensus | undefined {
+    const cohort = parseMemberId(actor)?.cohort;
+    if (!cohort) return undefined;
+    let entry = this.byCohort.get(cohort);
+    if (!entry) {
+      entry = { full: 0, coarse: 0, spacingChecks: 0 };
+      this.byCohort.set(cohort, entry);
+    }
+    return entry;
+  }
+
+  recordTick(actor: string, coarse: boolean): void {
+    this.census[coarse ? "coarse" : "full"] += 1;
+    const entry = this.bucket(actor);
+    if (entry) entry[coarse ? "coarse" : "full"] += 1;
+  }
+
+  recordCheck(actor: string): void {
+    this.spacingChecks += 1;
+    const entry = this.bucket(actor);
+    if (entry) entry.spacingChecks += 1;
+  }
+}
 
 export interface FootKnot {
   time: number;

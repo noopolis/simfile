@@ -12,38 +12,17 @@ import type { BodySample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;
 // A later leg a service vehicle may continue to, and the stop it ends at.
-export interface OnwardLeg {
-  to: string;
-  path: ClearanceCourse;
-  via: NavigationGates;
-  ticks: number;
-}
+export interface OnwardLeg { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }
 interface Journey extends GuidedTrip {
-  foot?: PrivateFootParty;
-  goals?: string[];
-  riders: readonly string[];
-  departed: number;
-  destination: string;
-  motion: number[];
-  forecast?: Forecast;
+  foot?: PrivateFootParty; goals?: string[]; riders: readonly string[];
+  departed: number; destination: string; motion: number[]; forecast?: Forecast;
 }
 interface Passage { space: Envelope; heading: number }
 interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
 interface Body {
-  id: string;
-  size: BodySpec["size"];
-  at: BodyPose;
-  place?: string;
-  journey?: Journey;
-  trail?: BodyPose[];
-  motion?: number[];
-  waiting: boolean;
-  footprint: Envelope;
-  heldAtStop?: boolean;
-  skipped?: number;
-  stall?: BodyPose;
-  stalledTicks?: number;
-  deadlock?: RoadDeadlockState;
+  id: string; size: BodySpec["size"]; at: BodyPose; place?: string; journey?: Journey;
+  trail?: BodyPose[]; motion?: number[]; waiting: boolean; footprint: Envelope;
+  heldAtStop?: boolean; skipped?: number; stall?: BodyPose; stalledTicks?: number; deadlock?: RoadDeadlockState;
 }
 
 // A body parked in its stall first pulls into the start of the path, over one tick.
@@ -229,10 +208,20 @@ export class ClearanceWorld {
     return out;
   }
 
+  bodyPose(id: string): BodyPose | undefined {
+    return this.bodies.get(id)?.at;
+  }
+
   // Reserve swept space for one slice at a time. Each later mover sees the space
   // occupied at the start plus everything already traversed in this slice.
-  advance(tick: number, transit: Map<string, TransitState>, simTime?: number): void {
-    this.navigation?.feet?.begin(tick);
+  advance(tick: number, transit: Map<string, TransitState>, simTime?: number, presence?: Readonly<Record<string, string>>): void {
+    const feet = this.navigation?.feet, crowd = this.navigation?.crowdDetail;
+    if (feet && crowd) {
+      crowd.updateTick(presence ?? {}, transit, (actor) => feet.poseOf(actor), (id) => this.bodies.get(id)?.at);
+      for (const walk of this.walks.keys()) walk.syncDetail();
+      this.services?.syncDetail();
+    }
+    feet?.begin(tick);
     for (const trip of this.exiting) {
       const foot = trip.foot!;
       foot.beginTick();
