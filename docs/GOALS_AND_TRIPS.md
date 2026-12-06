@@ -562,23 +562,37 @@ design left open:
   waits indoors at the place's point until there is room to step out. A
   member never emits a tick-0 `presence.arrived`.
 - **Due-time queue.** Named actors are read every tick as before; members
-  sit in a tick-bucketed queue and are woken only for an agenda change (next
-  midnight, opening, give-up), a decision time they asked for, a snapshot of
-  a planner they are wired to, an arrival, or while travelling. Waking early
-  is always safe (a reading with no change gives no notice), so the run equals
-  reading every member every tick.
-- **Streams.** A trip's stream is chosen at its departure (condition 2 reads
-  only origin and destination, condition 3 also waypoints) and holds through
-  the tick it arrives in. A member's goal outcome with no trip under way is
-  judged on its place. Condition 1 (`with`) never applies, as members travel
-  alone. A crowd event never causes a world event: the ledger validator now
-  checks every cause against its own stream, so a recorded ledger that cited
-  a withheld stream fails to write.
+  sit in a tick-bucketed queue and are woken only for an agenda change (the
+  next day's goals, an opening, a give-up), a decision time they asked for, a
+  snapshot of a planner they are wired to, an arrival, or while travelling.
+  Waking early is always safe (a reading with no change gives no notice), and
+  a differential test runs the same world reading every member every tick
+  (`diagnostics.wakeEveryMember`) and requires the same events.
+- **Next day's goals.** A named actor's agenda makes the next day's instances
+  at midnight; a member's at its own time of the day before (a golden-ratio
+  spread of its index), so a cohort does not wake all at once at midnight.
+  Goals still open at their own times.
+- **Streams.** A trip's stream is chosen at its departure and holds through
+  the tick it arrives in. Beside the three conditions, a trip is recorded when
+  it rides a vehicle (riders share its capacity and hold it at stops) and,
+  with `foot_spacing` in a world where a named person moves, when it walks
+  (bodies meet); condition 2 reads origin and destination, condition 3 also
+  waypoints and every place the member's goals can name, since a goal can end
+  during the trip. A member's goal outcome with no trip under way is judged on
+  its own place. Condition 1 (`with`) never applies, as members travel alone
+  and rules may not move them. A crowd event never causes a world event: the
+  ledger validator checks every cause against its own stream, so a written
+  ledger that cited a withheld stream fails to write.
 - **Manifest.** `streams` lists written and withheld streams as Stele
   `noopolis.causal-stream-final.v1` records; a withheld one adds the sha256 of
-  its canonical JSONL, and `recompute` pins the engine version, the source and
-  map digests, seed, ticks, the acts digest and `--trip-detail everyone`.
-  `verifyWithheldStream` checks a recompute against it.
+  its canonical JSONL, and `recompute` pins the engine version and a digest of
+  its build, the source and map digests, seed, ticks, the acts digest and
+  `--trip-detail everyone` into a directory of its own;
+  `simfile verify-streams <run> <recompute>` checks it.
+- **Samples** never name a withheld member: recorded samples leave out its
+  transit and its place among a vehicle's passengers, and the viewer gives no
+  member an `agent:` scope. The run writer streams the ledger (validating line
+  by line), the telemetry and the viewer trace.
 - **Browser** steps hand back the recorded view (crowd counts in
   `sample.crowd`, crowd-trip transit left out under `crowd`), equal to what
   the CLI writes; `tripDetail: everyone` hands back every event.
@@ -588,25 +602,27 @@ design left open:
 
 **Benchmark** (`node dist/scripts/cohort-benchmark.js`, Node 22, Apple
 silicon; guarded by `src/browser/cohortBenchmark.test.ts`): the small town at
-one minute a tick for a full day, residents scaled into two cohorts (a tenth
-asking a route planner), walkers without `foot_spacing`. Its Simfile is 4.8
-kB at any count.
+one minute a tick for two days and an hour (past two midnights), residents
+scaled into two cohorts (a tenth asking a route planner), walkers without
+`foot_spacing`. Its Simfile is 4.8 kB at any count.
 
-| Members | Entry | ms per tick (mean, median, p99) | Peak tick (tick 0 / after) | Live heap | Peak RSS | Ledger (crowd / everyone) |
-|---|---|---|---|---|---|---|
-| 1,000 | browser | 1.5, 1.4, 5.2 | 40 / 10 ms | 21 MB | 151 MB | |
-| 1,000 | CLI | 2.1 (with writing) | | 51 MB | 289 MB | 3.6 / 4.3 MB |
-| 5,000 | browser | 3.6, 1.9, 25.8 | 130 / 37 ms | 41 MB | 293 MB | |
-| 5,000 | CLI | 4.2 (with writing) | | 102 MB | 686 MB | 15.5 / 18.7 MB |
+| Members | Entry | ms per tick (mean, median, p99) | Peak tick (tick 0 / after) | Midnights | Live heap | Peak RSS | Ledger (crowd / everyone) |
+|---|---|---|---|---|---|---|---|
+| 1,000 | browser | 1.5, 1.4, 5.3 | 35 ms (tick 930) | 8, 10 ms | 21 MB | 182 MB | |
+| 1,000 | CLI | 1.7 (with writing) | | | 89 MB | 262 MB | 7.2 / 8.6 MB |
+| 5,000 | browser | 3.4, 1.8, 23.9 | 112 / 46 ms | 44, 46 ms | 42 MB | 305 MB | |
+| 5,000 | CLI | 4.7 (with writing) | | | 190 MB | 681 MB | 31.1 / 37.6 MB |
 
-Tick 0 is every member's first decision. The crowd ledger keeps most trips
-because the four named people stand at the homes and works most residents
-use (condition 2). With `foot_spacing` the cost is crowd physics, not the
+Tick 0 is every member's first decision; at midnight the work goals, which
+have no `not_before`, open for every member at once. The crowd ledger keeps
+most trips because the four named people stand at the homes and works most
+residents use (condition 2). With `foot_spacing` the cost is crowd physics, not the
 cohort: the same day with 1,000 bodily-spaced walkers took 179 ms per tick in
 the browser (peak 518 ms), as up to 865 of them queue at doors and crowd the
 few streets of a town this small, where interest regions at one minute a tick
 cover the whole town. Whether crowd members should keep bodily spacing
-against each other is an open question for the owner.
+against each other is an open question for the owner; until it is settled,
+with `foot_spacing` every walking crowd trip is recorded (bodies meet).
 
 ## Determinism and replay
 

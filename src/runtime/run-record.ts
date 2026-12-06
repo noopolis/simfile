@@ -10,17 +10,16 @@ import {
   scanMarkers,
   type MarkerCoverageResult
 } from "../ledger/markers.js";
-import { parseCanonicalLedgerJsonl } from "../ledger/validation.js";
 import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
 import type { Simfile } from "../schema/model.js";
 import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/projectDeclaration.js";
-import { serializeCanonicalEvents } from "./trace-export.js";
 import { runSimfileTrace } from "./trace-run.js";
 import type { QueuedWorldAct, RuntimeTrace, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
 import { declareStreams } from "./run-streams.js";
+import { writeLedgerJsonl, writePrettyJson } from "./run-writer.js";
 
 // Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
@@ -287,14 +286,12 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
   const moltnetArtifactPath = options.moltnetArtifact
     ? join(options.outDir, `moltnet-${options.moltnetArtifact}.json`)
     : undefined;
-  const ledgerJsonl = `${serializeCanonicalEvents(written.events).join("\n")}\n`;
-  parseCanonicalLedgerJsonl(ledgerJsonl, { runId: options.runId });
-
+  // The ledger is validated line by line as it streams out; large artifacts stream too.
+  await writeLedgerJsonl(ledgerPath, written.events, options.runId);
   await writeFile(manifestPath, YAML.stringify(manifestFor(options, trace)), "utf8");
-  await writeFile(ledgerPath, ledgerJsonl, "utf8");
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  await writeFile(telemetryPath, `${JSON.stringify(telemetry, null, 2)}\n`, "utf8");
-  await writeFile(viewerTracePath, `${JSON.stringify(viewerTrace, null, 2)}\n`, "utf8");
+  await writePrettyJson(telemetryPath, telemetry as unknown as Record<string, unknown>);
+  await writePrettyJson(viewerTracePath, viewerTrace as unknown as Record<string, unknown>);
   await writeFile(
     viewerExtensionsPath,
     options.viewerExtensionsBytes ?? emptyProjectViewerExtensionsBytes()

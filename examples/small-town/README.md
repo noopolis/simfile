@@ -33,12 +33,11 @@ two named people (`dee` and `hal`) commute from goals, not rules: each holds a
 place and a time and its `goal_seeker` policy leaves when its estimate says,
 preferring the tram. `ana` and `jo` move by rules, as story beats.
 
-The ledger records every trip of the named people, and a resident's trip
-when it starts or ends where a named person is; the other residents' trips
-are withheld as the `cohort:residents` stream (`navigation.trip_detail`
-defaults to `crowd`), which `manifest.yaml` declares with its last seq, its
-digest and the command that recomputes it. Add `--trip-detail everyone` to
-write it too.
+Walkers here keep bodily spacing and named people walk among the residents,
+so the ledger records every resident's walk (`navigation.trip_detail`
+defaults to `crowd`, which withholds only crowd trips nobody named can meet
+or watch). `telemetry.json` still carries the crowd as counts, and
+`manifest.yaml` lists the streams the run wrote.
 
 ## Run it
 

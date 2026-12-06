@@ -1,7 +1,7 @@
 import YAML from "yaml";
 
 /**
- * The cohort benchmark world: `examples/small-town` over a full simulated day at one minute a
+ * The cohort benchmark world: `examples/small-town` at one minute a
  * tick, its residents scaled to `count`, each going to work in the morning and home in the
  * evening, a tenth of them asking a route planner. With `feet: false` walkers keep no bodily
  * spacing (no `foot_spacing`), which isolates the cohort machinery from crowd physics.

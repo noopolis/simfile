@@ -148,6 +148,24 @@ export class CohortMembers {
     return setup;
   }
 
+  /** Every place a member's goals can name on any day: its own anchors, weighted places and places written. */
+  goalPlaces(member: MemberSetup): string[] {
+    const places = new Set<string>();
+    for (const { spec } of this.cohorts.get(member.cohort)!.goals) {
+      if (typeof spec.at !== "string") for (const place of Object.keys(spec.at)) places.add(place);
+      else places.add(member.anchors.get(spec.at) ?? spec.at);
+    }
+    return [...places].sort();
+  }
+
+  /**
+   * When in its day a member learns of the next day's goals: a time of day of its own, spread
+   * evenly across members by index, so a cohort does not all wake at midnight.
+   */
+  agendaLead(member: MemberSetup): number {
+    return Math.floor(((member.index * 0.6180339887498949) % 1) * SECONDS_PER_DAY);
+  }
+
   /** A cohort's goals with their fixed fields: the days they repeat on, windows, waypoints. */
   goals(cohort: string): CompiledGoal[] {
     return this.cohorts.get(cohort)?.goals.map((goal) => goal.base) ?? [];

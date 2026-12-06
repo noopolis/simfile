@@ -131,7 +131,9 @@ its last seq, and each withheld one with its last seq, the sha256 of its
 canonical JSONL and a `recompute` recipe (engine version, source and map
 digests, seed, ticks, acts digest, `--trip-detail everyone`). The ledger,
 telemetry and viewer trace hold what `trip_detail` records; `report.json`
-evaluates probes over every event of the run. See
+evaluates probes over every event of the run. `simfile verify-streams <run-dir>
+<recompute-dir>` checks a `--trip-detail everyone` recompute against the
+withheld streams `<run-dir>` declares. See
 [ledger detail](/reference/goals#ledger-detail).
 
 The optional Moltnet files are explicitly marked `harness-derived`; they are not evidence captured from a live Moltnet service. Failed marker or probe evaluations are recorded in `report.json` but do not make the command itself fail.

@@ -61,11 +61,14 @@ export class GoalEngine {
   /** Members wired to each planner, and the last snapshot they were woken for. */
   private readonly wired = new Map<string, { actors: EngineActor[]; seen?: number }>();
   private readonly modes: readonly string[];
+  private readonly crowd: EngineActor[] = [];
   private tick = 0;
+  /** Diagnostics: wake every member every tick, as if there were no queue. The run must not change. */
+  wakeEveryMember = false;
 
   constructor(simfile: Simfile, private readonly travelOptions: TravelOptions, private readonly seed: string,
     private readonly secondsPerTick: number, private readonly planners: ReadonlyMap<string, RoutePlanner> = new Map(),
-    private readonly derived?: DerivedWalking, members?: CohortMembers, private readonly streams?: TripStreams) {
+    private readonly derived?: DerivedWalking, private readonly members?: CohortMembers, private readonly streams?: TripStreams) {
     this.modes = [...new Set(["walk", ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
     this.named = namedActors(simfile, planners);
@@ -74,6 +77,7 @@ export class GoalEngine {
     for (const id of members?.ids() ?? []) {
       const actor = memberActor(simfile, members!, planners, id, ordinal++);
       this.actors.set(id, actor);
+      this.crowd.push(actor);
       this.resting.set(actor.resting!, (this.resting.get(actor.resting!) ?? 0) + 1);
       // Every member first decides at the end of tick 0, like a named actor.
       this.queue.schedule(actor, 0);
@@ -104,7 +108,7 @@ export class GoalEngine {
   }
 
   /** Members at rest, by place, and how many are travelling: the crowd as counts. */
-  crowd(): { at: Record<string, number>; travelling: number } {
+  crowdCounts(): { at: Record<string, number>; travelling: number } {
     return { at: Object.fromEntries([...this.resting].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), travelling: this.moving.size };
   }
 
@@ -132,6 +136,7 @@ export class GoalEngine {
   settle(ctx: GoalStepContext, seq: number, arrivals: readonly { actor: string; place: string; eventId: string }[]): number {
     this.tick = ctx.tick;
     const woken = new Set(this.queue.take(ctx.tick));
+    if (this.wakeEveryMember) for (const actor of this.crowd) woken.add(actor);
     for (const arrival of arrivals) {
       const actor = this.actors.get(arrival.actor);
       if (!actor) continue;
@@ -183,7 +188,8 @@ export class GoalEngine {
     // A member at rest takes up its presence to set out; its trip's stream is chosen now.
     const member = actor?.member ? actor : undefined;
     if (member?.resting !== undefined) ctx.spatial.presence[actorId] = from;
-    const undoTrip = member && this.streams?.startTrip(actorId, [from, input.to], (input.through ?? []).map(throughPlace));
+    const undoTrip = member && this.streams?.startTrip(actorId, { ends: [from, input.to], passed: (input.through ?? []).map(throughPlace),
+      goals: this.members!.goalPlaces(member.member!), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
     const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
     const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,

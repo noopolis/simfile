@@ -1,5 +1,6 @@
 import type { Simfile, SimfileRoute } from "../schema/model.js";
 import type { RuntimeTrace, RuntimeTraceEvent } from "./types.js";
+import { parseMemberId } from "../schema/cohorts.js";
 import type {
   ViewerPresence,
   ViewerSpatialSample,
@@ -139,7 +140,8 @@ const placedAgentIds = (simfile: Simfile, trace: RuntimeTrace): Set<string> => {
     for (const occupants of Object.values(sample.occupancy)) {
       for (const agent of occupants) agents.add(agent);
     }
-    for (const transit of sample.transit) agents.add(transit.agent);
+    // Cohort members are the crowd, shown as counts: never agents with an `agent:` scope.
+    for (const transit of sample.transit) if (!simfile.cohorts?.[parseMemberId(transit.agent)?.cohort ?? ""]) agents.add(transit.agent);
   }
   return agents;
 };
@@ -150,7 +152,7 @@ export const buildViewerAgents = (simfile: Simfile, trace: RuntimeTrace): Viewer
   for (const event of trace.events) {
     const target = event.target.match(agentScopePattern)?.[1];
     if (target) agents.add(target);
-    if (event.provenance === "agentic" && event.actor !== "@world") agents.add(event.actor);
+    if (event.provenance === "agentic" && event.actor !== "@world" && !simfile.cohorts?.[parseMemberId(event.actor)?.cohort ?? ""]) agents.add(event.actor);
   }
   return [...agents].sort().map((id) => placed.has(id) ? {
     detail: "Presence-driven body placed from spatial telemetry.",

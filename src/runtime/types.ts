@@ -69,6 +69,8 @@ export interface RuntimeOptions {
   worldActs?: readonly QueuedWorldAct[];
   /** How much of the crowd's travel is recorded: overrides `navigation.trip_detail` (default `crowd`). */
   tripDetail?: "crowd" | "everyone";
+  /** Diagnostics that must never change a run: `wakeEveryMember` reads every cohort member every tick. */
+  diagnostics?: { wakeEveryMember?: boolean };
 }
 
 /** What a run with cohorts records under its `trip_detail`: the streams it writes and those it withholds. */

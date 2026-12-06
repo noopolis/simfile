@@ -17,15 +17,24 @@ import { toCausalFixtureRecord } from "./causal-fixture.js";
 import { runSimfileTrace } from "./trace-run.js";
 import type { RuntimeTrace } from "./types.js";
 
-// The cohort example: examples/small-town, whose residents are a cohort of forty, with a rule and
-// a probe that react to crowd travel, so some crowd trips are recorded and others withheld.
+// The cohort example: examples/small-town, whose residents are a cohort of forty. Its walkers keep
+// bodily spacing and named people walk, so every walking crowd trip is recorded there; `loose` is the
+// same town without spacing, where a rule and a probe that react to crowd travel record some crowd
+// trips and the others are withheld.
 const TICKS = 80;
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const read = (file: string) => readFile(path.join(root, "examples/small-town", file), "utf8");
 const [example, town] = await Promise.all([read("Simfile"), read("town.geojson")]);
 const files = { "./town.geojson": town };
 
-const reacting = (source = example): string => {
+const loose = (source: string): string => {
+  const world = YAML.parse(source) as Record<string, any>;
+  delete world.navigation.foot_spacing;
+  delete world.navigation.foot_starts;
+  return YAML.stringify(world);
+};
+
+const reacting = (source = loose(example)): string => {
   const world = YAML.parse(source) as Record<string, any>;
   world.rules["park-visit"] = { fire: "once", when: { event: "presence.arrived", target: "market" }, do: [{ action: "variable:delta", variable: "bustle", value: 0.01 }] };
   world.probes["market-met"] = { when: { event: "goal.met", target: "market" }, expect: { at_least: 1 } };
@@ -134,9 +143,16 @@ describe("cohorts", () => {
     assert.deepEqual(trace(example, "everyone").samples.map(stableStringify), trace(YAML.stringify(world), "everyone").samples.map(stableStringify));
   });
 
+  it("records every walking crowd trip where named bodies can meet the crowd", () => {
+    const run = trace(example, "crowd");
+    assert.deepEqual(ofStream(run.events, "cohort:residents"), []);
+    assert.ok(run.recorded!.events.filter((event) => event.kind === "presence.left" && event.actor.startsWith("residents.")).length >= 30);
+  });
+
   it("steps in the browser exactly as the CLI records, crowd trips as counts", () => {
-    const native = trace(example);
-    const browser = createBrowserWorld(example, { runId: "cohorts", ticks: TICKS, files });
+    const source = loose(example);
+    const native = trace(source);
+    const browser = createBrowserWorld(source, { runId: "cohorts", ticks: TICKS, files });
     const events: RuntimeTrace["events"] = [], samples: RuntimeTrace["samples"] = [];
     while (!browser.done) {
       const step = browser.step();
@@ -150,7 +166,10 @@ describe("cohorts", () => {
     const first = samples[0]!;
     assert.deepEqual(Object.values(first.occupancy).flat().sort(), ["ana", "dee", "hal", "jo"]);
     assert.equal(Object.values(first.crowd!.at).reduce((sum, count) => sum + count, 0) + first.crowd!.travelling, 40);
-    assert.ok(samples.every((sample) => sample.transit.every((entry) => !entry.agent.startsWith("residents.")
-      || native.recorded!.events.some((event) => event.actor === entry.agent && event.kind === "presence.left"))));
+    const recorded = (agent: string) => !agent.startsWith("residents.")
+      || native.recorded!.events.some((event) => event.actor === agent && event.kind === "presence.left");
+    assert.ok(samples.every((sample) => sample.transit.every((entry) => recorded(entry.agent))));
+    // No withheld member is named anywhere the page is handed: not as a passenger either.
+    assert.ok(samples.every((sample) => (sample.bodies ?? []).every((body) => (body.passengers ?? []).every(recorded))));
   });
 });

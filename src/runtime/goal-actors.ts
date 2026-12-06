@@ -70,7 +70,7 @@ export const memberActor = (simfile: Simfile, members: CohortMembers, planners: 
   const cohort = simfile.cohorts![member.cohort]!;
   const policy = simfile.policies![cohort.policy]!;
   return {
-    ...base(id, ordinal, new ActorAgenda(members.goals(member.cohort), (goal, day) => members.goalOn(member, goal.index, day))),
+    ...base(id, ordinal, new ActorAgenda(members.goals(member.cohort), (goal, day) => members.goalOn(member, goal.index, day), members.agendaLead(member))),
     agent: false, policyId: cohort.policy,
     policy: compileGoalSeeker(policy, { ...(member.margin !== undefined && { margin: member.margin }), ...(member.learn !== undefined && { learn: member.learn }) }),
     ...(policy.planner !== undefined && { planner: planners.get(policy.planner) }),

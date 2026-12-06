@@ -21,7 +21,7 @@ step a Simfile one tick at a time over the native trace engine.
   and proves it matches `simfile run --local` on the same files on disk.
 - `browserWorld.test-helper.ts` holds the shared authored walk fixture.
 - `cohortBenchmark.ts` builds the cohort benchmark world (examples/small-town
-  over a full day, residents scaled) and summarises tick times; it is not
+  at one minute a tick, residents scaled) and summarises tick times; it is not
   exported from `index.ts`. `cohortBenchmark.test.ts` is its guarded budget,
   `scripts/cohort-benchmark.ts` the documented measurement.
 

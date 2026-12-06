@@ -1,4 +1,4 @@
-// Measures a full simulated day of examples/small-town scaled with a cohort, through the CLI's
+// Measures two simulated days of examples/small-town scaled with a cohort, through the CLI's
 // writer and through simfile/browser, each in a fresh Node process so its peak memory is its own.
 // Run after `npm run build`: node dist/scripts/cohort-benchmark.js [1000,5000] [--feet]
 import { spawnSync } from "node:child_process";
@@ -22,6 +22,8 @@ export interface CohortBenchmarkRow {
   steadyPeakMs: number;
   /** Live heap after the day, after a full collection. */
   liveHeapMB: number;
+  /** Browser only: the ticks at the two midnights. */
+  midnightMs?: number[];
   /** The process's peak resident memory. */
   peakRssMB: number;
   /** CLI only: the ledger written under the default `trip_detail: crowd`, and what `everyone` would write. */
@@ -29,7 +31,8 @@ export interface CohortBenchmarkRow {
   everyoneLedgerBytes?: number;
 }
 
-const TICKS = 1440;
+// Two days and an hour, so the run crosses two midnights.
+const TICKS = 2 * 1440 + 60;
 
 // Each child imports the built package by file URL and prints one JSON row.
 const child = (root: string, entry: "cli" | "browser", members: number, feet: boolean): string => `
@@ -46,7 +49,7 @@ if (row.entry === "browser") {
   const world = createBrowserWorld(source, { runId: "bench", ticks: ${TICKS}, files });
   const times = [];
   for (let tick = 0; tick < ${TICKS}; tick += 1) { const start = performance.now(); world.step(); times.push(performance.now() - start); }
-  Object.assign(row, summariseTicks(times));
+  Object.assign(row, summariseTicks(times), { midnightMs: [1440, 2880].map((tick) => Math.round(times[tick] * 100) / 100) });
 } else {
   const { parseSimfileSource } = await import(dist + "/schema/index.js");
   const { writeRunRecord } = await import(dist + "/runtime/run-record.js");

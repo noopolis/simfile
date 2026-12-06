@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { SIMFILE_EMITTER_SYSTEM, stableStringify } from "../ledger/stable.js";
 import { serializeCanonicalEvents } from "./trace-export.js";
@@ -25,13 +26,14 @@ export interface StreamDeclaration {
   withheld: WithheldStream[];
   /** How to recompute every withheld stream: the same engine, source, map files, seed, ticks and pinned inputs, with every trip recorded. */
   recompute?: {
-    engine: { package: "simfile"; version: string };
+    engine: { package: "simfile"; version: string; build_sha256: string };
     source: { path: string; sha256: string; files?: Record<string, string> };
     seed: string;
     ticks: number;
     acts_sha256: string;
     trip_detail: "everyone";
     command: string;
+    verify: string;
   };
 }
 
@@ -40,6 +42,25 @@ const sha256 = (value: string): string => createHash("sha256").update(value, "ut
 /** The engine's own package version, read from the package this module ships in. */
 export const engineVersion = (): string =>
   (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+const ENGINE_FOLDERS = ["kernel", "ledger", "runtime", "schema"];
+let engineBuild: string | undefined;
+
+/**
+ * The digest of the engine build that ran: sha256 over every module of the kernel, ledger, runtime
+ * and schema folders this module ships beside (tests left out), by path, so a recompute can be
+ * checked against the very build, not only its version.
+ */
+export const engineDigest = (): string => {
+  if (engineBuild) return engineBuild;
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const lines: string[] = [];
+  for (const folder of ENGINE_FOLDERS)
+    for (const name of readdirSync(root + folder).sort())
+      if (/\.(?:js|ts)$/u.test(name) && !/\.(?:test|test-helper)\.(?:js|ts)$/u.test(name) && !name.endsWith(".d.ts"))
+        lines.push(`${folder}/${name} ${sha256(readFileSync(`${root}${folder}/${name}`, "utf8"))}`);
+  return engineBuild = sha256(lines.join("\n"));
+};
 
 /** The digest a withheld stream is declared with, over that stream's events in run order. */
 export const streamDigest = (events: readonly RuntimeTraceEvent[], stream: string): string => {
@@ -71,13 +92,15 @@ export const declareStreams = (input: StreamDeclarationInput): StreamDeclaration
     written: input.recorded.streams.filter((entry) => !entry.withheld).map((entry) => final(entry.stream, entry.seq)),
     withheld: withheld.map((entry) => ({ ...final(entry.stream, entry.seq), sha256: streamDigest(input.events, entry.stream) })),
     ...(withheld.length > 0 && { recompute: {
-      engine: { package: "simfile" as const, version: engineVersion() },
+      engine: { package: "simfile" as const, version: engineVersion(), build_sha256: engineDigest() },
       source: { path: input.sourcePath, sha256: sha256(input.sourceText), ...(files.length > 0 && { files: Object.fromEntries(files) }) },
       seed: input.seed,
       ticks: input.ticks,
       acts_sha256: sha256(stableStringify(input.worldActs ?? [])),
       trip_detail: "everyone" as const,
-      command: `simfile run ${input.sourcePath} --local --seed ${input.seed} --ticks ${input.ticks} --run-id ${input.runId}${input.worldActs?.length ? " --acts <pinned acts>" : ""} --trip-detail everyone`
+      // Its own directory, so the recompute never overwrites this run; `simfile verify-streams` then checks it.
+      command: `simfile run ${input.sourcePath} --local --seed ${input.seed} --ticks ${input.ticks} --run-id ${input.runId}${input.worldActs?.length ? " --acts <pinned acts>" : ""} --trip-detail everyone --out <recompute-dir>`,
+      verify: "simfile verify-streams <this-run-dir> <recompute-dir>"
     } })
   };
 };

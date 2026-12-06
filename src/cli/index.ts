@@ -9,6 +9,7 @@ import { formatCliError, simfileCliUsage } from "./cliShared.js";
 import { runRecoverCli } from "./recover.js";
 import { runSimfileCommand } from "./runCommand.js";
 import { runValidateCommand } from "./validateCommand.js";
+import { runVerifyStreamsCommand } from "./verifyStreamsCommand.js";
 
 export const runCli = async (
   argv: readonly string[],
@@ -21,6 +22,7 @@ export const runCli = async (
   }
   if (command === "validate") return runValidateCommand(rest);
   if (command === "run") return runSimfileCommand(rest, dependencies);
+  if (command === "verify-streams") return runVerifyStreamsCommand(rest);
   if (command === "recover") {
     try { return await runRecoverCli(rest); }
     catch (error) {

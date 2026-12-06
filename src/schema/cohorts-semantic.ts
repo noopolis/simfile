@@ -18,6 +18,12 @@ export const validateCohorts = (simfile: Simfile): string[] => {
     const member = parseMemberId(id);
     if (member && simfile.cohorts?.[member.cohort]) throw new Error(`presence ${id} has the form of a member id of cohort ${member.cohort}; give it another id`);
   }
+  // Members move only by their own policy: a rule moves named people.
+  for (const [rule, spec] of Object.entries(simfile.rules))
+    for (const action of spec.do)
+      if (action.action === "move")
+        for (const agent of [action.agent, ...(action.with ?? [])])
+          if (simfile.cohorts?.[parseMemberId(agent)?.cohort ?? ""]) throw new Error(`rule ${rule} moves ${agent}, a cohort member; members move only by their policy`);
   const seeds = new Map<string, string>();
   for (const [id, cohort] of cohorts) {
     const seed = cohort.seed ?? id;

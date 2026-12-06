@@ -25,7 +25,8 @@ export interface GoalOutcome {
 /**
  * One actor's goals over the one world clock. Each goal opens one instance per active day:
  * at `not_before`, else when the day's previous goal ends, else at midnight. Instances are
- * made a day ahead so a policy can see tomorrow's first goal before midnight.
+ * made a day ahead so a policy can see tomorrow's first goal before midnight: at midnight for a
+ * named actor, at its own `lead` into the day for a cohort member.
  */
 export class ActorAgenda {
   private readonly instances: Instance[] = [];
@@ -36,12 +37,14 @@ export class ActorAgenda {
    * spreads drawn for that day); by default every day's goal is the goal as written.
    */
   constructor(private readonly goals: readonly CompiledGoal[],
-    private readonly resolve: (goal: CompiledGoal, day: number) => CompiledGoal = (goal) => goal) {}
+    private readonly resolve: (goal: CompiledGoal, day: number) => CompiledGoal = (goal) => goal,
+    /** How far into a day the next day's instances are made: 0 (midnight) for a named actor, spread for cohort members. */
+    private readonly lead = 0) {}
 
   /** Opens and gives up instances at `simTime`; `here` is the place the actor stands at, if any. */
   advance(simTime: number, here: string | undefined): GoalOutcome[] {
     const today = dayOf(simTime);
-    for (; this.nextDay <= today + 1; this.nextDay += 1)
+    for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
       for (const goal of this.goals) {
         if (!activeOn(goal, this.nextDay)) continue;
         const held = this.resolve(goal, this.nextDay);
@@ -96,7 +99,7 @@ export class ActorAgenda {
    * told to it directly.
    */
   nextChange(): number {
-    let next = (this.nextDay - 1) * SECONDS_PER_DAY;
+    let next = (this.nextDay - 1) * SECONDS_PER_DAY + this.lead;
     for (const instance of this.instances) {
       if (instance.state === "upcoming" && instance.opens !== undefined) next = Math.min(next, instance.opens);
       if (instance.state === "open") next = Math.min(next, givesUpAt(instance.goal, instance.opens!, instance.by));

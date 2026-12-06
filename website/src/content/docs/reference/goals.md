@@ -437,12 +437,16 @@ refused.
 member's draws depend only on its index, so growing a cohort keeps its first
 members, and adding a cohort changes no other draw.
 
+**Rules** move named people only: a rule `move` naming a member is refused.
+
 **At rest.** A member holds no presence, transit or foot state until it sets
 out, and none again once it arrives: it goes indoors at the place's point
 and keeps no spot on the street. It is woken only when something is due for
 it (an opening, a give-up, a new day, a decision time it asked for, a planner
 snapshot it is wired to, an arrival) or while it travels, so idle members
-cost nothing per tick. Samples list named people in `occupancy` and carry the
+cost nothing per tick. A member learns of the next day's goals at its own time
+of the day before, spread across members, so a cohort does not wake at once
+at midnight. Samples list named people in `occupancy` and carry the
 crowd as counts: `crowd.at` (members at rest by place) and `crowd.travelling`.
 
 ## Ledger detail
@@ -456,12 +460,20 @@ chosen when its trip sets out and the same in every setting:
   outcome).
 - `cohort:<id>`: every other crowd trip of that cohort.
 
-A crowd trip is recorded when, as it sets out, its origin or destination is
-a place where a named person is, or is travelling to or from, or any of its
-events could match an `event:` atom of a rule, generator or probe. A member's
-goal outcome with no trip under way (met where it stands, or missed at home)
-is judged the same way on its place. An atom that names a member event kind
-with no `actor`, `target` or `scope` records every crowd trip; validation
+A crowd trip is recorded when, as it sets out:
+
+- it rides a vehicle, which it shares with others (its capacity, its stops);
+- it walks where named people's bodies can meet it: the world keeps
+  `foot_spacing` and a named person moves (by a policy or a rule);
+- its origin or destination is a place where a named person is, or is
+  travelling to or from; or
+- any of its events could match an `event:` atom of a rule, generator or
+  probe, its goal outcomes included at every place the member's goals can
+  name.
+
+A member's goal outcome with no trip under way (met where it stands, or
+missed at home) is judged on its own place. An atom that names a member event
+kind with no `actor`, `target` or `scope` records every crowd trip; validation
 warns about it.
 
 Each stream numbers its own events from 1: `world` keeps
@@ -476,5 +488,14 @@ browser) decides what is written:
 So the `world` stream is byte-identical under both, a withheld stream is
 absent as a whole, never gapped, and nothing written cites it. The run
 manifest declares each withheld stream with its last seq, the sha256 of its
-canonical JSONL and the recipe to recompute it; a recompute with
-`--trip-detail everyone` must match both.
+canonical JSONL and the recipe to recompute it: the engine version and a
+digest of its build, the source and map digests, seed, ticks and acts digest,
+and the command, which writes the recompute to its own directory.
+`simfile verify-streams <run> <recompute>` then checks each withheld stream's
+last seq and digest, and that the recompute's `world` stream is the run's
+ledger line for line.
+
+**Known limit.** Cohort members keep bodily spacing against everyone, as named
+people do, so with `foot_spacing` every walking crowd trip is recorded and a
+large crowd in a small town costs crowd physics; where crowd spacing should
+apply is an open decision.

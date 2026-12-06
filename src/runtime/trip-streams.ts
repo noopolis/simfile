@@ -23,11 +23,27 @@ const GOAL_KINDS = new Set(["goal.met", "goal.late", "goal.missed"]);
  * its cohort's stream. A trip's stream is chosen when it sets out and holds for all its events, so
  * the assignment, and with it the `world` stream, is the same whatever is later persisted.
  *
- * A crowd trip is recorded when, at its departure, its origin or destination is a place where a
- * named individual is or is travelling to or from, or any of its events could match an `event:`
- * atom a rule, generator or probe reacts to. A member's goal outcome with no trip under way is
- * judged the same way, on its place.
+ * A crowd trip is recorded when, at its departure, it rides a vehicle (which others share: its
+ * capacity and stops), it walks where named individuals' bodies can meet it (`foot_spacing` in a
+ * world where a named individual moves), its origin or destination is a place where a named
+ * individual is or is travelling to or from, or any of its events (its goal outcomes at any
+ * place its goals can name included) could match an `event:` atom a rule, generator or probe
+ * reacts to. A member's goal outcome with no trip under way is judged on its own place.
  */
+
+/** What a crowd trip does, as it sets out. */
+export interface CrowdTrip {
+  /** Its origin and destination. */
+  ends: readonly string[];
+  /** Its waypoints. */
+  passed?: readonly string[];
+  /** Every place the member's goals can name, where a goal outcome during the trip may fall. */
+  goals?: readonly string[];
+  /** It rides a scheduled vehicle. */
+  rides?: boolean;
+  /** It walks on the network (a walk, or a ride's access and exit). */
+  walks?: boolean;
+}
 export class TripStreams {
   private readonly counts = new Map<string, number>();
   private readonly trips = new Map<string, { stream: string; until?: number }>();
@@ -35,8 +51,13 @@ export class TripStreams {
   /** The tick being stepped: a trip's events end with the tick it arrives in. */
   tick = 0;
 
+  /**
+   * `contact`: named individuals' bodies can meet walking members (`foot_spacing`, and a named
+   * individual who moves), so a member's walk can change what they do.
+   */
   constructor(private readonly members: CohortMembers, atoms: readonly EventAtom[], private readonly named: readonly string[],
-    private readonly presence: Readonly<Record<string, string>>, private readonly transit: ReadonlyMap<string, TransitState>) {
+    private readonly presence: Readonly<Record<string, string>>, private readonly transit: ReadonlyMap<string, TransitState>,
+    private readonly contact = false) {
     this.atoms = atoms.filter((atom) => MEMBER_EVENT_KINDS.has(atom.event) && (atom.actor === undefined || this.members.cohortOf(atom.actor) !== undefined));
   }
 
@@ -68,9 +89,10 @@ export class TripStreams {
    * A member sets out: its trip's stream is chosen now. Returns the undo for a departure that
    * did not start, which also returns any seq the trip took meanwhile.
    */
-  startTrip(member: string, ends: readonly string[], passed: readonly string[] = []): () => void {
+  startTrip(member: string, trip: CrowdTrip): () => void {
     const before = this.trips.get(member);
-    const stream = this.recorded(member, ends, passed) ? DEFAULT_EMITTER_STREAM_ID : this.crowd(member);
+    const shared = trip.rides || (trip.walks && this.contact);
+    const stream = shared || this.recorded(member, trip.ends, [...trip.passed ?? [], ...trip.goals ?? []]) ? DEFAULT_EMITTER_STREAM_ID : this.crowd(member);
     const count = this.counts.get(stream);
     this.trips.set(member, { stream });
     return () => {

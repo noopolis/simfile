@@ -95,7 +95,10 @@ export const createSimfileTraceSession = (
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
-  const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit);
+  // Named bodies meet walking members when foot traffic keeps spacing and a named individual moves.
+  const contact = !!simfile.navigation?.foot_spacing && (Object.values(simfile.actors ?? {}).some((actor) => actor.policy !== undefined)
+    || Object.values(simfile.rules).some((rule) => rule.do.some((action) => action.action === "move")));
+  const streams = members && new TripStreams(members, reactiveEventAtoms(simfile), Object.keys(simfile.presence), presence, transit, contact);
   if (members && runtime.clearance?.navigation) runtime.clearance.navigation.indoors = (id) => members.cohortOf(id) !== undefined;
   const state: Record<string, number> = {};
   for (const [id, value] of Object.entries(runtime.initialState)) {
@@ -109,6 +112,7 @@ export const createSimfileTraceSession = (
   const planners = createRoutePlanners(simfile, clock.simPerTickSeconds, options.seed, speedOf);
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams);
   const goals = engine.size > 0 ? engine : undefined;
+  engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
   const worldActs = createWorldActIngestor({
     ticks: options.ticks,
@@ -169,11 +173,12 @@ export const createSimfileTraceSession = (
       countEvent();
     }
     if (!streams) return { sample: result.sample, events: result.events, recorded: result };
-    const sample = { ...result.sample, crowd: engine.crowd() };
+    const sample = { ...result.sample, crowd: engine.crowdCounts() };
     if (tripDetail === "everyone") return { sample, events: result.events, recorded: { sample, events: result.events } };
     const recordedTrip = (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
     return { sample, events: result.events, recorded: {
-      sample: { ...sample, transit: sample.transit.filter((entry) => recordedTrip(entry.agent)) },
+      sample: { ...sample, transit: sample.transit.filter((entry) => recordedTrip(entry.agent)),
+        ...(sample.bodies && { bodies: sample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
       events: result.events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
     } };
   };
