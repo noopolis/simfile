@@ -60,6 +60,8 @@ export interface Version01Plan {
 /** Refuses 0.2 keys in a file that declares 0.1, and says whether it holds any 0.1 grants to lower. */
 const inspect01 = (raw: Raw): boolean => {
   if (Object.hasOwn(raw, "access")) throw new Error("access is a 0.2 key; this file declares simfile_version \"0.1\" (run simfile migrate)");
+  if (isObject(raw.navigation) && Object.hasOwn(raw.navigation, "detail_radius"))
+    throw new Error("navigation.detail_radius is a 0.2 key; this file declares simfile_version \"0.1\" (run simfile migrate)");
   let grants = isObject(raw.world) && Object.hasOwn(raw.world, "grants");
   for (const section of ["actors", "cohorts"] as const) {
     const holders = raw[section];

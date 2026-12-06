@@ -35,8 +35,13 @@ a yielder never leaves a deck, a stair or a sidewalk.
 A walker outside every interest zone whose padded reach meets no other walker or
 resting body is coarse: it takes the same slice steps against `EmptySpace`, so
 its motion equals full detail exactly. A body joining mid-tick replays the coarse
-walkers it could reach into the real slices first. `foot-walker.ts` holds the
-shared walker types; `foot-city.test-helper.ts` builds the synthetic city used by
+walkers it could reach into the real slices first. `crowd-detail.ts` adds
+observer-driven crowd detail for cohorts under `foot_detail: adaptive`: cohort
+members attach to `FootTraffic` only within `detail_radius` (default
+`30 * foot_spacing`) of a named actor or a place/stop watched by a rule,
+generator, probe, marker or granted sense, and advance coarsely outside those
+zones without spacing work. `foot-walker.ts` holds the shared walker types and
+`FootCensusTracker`; `foot-city.test-helper.ts` builds the synthetic city used by
 the equivalence and opt-in scaling tests.
 
 - `clock.ts` resolves tick, simulated time, and phases.

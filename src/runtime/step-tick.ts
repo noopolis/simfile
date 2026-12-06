@@ -257,7 +257,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(event);
     return event.event_id;
   });
-  ctx.runtime.clearance?.advance(tick, transit, simTime);
+  ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
   if (transitions?.length) emitServiceTransitions();
   const arrivals: { actor: string; place: string; eventId: string; through?: readonly string[] }[] = [];
   for (const state of [...transit.values()]

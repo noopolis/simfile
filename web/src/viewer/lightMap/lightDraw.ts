@@ -1,4 +1,5 @@
 import { gridStep, toScreen, type LightBounds, type LightCamera, type LightViewport } from "./lightCamera.js";
+import { placeVisibleCrowd, visibleWorldBounds } from "./crowdPlacement.js";
 import type { LightHit, LightHitTargets } from "./lightHitTest.js";
 import type { LightDataPalette, LightTheme } from "./lightPalette.js";
 import type { LightFrame, LightStaticScene } from "./lightScene.js";
@@ -334,6 +335,29 @@ export const drawLightMap = (ctx: CanvasRenderingContext2D, input: LightDrawInpu
     drawCorners(ctx, input.camera, input.scene.bounds);
     drawStreets(ctx, input);
     places = drawPlaces(ctx, input);
+    if (input.frame.crowd) {
+      const visible = placeVisibleCrowd({
+        bounds: visibleWorldBounds(input.camera, input.viewport),
+        crowd: input.frame.crowd,
+        places: input.scene.places,
+        recordedMoving: input.frame.actors.filter((actor) => actor.moving).length,
+        seed: input.frame.crowdSeed ?? "",
+        tick: input.frame.crowdTick ?? 0,
+      });
+      if (visible.count > 0) {
+        const dotR = Math.max(1.6, 2.2 * input.agentScale);
+        ctx.beginPath();
+        for (let i = 0; i < visible.count; i += 1) {
+          const [sx, sy] = toScreen(input.camera, visible.xy[i * 2]!, visible.xy[i * 2 + 1]!);
+          ctx.moveTo(sx + dotR, sy);
+          ctx.arc(sx, sy, dotR, 0, tau);
+        }
+        ctx.fillStyle = input.palette.walkerRest;
+        ctx.globalAlpha = 0.55;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
     bodies = drawBodies(ctx, input);
     actors = drawActors(ctx, input);
   }

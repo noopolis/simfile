@@ -229,6 +229,7 @@ export function RunReplayShell() {
               presenceByAgent={world.presenceByAgent}
               roomPaths={world.roomPaths}
               rooms={world.roomGeometries}
+              {...(world.seed ? { seed: world.seed } : {})}
               runGroup={activeWorkspaceRun?.group}
               runMeta={runMeta}
               selectedNode={selectedNode}

@@ -71,6 +71,8 @@ export interface ViewerContractTrace {
   version: "viewer.trace.v1";
   run_id: string;
   run_name: string;
+  /** Run seed for viewer-only on-demand crowd placement; present on traces with cohorts. */
+  seed?: string;
   /** Public ingestion lifecycle; omitted by older and non-live producers. */
   playback_status?: "live" | "completed" | "failed";
   rooms: ViewerTraceRoom[];
@@ -214,8 +216,15 @@ export interface ViewerDerivedWorld {
   viewerExtensionData?: Readonly<Record<string, unknown>>;
   viewerExtensionIdentities?: ViewerContractTrace["viewer_extensions"];
   plan?: ViewerPlan;
+  /** Run seed for viewer-only on-demand crowd placement. */
+  seed?: string;
   /** Every ledger fact with its id, tick and causes, for the activity strip and cause card. */
   facts: ViewerLedgerFact[];
+}
+
+export interface ViewerSpatialCrowd {
+  at: Record<string, number>;
+  travelling: number;
 }
 
 export interface ViewerSpatialTransit {
@@ -227,6 +236,8 @@ export interface ViewerSpatialTransit {
 }
 
 export interface ViewerSpatialSample {
+  /** With cohorts: crowd counts per room id and total travelling. */
+  crowd?: ViewerSpatialCrowd;
   /** Object ids that cut directly to this authoritative sample. */
   discontinuities?: string[];
   occupancy: Record<string, string[]>;

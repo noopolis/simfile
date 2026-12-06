@@ -94,10 +94,17 @@ export interface ViewerSpatialTransit {
   to_room: string;
 }
 
+export interface ViewerSpatialCrowd {
+  at: Record<string, number>;
+  travelling: number;
+}
+
 export interface ViewerSpatialSample {
   /** Object ids that cut directly to this authoritative sample. */
   discontinuities?: string[];
   occupancy: Record<string, string[]>;
+  /** With cohorts: crowd counts per room id and total travelling; omitted when no cohorts exist. */
+  crowd?: ViewerSpatialCrowd;
   /** Optional exact positions for place-bearing world objects at this tick. */
   objects?: ViewerSpatialObjectSample[];
   /** Walker and body poses on the street plan, present when the trace has `plan`. */
@@ -162,6 +169,8 @@ export interface ViewerContractTrace {
   rooms: ViewerTraceRoom[];
   run_id: string;
   run_name: string;
+  /** Run seed for viewer-only on-demand crowd placement; emitted only for traces with cohorts. */
+  seed?: string;
   signals: ViewerTraceSignal[];
   spatial_samples: ViewerSpatialSample[];
   /** The street plan in metres, for worlds that declare `navigation`. */
@@ -278,6 +287,7 @@ export const buildViewerTrace = (
   const planSamples = buildViewerPlanSamples(simfile, trace);
   const spatialSamples = buildViewerSpatialSamples(simfile, trace).map((sample, index) =>
     planSamples?.[index] === undefined ? sample : { ...sample, plan: planSamples[index]! });
+  const hasCrowd = trace.samples.some((sample) => sample.crowd !== undefined);
   return {
     agents: buildViewerAgents(simfile, trace),
     corridors,
@@ -286,6 +296,7 @@ export const buildViewerTrace = (
     rooms,
     run_id: trace.runId,
     run_name: simfile.name,
+    ...(hasCrowd ? { seed: trace.seed } : {}),
     signals: buildSignals(simfile, trace, markers, probes, rooms),
     spatial_samples: spatialSamples,
     ...(plan === undefined ? {} : { plan }),

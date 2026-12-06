@@ -295,6 +295,7 @@ export const SimfileViewerApp = () => {
             renderSettings={sceneRenderSettings}
             roomPaths={world.roomPaths}
             rooms={world.roomGeometries}
+            {...(world.seed ? { seed: world.seed } : {})}
             selectedNodeId={selectedNode.id}
             spatialSamples={world.spatialSamples}
             themeKey={selectedSkin.id}

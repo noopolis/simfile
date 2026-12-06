@@ -56,6 +56,7 @@ export function LightMap({
   roomPaths,
   roomScale = 1,
   rooms,
+  seed,
   selectedNodeId,
   showLabels = true,
   spatialSamples,
@@ -89,8 +90,8 @@ export function LightMap({
   }, []);
 
   useLayoutEffect(() => {
-    controllerRef.current?.setWorld({ nodes, ...(plan ? { plan } : {}), presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs });
-  }, [nodes, plan, presenceByAgent, roomPaths, roomScale, rooms, spatialSamples, tickDurationMs]);
+    controllerRef.current?.setWorld({ nodes, ...(plan ? { plan } : {}), presenceByAgent, roomPaths, roomScale, rooms, ...(seed ? { seed } : {}), spatialSamples, tickDurationMs });
+  }, [nodes, plan, presenceByAgent, roomPaths, roomScale, rooms, seed, spatialSamples, tickDurationMs]);
 
   useLayoutEffect(() => {
     controllerRef.current?.setView({ agentScale, paletteId, selectedId: selectedNodeId, showLabels, tick });

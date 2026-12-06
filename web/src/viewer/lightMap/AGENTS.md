@@ -33,6 +33,9 @@ trace's spatial samples).
   declared size (a service vehicle as articulated sections on its line's
   track), walkers as haloed dots by state along their recorded trails, a
   scale bar and a north arrow.
+- `crowdPlacement.ts`: pure, draw-only. Places visible cohort crowd members on
+  demand from the run seed and recorded `crowd` counts inside the current
+  camera bounds, with zero imports from `src/runtime/` or simulation state.
 - `LightMap.tsx`: React wrapper with the metrics, controls and legend readouts,
   a slot for extra readouts (the world index chips) and one for a bottom card
   (the event at the cursor), plus a focus request that centres the map.

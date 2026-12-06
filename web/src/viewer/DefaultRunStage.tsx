@@ -100,6 +100,7 @@ export interface DefaultRunStageProps {
   readonly presenceByAgent?: Record<string, ViewerPresenceEvent[]>;
   readonly roomPaths?: RoomPath[];
   readonly rooms?: RoomGeometry[];
+  readonly seed?: string;
   readonly runGroup?: string;
   readonly showLabels?: boolean;
   readonly runMeta: RunMeta | null;
@@ -211,6 +212,7 @@ export function DefaultRunStage({
   presenceByAgent = noPresence,
   roomPaths = noPaths,
   rooms = noRooms,
+  seed,
   runGroup,
   runMeta,
   selectedNode,
@@ -273,6 +275,7 @@ export function DefaultRunStage({
           presenceByAgent={presenceByAgent}
           roomPaths={roomPaths}
           rooms={rooms}
+          {...(seed ? { seed } : {})}
           selectedNodeId={mapSelectionId ?? selectedNode.id}
           showLabels={showLabels}
           spatialSamples={spatialSamples}

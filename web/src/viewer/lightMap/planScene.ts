@@ -1,8 +1,9 @@
 import {
-  buildPlanMap, framePoint, PlanMapBase, restSpots, trackPath, vehicleSections, type PlanMapLayout, type TrackPath,
+  buildPlanMap, framePoint, PlanMapBase, restSpots, trackPath, vehicleSections, type MapPlace, type PlanMapLayout, type TrackPath,
 } from "../../../../src/plan-map/index.js";
 import { priorSampleIndex } from "../spatialObjectModel.js";
 import type { ViewerPlan, ViewerPlanPose, ViewerPlanSample, ViewerSpatialSample } from "../types.js";
+import type { CrowdSegment } from "./crowdPlacement.js";
 import { emptyBounds, padBounds } from "./lightCamera.js";
 import {
   initialsOf,
@@ -27,7 +28,11 @@ export interface PlanLayer {
   readonly bodyTracks: ReadonlyMap<string, TrackPath>;
   /** The city plan in plan metres (y down): blocks, streets, buildings, track, stops and names. */
   readonly layout: PlanMapLayout;
+  /** Floor-planned places keyed by room id, for viewer-only crowd placement. */
+  readonly planPlaces: ReadonlyMap<string, MapPlace>;
   readonly roomToPlace: ReadonlyMap<string, string>;
+  /** Street link segments in y-up world metres, for viewer-only travelling crowd placement. */
+  readonly streetSegments: readonly CrowdSegment[];
 }
 
 /**
@@ -74,7 +79,12 @@ export const buildPlanStaticScene = (plan: ViewerPlan): LightStaticScene & { pla
         return line ? [[body.id, trackPath(line.track)] as const] : [];
       })),
       layout,
+      planPlaces: new Map(layout.places.map((place) => [place.id, place] as const)),
       roomToPlace: new Map(plan.places.map((place) => [place.room_id, place.id] as const)),
+      streetSegments: plan.links.flatMap((link) => {
+        const a = plan.nodes[link.from], b = plan.nodes[link.to];
+        return a && b ? [{ a: toWorld(a), b: toWorld(b) }] : [];
+      }),
     },
     streets: [],
   };
@@ -169,7 +179,13 @@ export const placePlanFrame = (
       const [x, y] = slots[slot]!;
       actors.push({ heading: 0, id, initials: initialsOf(label), label: shortName(label), moving: false, placeId: place.id, x, y });
     });
-    occupancy.set(place.id, current?.occupancy[place.id]?.length ?? roster.length);
+    const crowdAt = current?.crowd?.at[place.id] ?? 0;
+    occupancy.set(place.id, (current?.occupancy[place.id]?.length ?? roster.length) + crowdAt);
   }
-  return { actors, bodies, occupancy };
+  return {
+    actors,
+    bodies,
+    ...(current?.crowd ? { crowd: current.crowd, crowdSeed: input.seed ?? "", crowdTick: tick } : {}),
+    occupancy,
+  };
 };

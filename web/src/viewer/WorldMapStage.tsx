@@ -20,6 +20,7 @@ interface WorldMapStageProps {
   renderSettings: RenderSettings;
   roomPaths: RoomPath[];
   rooms: RoomGeometry[];
+  seed?: string;
   selectedNodeId: string;
   spatialSamples: ViewerSpatialSample[];
   themeKey: string;
@@ -44,6 +45,7 @@ export const WorldMapStage = memo(function WorldMapStage({
   renderSettings,
   roomPaths,
   rooms,
+  seed,
   selectedNodeId,
   spatialSamples,
   themeKey,
@@ -93,6 +95,7 @@ export const WorldMapStage = memo(function WorldMapStage({
         roomPaths={roomPaths}
         roomScale={renderSettings.roomScale}
         rooms={rooms}
+        {...(seed ? { seed } : {})}
         selectedNodeId={selectedNodeId}
         showLabels={renderSettings.showLabels}
         spatialSamples={spatialSamples}

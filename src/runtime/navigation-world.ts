@@ -1,5 +1,6 @@
 import { navigationChangeSchema, type BodyPose, type NavigationChange, type NavigationSpec } from "../schema/movement.js";
 
+import type { CrowdDetail } from "./crowd-detail.js";
 import { FootTraffic } from "./foot-traffic.js";
 
 export function segmentLength(a: BodyPose, b: BodyPose): number {
@@ -47,6 +48,8 @@ export class NavigationWorld {
   readonly feet?: FootTraffic;
   /** Walkers who go indoors on arrival (cohort members), keeping no spot on the street. */
   indoors?: (actor: string) => boolean;
+  /** Observer-driven crowd detail oracle, active for worlds with cohorts under adaptive detail. */
+  crowdDetail?: CrowdDetail;
   private readonly narrow: Set<string>;
   private readonly footPlaces?: NavigationSpec["foot_places"];
   version = 0;
