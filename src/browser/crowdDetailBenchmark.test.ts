@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { createSimfileTraceSession } from "../runtime/trace-session.js";
 import { parseSimfileSource } from "../schema/parse.js";
+import { collectLiveHeapMB } from "./browserWorld.test-helper.js";
 import { crowdDetailWorld, summariseTicks } from "./cohortBenchmark.js";
 import { BROWSER_WORLD_MAX_SOURCE_CODE_UNITS, createBrowserWorld } from "./index.js";
 
@@ -25,6 +26,7 @@ describe("crowd detail benchmark budget", () => {
   it(`runs ${MEMBERS} members with foot_spacing through a full day in simfile/browser within budget`, () => {
     const source = crowdDetailWorld(MEMBERS);
     assert.ok(source.length < BUDGET.sourceBytes && source.length < BROWSER_WORLD_MAX_SOURCE_CODE_UNITS / 100, `${source.length} bytes`);
+    const baseHeapMB = collectLiveHeapMB();
     const world = createBrowserWorld(source, { runId: "crowd-bench", ticks: TICKS });
     const times: number[] = [];
     let events = 0, resting = 0;
@@ -36,7 +38,8 @@ describe("crowd detail benchmark budget", () => {
       if (tick === 30) resting = Object.values(step.sample.crowd!.at).reduce((sum, count) => sum + count, 0);
     }
     const summary = summariseTicks(times);
-    const liveHeapMB = process.memoryUsage().heapUsed / 1e6;
+    const liveHeapMB = Math.max(0, collectLiveHeapMB() - baseHeapMB);
+    assert.equal(world.done, true);
     console.log(
       `crowd detail benchmark (${MEMBERS} members, ${TICKS} ticks, foot_spacing=0.65): ` +
       `median=${summary.medianMs} ms, mean=${summary.meanMs} ms, p99=${summary.p99Ms} ms, ` +

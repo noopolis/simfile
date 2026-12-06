@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { collectLiveHeapMB } from "./browserWorld.test-helper.js";
 import { scaledSmallTown, summariseTicks } from "./cohortBenchmark.js";
 import { BROWSER_WORLD_MAX_SOURCE_CODE_UNITS, createBrowserWorld } from "./index.js";
 
@@ -46,6 +47,7 @@ describe("cohort benchmark budget", () => {
     const source = scaledSmallTown(example, MEMBERS, { feet: false });
     assert.ok(source.length < BUDGET.sourceBytes && source.length < BROWSER_WORLD_MAX_SOURCE_CODE_UNITS / 100, `${source.length} bytes`);
     const baseMedianMs = measureCalibrationMedianMs();
+    const baseHeapMB = collectLiveHeapMB();
     const world = createBrowserWorld(source, { runId: "bench", ticks: TICKS, files });
     const times: number[] = [];
     let events = 0, resting = 0;
@@ -59,7 +61,8 @@ describe("cohort benchmark budget", () => {
     const summary = summariseTicks(times);
     const midnightTicks = [1440, 2880] as const;
     const midnightMs = midnightTicks.map((tick) => Math.round(times[tick]! * 100) / 100);
-    const liveHeapMB = process.memoryUsage().heapUsed / 1e6;
+    const liveHeapMB = Math.max(0, collectLiveHeapMB() - baseHeapMB);
+    assert.equal(world.done, true);
     console.log(
       `cohort benchmark (${MEMBERS} members, ${TICKS} ticks): ` +
       `calMedian=${baseMedianMs} ms, median=${summary.medianMs} ms, mean=${summary.meanMs} ms, p99=${summary.p99Ms} ms, ` +

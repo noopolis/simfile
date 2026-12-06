@@ -1,3 +1,6 @@
+import v8 from "node:v8";
+import vm from "node:vm";
+
 import type { QueuedVariableSetAct, QueuedWorldAct } from "../runtime/types.js";
 
 /**
@@ -90,4 +93,21 @@ export const actsByTick = (acts: readonly QueuedWorldAct[]): Map<number, QueuedW
     grouped.set(act.at_tick, [...(grouped.get(act.at_tick) ?? []), act]);
   }
   return grouped;
+};
+
+let collectGarbageFn: (() => void) | undefined;
+
+/** Runs a full V8 collection and returns live `heapUsed` in MB, so benchmark heap checks exclude uncollected garbage. */
+export const collectLiveHeapMB = (): number => {
+  if (!collectGarbageFn) {
+    if (typeof globalThis.gc === "function") {
+      collectGarbageFn = globalThis.gc;
+    } else {
+      v8.setFlagsFromString("--expose-gc");
+      collectGarbageFn = vm.runInNewContext("gc") as () => void;
+    }
+  }
+  collectGarbageFn();
+  collectGarbageFn();
+  return process.memoryUsage().heapUsed / 1e6;
 };
