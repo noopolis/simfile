@@ -62,6 +62,7 @@ export class ScheduledServices {
   // The last tick a run left each stop, so bodies leaving stalls take the bay one at a time.
   private readonly departures = new Map<string, number>();
   private readonly groupBoardings = new Map<string, { run: Run | null; allowed: Set<string>; waitCompanion?: boolean }>();
+  private readonly groupReserved = new Map<string, Set<string>>();
   private readonly waitQueues = new StopWaitQueues();
   groups?: LinkedGroups;
   readonly transitions: Transition[] = [];
@@ -109,7 +110,7 @@ export class ScheduledServices {
         departedAt: tick, stage: "access", stageProgress: 0, progress: 0 });
       registered.push({ id, booking, state });
     }
-    this.groupBoardings.clear();
+    this.clearGroupBoardings();
     const coarse = !!this.navigation?.coarseMode;
     for (const { id, booking, state } of registered) {
       if (coarse) this.updateCoarseOne(id, booking, state, tick, transit, true, causes);
@@ -117,11 +118,14 @@ export class ScheduledServices {
     }
   }
 
+  private clearGroupBoardings(): void { this.groupBoardings.clear(); this.groupReserved.clear(); }
+  private occupiedSeats(run: Run): number { return run.passengers.size + (this.groupReserved.get(run.id)?.size ?? 0); }
+
   private selectBoardingRun(id: string, booking: Booking, here: Run[], capacity: number | undefined, tick: number,
     transit: ReadonlyMap<string, TransitState>): { run?: Run; waitCompanion?: boolean } {
     const group = this.groups?.groupOf(id);
     if (!group || !group.linked.has(id)) {
-      return { run: here.find(r => capacity === undefined || r.passengers.size < capacity) };
+      return { run: here.find(r => capacity === undefined || this.occupiedSeats(r) < capacity) };
     }
     const key = `${group.spec.id}\u0000${booking.binding.line}\u0000${booking.board}\u0000${booking.alight}`;
     let decision = this.groupBoardings.get(key);
@@ -148,26 +152,32 @@ export class ScheduledServices {
         if (chosen && lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
         decision = { run: chosen, allowed: chosen ? readySet : new Set() };
       } else {
-        const fitsAll = here.find((r) => capacity - r.passengers.size >= ready.length);
+        const fitsAll = here.find((r) => capacity - this.occupiedSeats(r) >= ready.length);
         if (fitsAll) {
           if (lagging.length > 0) this.groups!.splitMembers(group.spec.id, lagging, "wait", tick, booking.binding.board);
           decision = { run: fitsAll, allowed: readySet };
         } else if (group.spec.split === "on_capacity") {
-          const partial = here.find((r) => capacity - r.passengers.size > 0);
+          const partial = here.find((r) => capacity - this.occupiedSeats(r) > 0);
           if (partial) {
-            const seats = capacity - partial.passengers.size;
-            const boarding = ready.slice(0, seats);
-            const overflow = ready.slice(seats);
+            const seats = capacity - this.occupiedSeats(partial);
+            const boarding = ready.slice(0, seats), overflow = ready.slice(seats);
             if (overflow.length > 0) this.groups!.splitMembers(group.spec.id, overflow, "capacity", tick, booking.binding.board);
             decision = { run: partial, allowed: new Set(boarding) };
           } else decision = { run: null, allowed: new Set() };
-        } else {
-          decision = { run: null, allowed: new Set() };
-        }
+        } else decision = { run: null, allowed: new Set() };
+      }
+      if (decision.run && decision.allowed.size > 0) {
+        let reserved = this.groupReserved.get(decision.run.id);
+        if (!reserved) { reserved = new Set(); this.groupReserved.set(decision.run.id, reserved); }
+        for (const m of decision.allowed) if (!decision.run.passengers.has(m)) reserved.add(m);
       }
       this.groupBoardings.set(key, decision);
     }
-    return { run: decision.allowed.has(id) ? decision.run ?? undefined : undefined, waitCompanion: decision.waitCompanion };
+    const chosen = decision.allowed.has(id) ? decision.run ?? undefined : undefined;
+    if (!chosen) return { waitCompanion: decision.waitCompanion };
+    this.groupReserved.get(chosen.id)?.delete(id);
+    if (capacity !== undefined && chosen.passengers.size >= capacity) return { waitCompanion: decision.waitCompanion };
+    return { run: chosen, waitCompanion: decision.waitCompanion };
   }
 
   private updatePassenger(id: string, booking: Booking, state: TransitState, tick: number, transit: ReadonlyMap<string, TransitState>,
@@ -323,7 +333,7 @@ export class ScheduledServices {
       run.motion = { origin: run.index, steps };
       return steps[steps.length - 1];
     }, skipped);
-    this.groupBoardings.clear();
+    this.clearGroupBoardings();
     stepServicePassengers(this.bookings, this.waitQueues, transit,
       (id, booking, state) => this.updatePassenger(id, booking, state, tick, transit, false),
       (id, booking, state, allow, carried) => { this.updatePassenger(id, booking, state, tick, transit, allow, undefined, carried); });
@@ -339,7 +349,7 @@ export class ScheduledServices {
     simTime?: number,
     park: (id: string) => void = () => {}): void {
     advanceCoarseServiceRuns(this.runs, this.lines, this.bookings, this.waitQueues, transit, tick,
-      (line) => open(line as Line, simTime), bodyProgress, skipped, () => this.groupBoardings.clear(),
+      (line) => open(line as Line, simTime), bodyProgress, skipped, () => this.clearGroupBoardings(),
       (id, booking, state, allow) => this.updateCoarseOne(id, booking as Booking, state, tick, transit, allow));
     this.departReadyRuns(tick, depart, stalled, park);
   }

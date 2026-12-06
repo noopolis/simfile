@@ -163,3 +163,157 @@ test("a circulating body lays over at its terminal and counts full terminal-to-t
   assert.equal(home[0].sample.bodies![0].layoverUntil, 3);
   assert.equal(home.find(s => s.sample.bodies![0].lap === 1)?.sample.bodies![0].stop, "north");
 });
+
+test("group boarding reserves seats so interleaved stop queues never exceed vehicle capacity in full or coarse", () => {
+  const world = parseSimfileSource(`
+simfile_version: "0.2"
+name: group-capacity-queue
+clock: { seed: gcq-1, tick: 1s, sim_per_tick: 5s }
+places:
+  orig_fast: { at: p0 }
+  orig_mid: { at: p1 }
+  orig_slow: { at: p3 }
+  dest: { at: p2 }
+map:
+  points: { p0: [0, 0], p1: [0, 40], p3: [0, 60], p2: [120, 0], s0: [0, 20], s1: [120, 20] }
+  ways: ["p0 - s0 - p1 - p3", "s0 - s1 - p2"]
+services:
+  shuttle:
+    mode: bus
+    capacity: 2
+    stops:
+      - { id: depot, at: s1, dwell_ticks: 1, travel_ticks: 5 }
+      - { id: main, at: s0, dwell_ticks: 1, travel_ticks: 5 }
+bodies:
+  bus_1: { at: s1, size: [10, 2.4, 2.4], service: { line: shuttle, start: depot } }
+routes:
+  hop_fast:
+    from: orig_fast
+    to: dest
+    direction: one_way
+    travel_ticks: 8
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 1, exit_ticks: 1 }
+  hop_mid:
+    from: orig_mid
+    to: dest
+    direction: one_way
+    travel_ticks: 9
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 2, exit_ticks: 1 }
+  hop_slow:
+    from: orig_slow
+    to: dest
+    direction: one_way
+    travel_ticks: 10
+    ride: { line: shuttle, board: main, alight: depot, access_ticks: 3, exit_ticks: 1 }
+presence: { m1: orig_fast, outsider: orig_mid, m2: orig_slow }
+groups:
+  pair: { members: [m1, m2], leader: m1, cohesion: 50, split: never, rejoin: at_destination }
+variables:
+  step: { scope: global, initial: 0, range: 0..100 }
+generators:
+  inc: { kind: deterministic, variable: step, delta: 1 }
+rules:
+  go_all:
+    fire: once
+    when: { variable: step, above: 0.5 }
+    do:
+      - { action: move, agent: m1, route: hop_fast, to: dest }
+      - { action: move, agent: outsider, route: hop_mid, to: dest }
+      - { action: move, agent: m2, route: hop_slow, to: dest }
+`).simfile;
+
+  for (const mode of ["full", "coarse"] as const) {
+    const trace = runSimfileTrace(world, {
+      runId: `gcq-${mode}`,
+      seed: "gcq-1",
+      ticks: 30,
+      ...(mode === "coarse" && { fidelitySchedule: [{ from_tick: 0, to_tick: 30, level: "coarse" as const }] })
+    });
+    for (const sample of trace.samples) {
+      const bus = sample.bodies!.find((b) => b.id === "bus_1")!;
+      assert.ok(
+        (bus.passengers?.length ?? 0) <= 2,
+        `${mode} tick ${sample.tick}: bus_1 exceeded capacity 2 with [${(bus.passengers ?? []).join(", ")}]`
+      );
+    }
+    const boardings = trace.events
+      .filter((e) => e.kind === "service.boarded")
+      .map((e) => ({ actor: e.actor, tick: (e.payload as { tick: number }).tick }));
+    assert.equal(boardings.length, 3, `${mode}: all 3 riders eventually board`);
+    const firstTick = boardings[0]!.tick;
+    const firstBusRiders = boardings.filter((b) => b.tick === firstTick).map((b) => b.actor).sort();
+    assert.deepEqual(firstBusRiders, ["m1", "m2"], `${mode}: linked pair rides together on first bus without outsider stealing a reserved seat`);
+    const laterRiders = boardings.filter((b) => b.tick > firstTick).map((b) => b.actor);
+    assert.deepEqual(laterRiders, ["outsider"], `${mode}: outsider waits and boards the next bus`);
+  }
+
+  // Interleaved groups with split: on_capacity at a capacity-3 stop must also respect capacity.
+  const splitWorld = parseSimfileSource(`
+simfile_version: "0.2"
+name: interleaved-groups-cap3
+clock: { seed: igc-1, tick: 1s, sim_per_tick: 5s }
+places:
+  orig_1: { at: p0 }
+  orig_2: { at: p1 }
+  orig_3: { at: p3 }
+  orig_4: { at: p4 }
+  dest: { at: p2 }
+map:
+  points: { p0: [0, 0], p1: [0, 40], p3: [0, 60], p4: [0, 80], p2: [120, 0], s0: [0, 20], s1: [120, 20] }
+  ways: ["p0 - s0 - p1 - p3 - p4", "s0 - s1 - p2"]
+services:
+  shuttle:
+    mode: bus
+    capacity: 3
+    stops:
+      - { id: depot, at: s1, dwell_ticks: 1, travel_ticks: 6 }
+      - { id: main, at: s0, dwell_ticks: 1, travel_ticks: 6 }
+bodies:
+  bus_1: { at: s1, size: [10, 2.4, 2.4], service: { line: shuttle, start: depot } }
+routes:
+  hop_1: { from: orig_1, to: dest, direction: one_way, travel_ticks: 8, ride: { line: shuttle, board: main, alight: depot, access_ticks: 1, exit_ticks: 1 } }
+  hop_2: { from: orig_2, to: dest, direction: one_way, travel_ticks: 9, ride: { line: shuttle, board: main, alight: depot, access_ticks: 2, exit_ticks: 1 } }
+  hop_3: { from: orig_3, to: dest, direction: one_way, travel_ticks: 10, ride: { line: shuttle, board: main, alight: depot, access_ticks: 3, exit_ticks: 1 } }
+  hop_4: { from: orig_4, to: dest, direction: one_way, travel_ticks: 11, ride: { line: shuttle, board: main, alight: depot, access_ticks: 4, exit_ticks: 1 } }
+presence: { g1a: orig_1, g2a: orig_2, g1b: orig_3, g2b: orig_4 }
+groups:
+  g1: { members: [g1a, g1b], leader: g1a, cohesion: 50, split: never, rejoin: at_destination }
+  g2: { members: [g2a, g2b], leader: g2a, cohesion: 50, split: on_capacity, rejoin: at_destination }
+variables:
+  step: { scope: global, initial: 0, range: 0..100 }
+generators:
+  inc: { kind: deterministic, variable: step, delta: 1 }
+rules:
+  go_all:
+    fire: once
+    when: { variable: step, above: 0.5 }
+    do:
+      - { action: move, agent: g1a, route: hop_1, to: dest }
+      - { action: move, agent: g2a, route: hop_2, to: dest }
+      - { action: move, agent: g1b, route: hop_3, to: dest }
+      - { action: move, agent: g2b, route: hop_4, to: dest }
+`).simfile;
+
+  for (const mode of ["full", "coarse"] as const) {
+    const trace = runSimfileTrace(splitWorld, {
+      runId: `igc-${mode}`,
+      seed: "igc-1",
+      ticks: 35,
+      ...(mode === "coarse" && { fidelitySchedule: [{ from_tick: 0, to_tick: 35, level: "coarse" as const }] })
+    });
+    for (const sample of trace.samples) {
+      const bus = sample.bodies!.find((b) => b.id === "bus_1")!;
+      assert.ok((bus.passengers?.length ?? 0) <= 3, `${mode} tick ${sample.tick}: exceeded capacity 3`);
+    }
+    const boardings = trace.events
+      .filter((e) => e.kind === "service.boarded")
+      .map((e) => ({ actor: e.actor, tick: (e.payload as { tick: number }).tick }));
+    assert.equal(boardings.length, 4);
+    const firstTick = boardings[0]!.tick;
+    assert.deepEqual(
+      boardings.filter((b) => b.tick === firstTick).map((b) => b.actor).sort(),
+      ["g1a", "g1b", "g2a"],
+      `${mode}: g1 stays whole and g2 splits cleanly onto the single remaining seat`
+    );
+  }
+});
