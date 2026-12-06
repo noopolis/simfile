@@ -624,9 +624,54 @@ residents use (condition 2). With `foot_spacing` the cost is crowd physics, not 
 cohort: the same day with 1,000 bodily-spaced walkers took 179 ms per tick in
 the browser (peak 518 ms), as up to 865 of them queue at doors and crowd the
 few streets of a town this small, where interest regions at one minute a tick
-cover the whole town. Whether crowd members should keep bodily spacing
-against each other is an open question for the owner; until it is settled,
-with `foot_spacing` every walking crowd trip is recorded (bodies meet).
+cover the whole town. Whether crowd members should keep bodily spacing against each other is settled
+under [Observer-driven crowd detail](#observer-driven-crowd-detail).
+
+## Observer-driven crowd detail
+
+Owner decision (2026-12-06): thousands of cohort members stay cheap away from
+observers and run at full physical detail where an in-world observer can notice
+them. Named (non-cohort) actors always keep full physical spacing under
+`foot_spacing`; a world without cohorts runs byte-identically to before.
+
+- **In-world observers.** Full physical detail (bodily spacing, door and
+  platform queues, passage claims, capacity contact) applies to cohort members
+  within `detail_radius` of:
+  1. **Named actors**: any actor with its own policy, mind or declared presence
+     (not a cohort member), at its current pose or standing spot, and at the
+     stop it is walking to, waiting at or alighting at.
+  2. **Watched places and stops**: any place, stop or body measured by a rule,
+     generator, probe (`event:` atoms or referenced variables scoped to a
+     place), marker scope, or granted sense (`sense:<place>` on a declared
+     actor). A cohort member named directly by an `event:` atom's `actor` is
+     also detailed.
+- **Coarse crowds.** Outside every observer zone under the default
+  `navigation.foot_detail: adaptive`, cohort members skip `FootTraffic`
+  spacing work: they advance along their routes on schedule, respect closures
+  and vehicle `capacity`, keep their trips, timings and per-place counts, and
+  pass through each other without reserving space or blocking doors. Setting
+  `navigation.foot_detail: full` forces full spacing for every cohort member
+  everywhere.
+- **Promotion and demotion.** At the start of each tick, before foot traffic
+  steps, observer zones are derived solely from the world file and current run
+  state. Cohort walkers whose next-tick path meets an observer zone attach to
+  `FootTraffic` in full detail; those leaving every zone detach back to coarse.
+  A waiting rider at a stop that becomes observed takes a physical spot along
+  its approach.
+- **Detail radius.** Optional `navigation.detail_radius` (Simfile 0.2, in
+  metres, nonnegative, requires `foot_spacing`) sets the radius around each
+  observer pose and watched place. It defaults to `30 * foot_spacing` (about
+  19.5 m at `foot_spacing: 0.65`), with a minimum body-contact margin of
+  `3 * foot_spacing`.
+- **Ledger streams.** Under `foot_detail: adaptive`, walking crowd trips are
+  recorded in `world` only when they ride a vehicle, touch a named actor's
+  place, match a reactive event atom, or start or end in an observer zone;
+  unobserved coarse walks stay in `cohort:<id>`. Under `foot_detail: full`,
+  every walking crowd trip stays in `world` when a named body can move.
+- **Viewer placement.** The viewer camera never enters the simulation or
+  changes a ledger. In `simfile view`, crowd counts (`sample.crowd`) and the
+  run seed feed a viewer-only placement pass that positions visible crowd
+  members on demand for drawing inside the current camera bounds.
 
 ## Determinism and replay
 
