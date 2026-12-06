@@ -1,0 +1,317 @@
+# WebAssembly Simulation Core (`WASM_CORE`)
+
+Status: Phase 1 spec and pilot implementation.
+
+This specification defines one shared WebAssembly simulation core for Simfile
+that runs identically in the browser (`simfile/browser`, typically inside a Web
+Worker) and in Node (`simfile` CLI and `npx noopolis`), with zero user build
+step and deterministic fallback to the existing TypeScript engine.
+
+It is grounded in the V8 CPU profiles from `specs/FIDELITY.md` (Section 6) and
+the real-scale city study: on city-scale runs with active transit fleets, 50% to
+84% of CPU time goes to 48-slice `ClearanceWorld` vehicle sweeps, lookahead
+hulls, and crossing yield checks, plus 10% to 25% to V8 garbage collection from
+short-lived geometry allocations.
+
+---
+
+## 1. Goals and Non-Goals
+
+Goals:
+
+- Run one `.wasm` binary in both browser Web Workers and Node 22+ without any
+  bundler plugins or user-side compilation step.
+- Eliminate per-tick JS object allocations in the hottest spatial inner loops
+  using flat Struct-of-Arrays (SoA) buffers in Wasm linear memory.
+- Keep small and CPU-simulated worlds byte-identical between JS and Wasm
+  (ledger, report, telemetry, and viewer trace).
+- Default the Wasm core **off** behind an explicit opt-in flag while proving
+  correctness and measuring real speedups in Node and headless Chrome.
+- Keep `src/runtime/` and `src/browser/` free of Node builtins and timers.
+
+Non-goals for Phase 1:
+
+- Moving `GoalEngine`, `RoutePlanner`, `FootTraffic`, or YAML parsing to Wasm.
+- Adding WebGPU/CUDA compute shaders (those belong to later phases and use
+  record-and-replay rather than cross-GPU bit identity).
+- Changing the Simfile YAML schema or `simfile_version`.
+
+---
+
+## 2. Language and Toolchain Decision
+
+### Decision
+
+Use **AssemblyScript** (`assemblyscript`, pinned exact version in
+`devDependencies`) compiled with `--runtime stub --optimizeLevel 3 --noAssert`,
+exposing a **plain, language-agnostic linear-memory C-style ABI** (numeric
+`i32`/`f64` exports plus exported `WebAssembly.Memory`, with no JS loader glue
+and no `wasm-bindgen`).
+
+### Rationale
+
+| Criterion | AssemblyScript (`--runtime stub`) | Rust (`wasm32-unknown-unknown`, no bindgen) | C / C++ (`wasm32-clang` / Emscripten) |
+|---|---|---|---|
+| CI & contributor setup | Pure Node 22 `devDependency`; zero extra system tools in `test.yml` / `publish.yml` | Requires `rustup`, `rustc`, `wasm32-unknown-unknown` target in CI and every dev machine | Requires LLVM/Emscripten native toolchain in CI and every dev machine |
+| Rebuild from source in CI | Yes, on every `npm run build` (< 1 s) | Only if CI installs Rust or repo checks in an unverified binary | Only if CI installs LLVM/Emscripten or repo checks in a binary |
+| Runtime npm dependencies | Zero (`devDependency` only) | Zero | Zero (if `-nostdlib`), or heavy Emscripten JS glue |
+| Generated JS glue | Zero (raw `WebAssembly.Instance`) | Zero (if no `wasm-bindgen`) | Zero (`-nostdlib`) or large glue (`emcc`) |
+| Linear-memory SoA & SIMD | Native `load<f64>`/`store<f64>` + `v128` SIMD, zero GC with `--runtime stub` | Best-in-class LLVM codegen + `v128` SIMD | Strong LLVM codegen + `v128` SIMD, manual pointer safety |
+| Codebase fit | Strict TypeScript subset readable by all Simfile contributors | Separate language and build graph | Manual memory management, highest bug risk |
+
+Key reasons for this choice:
+
+1. **No unverified checked-in binaries**: Simfile's CI (`test.yml` and
+   `publish.yml`) runs on standard Node 22 runners. AssemblyScript rebuilds
+   `dist/wasm/simfile-core.wasm` from `wasm/src/` on every `npm run build` with
+   zero external toolchains and zero runtime dependencies (`npm audit --omit=dev`
+   is unaffected, and `simfile/browser` retains its `["yaml", "zod"]` package
+   closure).
+2. **No `wasm-bindgen` or loader glue**: `simfile/browser` must bundle cleanly
+   with esbuild and run in a minimal browser-like realm with no `process`,
+   `Buffer`, `require`, `fetch`, or `import()`. A raw `WebAssembly.Instance`
+   over exported linear memory satisfies this with zero glue overhead.
+3. **Clean upgrade path to Rust**: Because the binary ABI is strictly scalar
+   `i32`/`f64` exports over flat linear memory, swapping the `.wasm` compiler
+   from AssemblyScript to Rust (`wasm32-unknown-unknown`, `panic = "abort"`,
+   no `wasm-bindgen`) in Phase 3 or 4 requires **zero** changes to the JS host
+   wrapper, npm package layout, or consumer API if Binaryen codegen ever lags
+   LLVM on 100k-entity SIMD flow solvers.
+
+---
+
+## 3. Pilot Loop Selection (Measured Profile)
+
+V8 CPU profiling (`node --cpu-prof`) on Simfile's 5,000-member benchmarks on
+Apple silicon (Node 22):
+
+| Benchmark fixture (5,000 members) | Ticks | Mean ms/tick | Hottest subsystem | Share of CPU |
+|---|---:|---:|---|---:|
+| Multi-service settlement (18 bodies, 13 lines, 60 named, `5s/tick`) | 2,000 | 11.10 ms | `ClearanceWorld.advanceBodies` (`yieldingBodies` 71.7%, `approachingBody` 66.9%, `sweptEnvelope` 57.2%, `hull` 34.7%) + V8 GC (10.3%) | **83.8% + 10.3% GC** |
+| `crowdDetailWorld(5000)` (0 bodies, `foot_spacing: 0.65`, `1m/tick`) | 1,440 | 0.86 ms | `GoalEngine.decide` (27.3%), `footMotion` (10.8%), `transitFor` (9.3%) | 0% bodies (already < 1 ms/tick) |
+| `movementProfilesBenchmarkWorld(5000)` (0 bodies, 3 profiles, `1m/tick`) | 1,440 | 0.85 ms | `ClearanceWorld.advance` (30.0%), `GoalEngine.decide` (22.1%), `footMotion` (11.4%) | 0% bodies (already < 1 ms/tick) |
+
+This matches `STUDY.md` Sections 2 to 4 and `specs/FIDELITY.md` Section 6:
+`foot_detail: adaptive` already holds body-free 5,000-member runs under
+1 ms/tick, while adding real transit fleets (18 to 520 vehicles) drives tick
+cost to 11 to 68 ms/tick, dominated by the 48-slice `ClearanceWorld.advanceBodies`
+sweep, lookahead hull construction, crossing yield checks, and the resulting
+garbage collection.
+
+**Phase 1 pilot target**: move the entire 48-slice `ClearanceWorld.advanceBodies`
+hot loop (including `approachingBody`, `yieldingBodies`, `sweptEnvelope`,
+convex `hull`, SAT `overlaps`, `courseHorizon`, `courseSweep`, `poseOnCourse`,
+`stepRoadBackOff`, and slice-0 deadlock wait-graph geometry) into the Wasm core.
+
+---
+
+## 4. Linear Memory Layout (Struct of Arrays)
+
+All per-tick working data lives in one exported `WebAssembly.Memory` divided
+into aligned 8-byte regions managed by the Wasm module. The JS host obtains
+typed-array views (`Float64Array`, `Int32Array`, `Uint8Array`) from fixed byte
+offsets returned by Wasm export getters and refreshes views only if
+`memory.buffer` detaches after growth.
+
+### Regions
+
+1. **Path Arena (persistent across ticks)**:
+   - Flat `f64` array storing `[progress, x, y, z, heading]` (5 doubles = 40 B
+     per station) for each registered `ClearanceCourse`.
+   - JS maintains a `WeakMap<ClearanceCourse, { offset, count }>` so each
+     course is copied into Wasm linear memory once on first use and referenced
+     by integer `(offset, count)` on every subsequent tick (zero per-tick path
+     copying).
+   - If the arena nears capacity, the Wasm module grows linear memory or resets
+     the path arena between ticks and invalidates the host `WeakMap`.
+
+2. **Per-Body Input SoA (fixed capacity `maxBodies`, active bodies packed at `0 .. activeCount - 1`, stationary bodies at `activeCount .. totalCount - 1`)**:
+   - `posX[M]`, `posY[M]`, `posZ[M]`, `heading[M]` (`f64`): body pose at tick start.
+   - `sizeL[M]`, `sizeW[M]`, `sizeH[M]` (`f64`): body dimensions.
+   - `progressSteps[A]`, `totalSteps[A]`, `stopAt[A]` (`f64`; `-1` means no stop limit).
+   - `yieldPriority[A]` (`f64`), `deadlockRole[A]` (`i32`: `0=none, 1=winner, 2=loser`),
+     `deadlockSqueeze[A]` (`i32`: `0|1`).
+   - `pathOffset[A]`, `pathLen[A]` (`i32`): station range in the Path Arena.
+   - `partnerOffset[A]`, `partnerCount[A]` (`i32`) + flat `partnerIds[P]` (`i32`):
+     deadlock partner indices into `0 .. totalCount - 1`.
+
+3. **Per-Tick Output SoA**:
+   - `outPosX[A]`, `outPosY[A]`, `outPosZ[A]`, `outHeading[A]` (`f64`): final pose after slice 47.
+   - `outProgressSteps[A]` (`f64`): final progress steps after slice 47.
+   - `outWaiting[A]` (`i32`: `0|1`): final waiting flag on slice 47.
+   - `outMoved[A]` (`i32`: `0|1`): `1` if `at` updated on any slice (controls `body.trail` emission).
+   - `outTrail[A * slices * 4]` (`f64`): pose `[x, y, z, heading]` recorded after each slice `0 .. slices-1`.
+   - `outSliceSteps[A * slices]` (`f64`): `progressSteps` after each slice `0 .. slices-1`.
+   - `outWaitPairs[maxPairs * 2]` (`i32`): `[waiterIdx, blockerIdx]` pairs returned by
+     the slice-0 deadlock edge query when any body is stalled.
+
+4. **Per-Tick Scratch Arena (internal to Wasm, zero JS allocation)**:
+   - Body footprint envelopes (`M` headers + convex hull vertex pool).
+   - Per-active-body cached `Forecast` headers (`A` entries: `cachedStep`,
+     segment range, `next` envelope range) rebuilt only when `progressSteps`
+     changes, matching JS `trip.forecast`.
+   - Per-slice `occupied` envelope range table (`M` entries) and scratch sort
+     buffers for monotone-chain convex `hull` construction.
+   - Reset to `scratchBase` in O(1) at the start of every Wasm call.
+
+### Memory Footprint
+
+For up to `maxBodies = 512` (covering Paris's 520 peak transit vehicles with
+dynamic growth beyond 512) and `slices = 48`:
+
+- Input + output SoA buffers: ~1.1 MB.
+- Path arena initial reservation: 1 MB (grows dynamically if needed).
+- Scratch arena (hulls + forecasts + swept segments): ~4 MB.
+- Total initial linear memory: ~6 to 8 MB, zero per-tick GC allocations.
+
+---
+
+## 5. JS to Wasm Boundary Per Tick
+
+For each tick in `ClearanceWorld.advanceBodies`:
+
+1. **Early exits (0 Wasm calls)**:
+   - No active bodies (`active.length === 0`): return immediately.
+   - Any active body has `trip.foot` (`PrivateFootParty` mid-tick `FootTraffic`
+     handoff): fall back cleanly to the JS loop for that tick (refreshing
+     `body.footprint` lazily from `body.at`).
+2. **Pre-slice navigation & deadlock expiry (JS, once per tick)**:
+   - Refresh `navigation` detours and `waitingStopAt` openings for active bodies.
+   - Sort `active` by `(departed, id)` and expire finished deadlock timers.
+3. **Optional deadlock edge query (0 calls on 99%+ of ticks; 1 call if stalled)**:
+   - Only when at least one driving body has `stalledTicks >= 2` (`roadStallTicks`):
+     write body inputs and call `computeDeadlockEdges(totalCount, activeCount)`
+     which runs slice-0 `approachingBody` + `yieldingBodies` + `nextSwept`
+     overlaps in Wasm and writes compact `[waiterIdx, blockerIdx]` pairs to
+     `outWaitPairs`.
+   - JS runs `resolveRoadDeadlocks` (preserving exact string-ID `seededHash`
+     tie-breaking) and re-sorts `active` by `(deadlockRank, departed, id)`.
+4. **Main 48-slice sweep (1 Wasm call per tick)**:
+   - Write active + stationary body inputs (~108 B per active body; ~2 KB for
+     18 vehicles) into the pre-mapped typed arrays.
+   - Call `stepBodies(totalCount, activeCount, slicesPerTick)`.
+   - Wasm executes all 48 slices (`yieldingBodies`, `approachingBody`,
+     `courseSweep`, `sweptEnvelopes`, `overlaps`, `stepRoadBackOff`) with zero
+     JS callbacks and zero JS heap allocations.
+5. **Post-slice commit (JS, once per tick)**:
+   - Copy final `at`, `progressSteps`, `waiting`, `motion` (applying detour
+     `reported()` mapping when `trip.navigation?.report` is present), and
+     `trail` (only when `outMoved[i] === 1`) back onto each active body.
+   - Update rider `TransitState` and arrival/stall bookkeeping identically to JS.
+
+### Future Phase Extensions (Phases 2 to 4)
+
+The same linear-memory module will grow additively without breaking Phase 1
+exports:
+
+- **Phase 2**: `FootSpace` spatial grid hash + `FootTraffic` 48-slice walker
+  sweeps inside sensing AOI bubbles.
+- **Phase 3**: Macroscopic link-node flow solver (CTM / BPR speed curves) and
+  Wasm SIMD (`v128`) batch updates for 100k+ unsensed group flows.
+- **Phase 4**: Event-driven `WakeQueue` + coarse mesoscopic link-exit queue
+  stepping inside Wasm so multi-hour jumps cross JS once per span.
+
+---
+
+## 6. Package Distribution (Browser and Node Without a User Build Step)
+
+Consumers installing `simfile` from npm never run AssemblyScript or compile
+Wasm:
+
+1. **Build step (`npm run build`)**:
+   - Runs `npm run build:wasm` before `tsc`.
+   - `scripts/build-wasm.ts` invokes `asc` to emit `dist/wasm/simfile-core.wasm`
+     and writes `src/wasm/embedded-binary.ts` containing the base64-encoded
+     bytes and SHA-256 hex digest of `dist/wasm/simfile-core.wasm` (compiled by
+     `tsc` into `dist/wasm/embedded-binary.js`).
+2. **npm package contents (`package.json`)**:
+   - `"files"` already ships `"dist"`, which includes `dist/wasm/simfile-core.wasm`
+     and `dist/wasm/*.js`.
+   - `"exports"` exposes `"./wasm/simfile-core.wasm": "./dist/wasm/simfile-core.wasm"`
+     so bundlers (Vite, esbuild, webpack) and Node callers can also resolve the
+     standalone `.wasm` asset directly.
+3. **Loading in Node and Browser**:
+   - **Standalone `.wasm` loading (recommended for streaming / Node CLI)**:
+     - `initWasmCore(source)` accepts `Uint8Array | ArrayBuffer | WebAssembly.Module | Response`
+       and caches the compiled `WebAssembly.Module` for all sessions.
+     - Node callers can read `dist/wasm/simfile-core.wasm` directly (verified in
+       `tools/verify-package-closure.ts` and unit tests).
+     - Browser apps and Web Workers can stream-compile via
+       `await initWasmCore(await fetch(wasmUrl))`.
+   - **Zero-config synchronous instantiation (while binary < 64 KB)**:
+     - Because `createBrowserWorld()` and `runSimfileTrace()` are synchronous
+       APIs, when `wasmCore: true` is passed without prior `initWasmCore()`,
+       `src/wasm/loader.ts` decodes the embedded bytes with a pure-JS base64
+       decoder (no `Buffer`, no `atob`, no `node:*` imports) and runs
+       `new WebAssembly.Module(bytes)` synchronously.
+     - The Phase 1 binary is ~12 KB, well below browser main-thread sync
+       limits and completely unrestricted inside Web Workers and Node.
+     - Once later phases grow the binary above 64 KB, inline embedding will be
+       removed; callers will pre-warm via `await initWasmCore(...)` and
+       uninitialized sync calls will cleanly fall back to JS.
+4. **Package closure verification**:
+   - `tools/verify-package-closure.ts` asserts `dist/wasm/simfile-core.wasm` is
+     present in the packed tarball and instantiates cleanly from an isolated
+     npm install.
+
+---
+
+## 7. Determinism Rules
+
+1. **Strict IEEE 754 `f64` arithmetic**:
+   - All spatial coordinates, progress fractions, angles, hull cross products,
+     and separating-axis tolerances use `f64` (never `f32`), matching JS
+     `Number`.
+   - Operations preserve JS evaluation order: `angle(a, b)` uses exact
+     `(b - a) % (2 * Math.PI)` wrapping; `hull(points)` uses deterministic
+     `(x, z)` sorting and `cross <= 0` popping; `overlaps` checks AABB bounds
+     followed by `separatingEdge(a, b)` then `separatingEdge(b, a)`.
+2. **Portable transcendental math (`cos`, `sin`, `hypot`)**:
+   - Wasm implements pure `f64` IEEE 754 `cos`, `sin` (fdlibm Payne-Hanek /
+     Cody-Waite range reduction + degree-13/14 minimax polynomials), and scaled
+     `hypot2`/`hypot3` inside `wasm/src/math.ts` so results do not vary across
+     OS libm implementations or browser engines.
+   - Note that published poses (`poseOnCourse`) use only algebraic `f64`
+     operations (`+`, `-`, `*`, `/`, and `angle`), never `sin`/`cos`/`hypot`;
+     trigonometric functions enter only geometric clearance inequalities with
+     explicit `0.001` m envelope padding and `1e-8` pose tolerances.
+   - Every 0.1/0.2 compatibility example (`small-town`, `apron`, `ants`, 500
+     ticks) and `clearance-world` / `clearance-deadlock` test suite is gated to
+     produce **byte-identical** `ledger.jsonl`, `report.json`, `telemetry.json`,
+     and `viewer-trace.json` under JS vs Wasm.
+3. **Replay-by-recording for future non-deterministic backends**:
+   - Small and CPU-simulated runs (JS and Wasm CPU) guarantee bit-identical
+     recomputation from `(source, seed, acts)`.
+   - Future large-scale GPU backends (WebGPU / CUDA `f32` parallel reductions)
+     may diverge in floating-point tie-breaking across GPU vendors. Per the
+     ecosystem replay-by-recording decision (`STUDY.md` Section 3), GPU runs
+     achieve exact replay from their recorded run artifacts (ledger + periodic
+     flow snapshots), never by assuming cross-GPU bit identity.
+
+---
+
+## 8. Opt-In Flag and Fallback Contract
+
+The Wasm core **defaults to off** in Phase 1:
+
+- **Runtime / Session API**: `RuntimeOptions.wasmCore?: boolean` (default `false`).
+- **Browser API (`simfile/browser`)**: `BrowserWorldOptions.wasmCore?: boolean`
+  (default `false`).
+- **CLI (`simfile run`)**: `--wasm-core` boolean flag or `SIMFILE_WASM_CORE=1`
+  environment variable (CLI flag takes precedence; defaults to `false`).
+
+Automatic fallback to JS (never throws on unavailable Wasm):
+
+1. Flag is `false` or omitted -> pure JS path, zero Wasm module instantiation.
+2. `typeof WebAssembly === "undefined"` or CSP blocks `WebAssembly.Module` ->
+   falls back to JS and records fallback status for diagnostics.
+3. ABI version mismatch or linear-memory allocation failure -> falls back to JS.
+4. Per-tick feature fallback (e.g. an active body carries a `PrivateFootParty`
+   `trip.foot` callback) -> runs JS `advanceBodies` for that tick only, keeping
+   `body.footprint` synchronized.
+
+Timer discipline:
+
+- Neither `src/wasm/`, `src/runtime/`, nor `src/browser/` implementation files
+  may call `setTimeout`, `setInterval`, `Date.now`, or `performance.now`.
+  Benchmarks and timing instrumentation live strictly in test/benchmark scripts.
