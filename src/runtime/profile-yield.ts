@@ -5,7 +5,7 @@ import type { FootJourney } from "./foot-journey.js";
 import { footSlices } from "./foot-walker.js";
 import { effectiveStopAt, type GuidedTrip } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
-import type { FlowSample, TransitState } from "./types.js";
+import type { TransitState } from "./types.js";
 
 export interface Passage { space: Envelope; heading: number }
 export interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
@@ -186,12 +186,14 @@ const collectTripClaims = (
     if (list) list.push(entry);
     else claims.set(node, [entry]);
   };
+  const waitingAtGate = trip.waitingStopAt !== undefined && trip.progressSteps >= trip.waitingStopAt - eps;
   const startIdx = Math.max(0, viaSegmentIndex(via, curP) - 1);
   for (let i = startIdx; i < via.length; i += 1) {
     const [gateP, node] = via[i]!;
     const fromNode = i > 0 ? via[i - 1]![1] : -1;
     const nodePose = world.nodes[node];
     if (!nodePose) continue;
+    if (waitingAtGate && gateP * trip.totalSteps >= trip.waitingStopAt! - eps) break;
     const dist = Math.hypot(at[0] - nodePose[0], at[2] - nodePose[2]);
     if (curP > eps && curP < 1 - eps && dist <= radius + 0.5 && Math.abs(at[1] - nodePose[1]) < (height + 1) / 2) {
       push(node, fromNode, true, gateP * trip.totalSteps);
@@ -213,6 +215,7 @@ interface LinkMover {
   readonly trip: GuidedTrip;
   readonly segStartP: number;
   readonly segSpanP: number;
+  readonly nextTo?: number;
   readonly posM: number;
   plannedNextPosM: number;
   readonly lenM: number;
@@ -236,6 +239,7 @@ const applyProfileLinkSpacing = (
     const curP = walk.trip.progressSteps / walk.trip.totalSteps;
     const idx = viaSegmentIndex(via, curP);
     const from = via[idx - 1]![1], to = via[idx]![1];
+    const nextTo = idx + 1 < via.length ? via[idx + 1]![1] : undefined;
     const info = world.linkInfo(from, to);
     if (!info) continue;
     const segStartP = via[idx - 1]![0], segEndP = via[idx]![0];
@@ -253,16 +257,27 @@ const applyProfileLinkSpacing = (
       byLink.set(key, bucket);
     }
     bucket.movers.push({
-      id: actor, trip: walk.trip, segStartP, segSpanP, posM, plannedNextPosM,
+      id: actor, trip: walk.trip, segStartP, segSpanP, ...(nextTo !== undefined && { nextTo }), posM, plannedNextPosM,
       lenM: profile?.size?.[0] ?? profile?.diameter ?? world.feet?.spacing ?? 0.65,
       atY: walk.pose.at?.[1] ?? 0, height: profile?.size?.[2] ?? 1.7,
       departed: transit.get(actor)?.departedAt ?? 0, priority: profile?.yieldPriority ?? 0
     });
   }
+  const clampBehind = (mover: LinkMover, limitPosM: number, linkLength: number): void => {
+    if (mover.plannedNextPosM <= limitPosM) return;
+    const clampedPosM = Math.max(mover.posM, limitPosM);
+    const stopP = mover.segStartP + (clampedPosM / linkLength) * mover.segSpanP;
+    const stopStep = Math.max(mover.trip.progressSteps, stopP * mover.trip.totalSteps);
+    if (mover.trip.yieldStopAt === undefined || stopStep < mover.trip.yieldStopAt) {
+      mover.trip.yieldStopAt = stopStep;
+    }
+    mover.plannedNextPosM = clampedPosM;
+  };
   for (const bucket of byLink.values()) {
-    if (bucket.movers.length < 2) continue;
     bucket.movers.sort((a, b) =>
       b.posM - a.posM || a.departed - b.departed || b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  for (const bucket of byLink.values()) {
     const placed: LinkMover[] = [];
     for (const mover of bucket.movers) {
       let seen = 0;
@@ -273,16 +288,20 @@ const applyProfileLinkSpacing = (
         if (seen === bucket.lanes) { ahead = placed[i]!; break; }
       }
       if (ahead) {
-        const minGap = (ahead.lenM + mover.lenM) * 0.5 + 0.5;
-        const maxPosM = ahead.plannedNextPosM - minGap;
-        if (mover.plannedNextPosM > maxPosM) {
-          const clampedPosM = Math.max(mover.posM, maxPosM);
-          const stopP = mover.segStartP + (clampedPosM / bucket.length) * mover.segSpanP;
-          const stopStep = Math.max(mover.trip.progressSteps, stopP * mover.trip.totalSteps);
-          if (mover.trip.yieldStopAt === undefined || stopStep < mover.trip.yieldStopAt) {
-            mover.trip.yieldStopAt = stopStep;
+        clampBehind(mover, ahead.plannedNextPosM - ((ahead.lenM + mover.lenM) * 0.5 + 0.5), bucket.length);
+      } else if (mover.nextTo !== undefined) {
+        const nextBucket = byLink.get(bucket.to * nodeCount + mover.nextTo);
+        if (nextBucket) {
+          let nextSeen = 0;
+          for (let i = nextBucket.movers.length - 1; i >= 0; i -= 1) {
+            const tail = nextBucket.movers[i]!;
+            if (!verticalOverlap(tail, mover)) continue;
+            nextSeen += 1;
+            if (nextSeen < nextBucket.lanes) continue;
+            const minGap = (tail.lenM + mover.lenM) * 0.5 + 0.5;
+            clampBehind(mover, bucket.length + tail.plannedNextPosM - minGap, bucket.length);
+            break;
           }
-          mover.plannedNextPosM = clampedPosM;
         }
       }
       placed.push(mover);
@@ -340,58 +359,4 @@ export const applySharedNodeYielding = (
     }
   }
   applyProfileLinkSpacing(world, walks, transit);
-};
-
-const sortedCounts = (counts: Map<string, number>): Record<string, number> =>
-  Object.fromEntries([...counts].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
-
-const bump = (counts: Map<string, number>, key: string): void => {
-  counts.set(key, (counts.get(key) ?? 0) + 1);
-};
-
-/** Computes per-profile and per-corridor flow counts across all active movers for one tick sample. */
-export const computeFlowSample = (
-  world: NavigationWorld | undefined,
-  walkByActor: ReadonlyMap<string, FootJourney>,
-  bodies: readonly YieldBodyView[],
-  transit: ReadonlyMap<string, TransitState>
-): FlowSample => {
-  const byProfile = new Map<string, number>();
-  const byCorridor = new Map<string, number>();
-  for (const [actor, state] of transit) {
-    const walk = walkByActor.get(actor);
-    const profile = state.profile ?? walk?.profile?.id ?? state.mode ?? "walk";
-    const corridor = walk?.currentCorridor() ?? state.service ?? state.route ?? `${state.from}>${state.to}`;
-    bump(byProfile, profile);
-    bump(byCorridor, corridor);
-  }
-  for (const body of bodies) {
-    if (body.riders.length > 0 || !body.profile) continue;
-    const corridor = world ? viaCorridor(world, body.trip.navigation?.via, body.trip.progressSteps / body.trip.totalSteps) : undefined;
-    bump(byProfile, body.profile);
-    if (corridor) bump(byCorridor, corridor);
-  }
-  return { byProfile: sortedCounts(byProfile), byCorridor: sortedCounts(byCorridor) };
-};
-
-/** Computes per-cohort, per-profile, and per-corridor crowd flow counts across all active cohort movers (coarse and full). */
-export const computeCrowdFlows = (
-  walkByActor: ReadonlyMap<string, FootJourney>,
-  transit: ReadonlyMap<string, TransitState>,
-  cohortOf: (actor: string) => string | undefined
-): { byCohort: Record<string, number>; byProfile: Record<string, number>; byCorridor: Record<string, number> } => {
-  const byCohort = new Map<string, number>();
-  const byProfile = new Map<string, number>();
-  const byCorridor = new Map<string, number>();
-  for (const [actor, state] of transit) {
-    const cohort = cohortOf(actor);
-    if (cohort === undefined) continue;
-    bump(byCohort, cohort);
-    const walk = walkByActor.get(actor);
-    const profile = state.profile ?? walk?.profile?.id ?? state.mode ?? "walk";
-    const corridor = walk?.currentCorridor() ?? state.service ?? state.route ?? `${state.from}>${state.to}`;
-    bump(byProfile, profile);
-    bump(byCorridor, corridor);
-  }
-  return { byCohort: sortedCounts(byCohort), byProfile: sortedCounts(byProfile), byCorridor: sortedCounts(byCorridor) };
 };

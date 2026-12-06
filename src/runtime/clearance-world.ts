@@ -11,9 +11,10 @@ import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, 
 import { courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
 import {
-  applySharedNodeYielding, approachingBody, computeCrowdFlows, computeFlowSample, fromStallCourse,
+  applySharedNodeYielding, approachingBody, fromStallCourse,
   yieldingBodies, type Forecast, type YieldBodyView
 } from "./profile-yield.js";
+import { computeCrowdFlows, computeFlowSample } from "./tick-sample.js";
 import type { BodySample, FlowSample, TransitState } from "./types.js";
 
 const slicesPerTick = footSlices;

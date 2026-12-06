@@ -161,5 +161,59 @@ places: { a: {}, b: {} }
     assert.throws(() => parseSimfileSource(`${v01Base}movement_profiles: { w: { speed: 1.4 } }\n`), /movement_profiles is a 0\.2 key/u);
     assert.throws(() => parseSimfileSource(`${v01Base}groups: { g: { members: [a, b] } }\n`), /groups is a 0\.2 key/u);
     assert.throws(() => parseSimfileSource(`${v01Base}navigation:\n  nodes: [[0,0,0,0],[10,0,0,0]]\n  links: [[0,1]]\n  openings: [{ node: 0, cycle_ticks: 4, open_ticks: 2 }]\n`), /navigation\.openings is a 0\.2 key/u);
+    assert.throws(() => parseSimfileSource(`simfile_version: "0.1"\nname: old\nclock: { seed: o, tick: 1s }\nplaces: { a: { rest_capacity: { foot: 2 } } }\n`), /places\.a\.rest_capacity is a 0\.2 key/u);
+  });
+
+  it("validates switch_to and places.rest_capacity references and initial occupancy", () => {
+    const valid = parseSimfileSource(`
+simfile_version: "0.2"
+name: switch-cap-ok
+clock: { seed: "x", tick: 1s }
+movement_profiles:
+  walker: { speed: 1.5, classes: [walkway], rest_classes: [office, bay] }
+  cruiser: { speed: 10, classes: [road], rest_classes: [bay], switch_to: [walker] }
+places:
+  lot: { at: 0, classes: [bay], rest_capacity: { cruiser: 1 } }
+  office: { at: 1, classes: [office] }
+presence: { ada: lot }
+access: { seeker: { senses: [sense:agenda, sense:here], affordances: [affordance:go] } }
+policies: { p: { kind: goal_seeker } }
+actors:
+  ada: { profile: cruiser, access: seeker, policy: p, goals: [{ at: office, not_before: "00:01" }] }
+navigation:
+  nodes: [[0, 0, 0, 0], [10, 0, 0, 0]]
+  links: [[0, 1, { classes: [walkway] }]]
+`);
+    assert.deepEqual(valid.simfile.movement_profiles?.cruiser?.switch_to, ["walker"]);
+    assert.deepEqual(valid.simfile.places.lot?.rest_capacity, { cruiser: 1 });
+
+    assert.throws(() => parseSimfileSource(`
+simfile_version: "0.2"
+name: self-switch
+clock: { seed: "x", tick: 1s }
+movement_profiles: { cruiser: { speed: 10, switch_to: [cruiser] } }
+places: { a: { at: 0 } }
+presence: { ada: a }
+navigation: { nodes: [[0, 0, 0, 0], [10, 0, 0, 0]], links: [[0, 1]] }
+`), /switch_to cannot name itself/u);
+
+    assert.throws(() => parseSimfileSource(`
+simfile_version: "0.2"
+name: bad-rest-cap-profile
+clock: { seed: "x", tick: 1s }
+places: { a: { rest_capacity: { ghost: 1 } } }
+presence: { ada: a }
+`), /unknown movement profile ghost/u);
+
+    assert.throws(() => parseSimfileSource(`
+simfile_version: "0.2"
+name: over-initial-cap
+clock: { seed: "x", tick: 1s }
+movement_profiles: { cruiser: { speed: 10 } }
+places: { lot: { at: 0, rest_capacity: { cruiser: 1 } } }
+presence: { ada: lot, ben: lot }
+actors: { ada: { profile: cruiser }, ben: { profile: cruiser } }
+navigation: { nodes: [[0, 0, 0, 0], [10, 0, 0, 0]], links: [[0, 1]] }
+`), /exceeding rest_capacity 1/u);
   });
 });

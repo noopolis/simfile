@@ -247,4 +247,130 @@ cohorts:
     assert.deepEqual(r1.events.map(stableStringify), r2.events.map(stableStringify));
     assert.deepEqual(r1.samples.map(stableStringify), r2.samples.map(stableStringify));
   });
+
+  it("splits lagging companions still in access under split: on_wait and holds under split: on_capacity", () => {
+    const worldWith = (split: "on_wait" | "on_capacity") => `
+simfile_version: "0.2"
+name: access-lag-${split}
+clock: { seed: "al-1", tick: 1s, sim_per_tick: 1s }
+places:
+  west: { at: 0 }
+  east: { at: 3 }
+presence:
+  fast: west
+  slow: west
+groups:
+  pair: { members: [fast, slow], leader: fast, split: ${split}, rejoin: at_destination }
+navigation:
+  nodes:
+    - [0, 0, 0, 0]
+    - [5, 0, 5, 0]
+    - [10, 0, 0, 0]
+    - [20, 0, 0, 0]
+  links:
+    - [0, 2]
+    - [0, 1]
+    - [1, 2]
+    - [2, 3]
+    - [3, 2]
+  openings:
+    - node: 1
+      cycle_ticks: 12
+      open_ticks: 4
+      offset_ticks: 5
+services:
+  loop:
+    mode: shuttle
+    capacity: 4
+    stops:
+      - { id: s1, dwell_ticks: 8, travel_ticks: 2, path: [[0, 10, 0, 0, 0], [1, 20, 0, 0, 0]] }
+      - { id: s2, dwell_ticks: 2, travel_ticks: 2, path: [[0, 20, 0, 0, 0], [1, 10, 0, 0, 0]] }
+bodies:
+  bus_1: { service: { line: loop, start: s1 }, at: [10, 0, 0, 0], size: [4, 2, 2] }
+routes:
+  ride_east:
+    from: west
+    to: east
+    direction: one_way
+    travel_ticks: 6
+    ride:
+      line: loop
+      board: s1
+      alight: s2
+      access_ticks: 2
+      exit_ticks: 1
+      access:
+        via: [[0, 0], [1, 2]]
+        by_agent:
+          fast: { via: [[0, 0], [1, 2]] }
+          slow: { via: [[0, 0], [0.4, 1], [1, 2]] }
+rules:
+  depart:
+    when: { event: clock.sync }
+    fire: once
+    do:
+      - { action: move, agent: fast, to: east, route: ride_east }
+`;
+    const waitTrace = runSimfileTrace(parseSimfileSource(worldWith("on_wait")).simfile, { runId: "al-w", seed: "al-1", ticks: 25 });
+    const waitSplit = waitTrace.events.find((e) => e.kind === "group.split" && e.actor === "slow");
+    assert.ok(waitSplit, "under split: on_wait, boarding ready member splits off lagging companion still in access");
+    assert.equal((waitSplit.payload as { reason: string }).reason, "wait");
+    const fastBoard = waitTrace.events.find((e) => e.kind === "service.boarded" && e.actor === "fast");
+    const slowBoard = waitTrace.events.find((e) => e.kind === "service.boarded" && e.actor === "slow");
+    assert.ok(fastBoard && slowBoard);
+    assert.ok((fastBoard.payload as { tick: number }).tick < (slowBoard.payload as { tick: number }).tick,
+      "ready member boards ahead of split lagging member under on_wait");
+
+    const capTrace = runSimfileTrace(parseSimfileSource(worldWith("on_capacity")).simfile, { runId: "al-c", seed: "al-1", ticks: 25 });
+    assert.equal(capTrace.events.filter((e) => e.kind === "group.split").length, 0,
+      "under split: on_capacity, ready member waits for companion in access with no silent split");
+    const capFast = capTrace.events.find((e) => e.kind === "service.boarded" && e.actor === "fast");
+    const capSlow = capTrace.events.find((e) => e.kind === "service.boarded" && e.actor === "slow");
+    assert.ok(capFast && capSlow);
+    assert.equal((capFast.payload as { tick: number }).tick, (capSlow.payload as { tick: number }).tick,
+      "both board together once lagging companion reaches stop under on_capacity");
+  });
+
+  it("splits out a linked companion lacking a route to destination instead of blocking the whole party", () => {
+    const { simfile } = parseSimfileSource(`
+simfile_version: "0.2"
+name: mixed-group-route
+clock: { seed: "mgr-1", tick: 1s, sim_per_tick: 1s }
+movement_profiles:
+  tug: { speed: 5, size: [4, 2, 2], classes: [service_lane, hub], rest_classes: [bay, hub] }
+  foot: { speed: 1.5, size: [0.65, 0.65, 1.7], classes: [hub], rest_classes: [hub] }
+places:
+  apron: { at: 0, classes: [hub] }
+  depot: { at: 1, classes: [bay] }
+presence:
+  ada: apron
+  ben: apron
+actors:
+  ada: { profile: tug }
+  ben: { profile: foot }
+groups:
+  crew: { members: [ada, ben], leader: ada, split: never, rejoin: at_destination }
+navigation:
+  nodes:
+    - [0, 0, 0, 0]
+    - [20, 0, 0, 0]
+  links:
+    - [0, 1, { classes: [service_lane] }]
+    - [1, 0, { classes: [service_lane] }]
+rules:
+  go:
+    when: { event: clock.sync }
+    fire: once
+    do:
+      - { action: move, agent: ada, to: depot }
+`);
+    const trace = runSimfileTrace(simfile, { runId: "mgr", seed: "mgr-1", ticks: 10 });
+    const split = trace.events.find((e) => e.kind === "group.split" && e.actor === "ben");
+    assert.ok(split, "companion without route is split out with group.split");
+    assert.equal((split.payload as { reason: string }).reason, "no_route");
+    assert.ok(trace.events.some((e) => e.kind === "presence.arrived" && e.actor === "ada" && e.target === "depot"),
+      "leader still departs and reaches depot");
+    assert.equal(trace.events.some((e) => e.kind === "presence.left" && e.actor === "ben"), false,
+      "split companion remains at origin");
+  });
 });

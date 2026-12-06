@@ -3,7 +3,7 @@ import type { ActorObservations, AgendaEntry, AgendaObservation, HereObservation
 
 /** What holds a traveller, if anything: a crowd, a closure, a full place or a vehicle not yet come. */
 export const holdOf = (state: TransitState): string | undefined =>
-  state.navigation === "blocked" || state.navigation === "crowded" || state.navigation === "waiting" ? state.navigation
+  state.navigation === "blocked" || state.navigation === "crowded" || state.navigation === "waiting" || state.navigation === "full" ? state.navigation
     : state.awaitingPlace ? "awaiting_place"
       : state.awaitingEntry ? "awaiting_entry"
         : state.stage === "waiting" ? state.full ? "full" : "waiting" : undefined;
