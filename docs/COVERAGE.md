@@ -6,7 +6,7 @@ This matrix uses seven audit buckets. In `docs/DESIGN.md`, telemetry and markers
 
 | Subject | Claim | Spec | Status | Evidence |
 |---|---|---|---|---|
-| top-level · `simfile_version` | Top-level `simfile_version` is structurally validated as `"0.1"`. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/model.ts` |
+| top-level · `simfile_version` | Top-level `simfile_version` is structurally validated as `"0.2"`, or `"0.1"`, which is lowered to 0.2 as it is read. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/model.ts` |
 | top-level · `name` | Top-level `name` is structurally validated as a Simfile identifier. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
 | top-level · `spawnfile` | Top-level `spawnfile` is parsed as an optional source pointer. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/model.ts` |
 | top-level · `clock` | Top-level `clock` is structurally parsed and required. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
@@ -54,3 +54,6 @@ This matrix uses seven audit buckets. In `docs/DESIGN.md`, telemetry and markers
 | authoring · `cohorts` | Cohort members are drawn from their index alone (prefix stability), unknown policy parameters are refused, and `examples/small-town`'s cohort runs the same in any record order and in the browser as the CLI records it. | `docs/GOALS_AND_TRIPS.md#built-slice-5` | `implemented` | `src/runtime/cohorts.test.ts` |
 | authoring · `cohorts` | `world` is byte-identical under `trip_detail: crowd` and `everyone`, written streams have no seq gap, rules and probes give the same verdicts, and a withheld stream is declared with a digest its recompute must match. | `docs/GOALS_AND_TRIPS.md#ledger-detail` | `implemented` | `src/runtime/run-streams.test.ts` |
 | authoring · `cohorts` | 5,000 members live a full day in `simfile/browser` within a per-tick and memory budget, from a Simfile under 8 kB. | `docs/GOALS_AND_TRIPS.md#built-slice-5` | `implemented` | `src/browser/cohortBenchmark.test.ts` |
+| authoring · `access` | Every sense and affordance is held in one place, on an actor or a cohort or in a named `access` set it adds to; the goal engine and the world server both read it there, and `world.grants` and holder `grants` are refused in 0.2. | `CHANGELOG.md#one-permission-place` | `implemented` | `src/schema/access.test.ts` |
+| authoring · `access` | `examples/ants` forages with a cohort, goals, places and a map alone, and runs the same in the browser as natively. | `CHANGELOG.md#simfile-02` | `implemented` | `src/browser/antsExample.test.ts` |
+| authoring · `migrate` | Every 0.1 fixture reads with exactly the grants it wrote, migrates to 0.2 that reads back the same and migrates once, and runs to the same events and samples; `simfile migrate` then `run` gives the same bytes as running the 0.1 file. | `CHANGELOG.md#how-01-reads-as-02` | `implemented` | `src/schema/version.test.ts` |

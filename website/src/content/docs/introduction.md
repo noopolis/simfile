@@ -7,15 +7,15 @@ Simfile is a file format and an engine for worlds. You write a world in one file
 
 A world can stand on its own. The [live world on the front page](/) is a pure-YAML Simfile, [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town), stepped in your browser by the same engine the CLI uses.
 
-Anything in a world can sense and act. The world's `grants` give each participant an entity, the senses it may read and the affordances it may use, so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
+Anything in a world can sense and act. Each actor holds, in one place, the senses it may read and the affordances it may use (written out, or named from a shared `access` set), so it sees only what its senses give it. A participant can be an observer program, such as the ants, cells, flocks and evolved circuits Assembly writes in Observerfile (sense, store, compute, act); a mechanical body; or a [Spawnfile](https://spawnfile.com) team of AI agents. A Spawnfile team's rooms take posts from the world like any participant's, but the world never schedules, invokes or scripts an agent. The mechanics still repeat exactly; the agents' decisions are recorded with the run, not repeated.
 
 <pre class="mermaid">
 flowchart TB
   clock["clock: next tick"] --> generators["generators<br>in id order"]
   generators --> variables["variables<br>measured, then derived"]
   variables --> rules["rules<br>in id order"]
-  rules --> senses["senses<br>each participant reads<br>only what its grants allow"]
-  senses --> acts["acts<br>granted affordances"]
+  rules --> senses["senses<br>each actor reads<br>only what it holds"]
+  senses --> acts["acts<br>affordances it holds"]
   acts -- "land at the next tick" --> clock
 </pre>
 
@@ -43,6 +43,7 @@ and the explicit composed compatibility gate.
 ## Examples
 
 - [`examples/small-town`](https://github.com/noopolis/simfile/tree/main/examples/small-town): forty residents drawn from one cohort, four named people, a market, a park and two trams on a ring line, in pure YAML. It runs locally and in a web page.
+- [`examples/ants`](https://github.com/noopolis/simfile/tree/main/examples/ants): sixty desert ants foraging from one nest, in the same pure-YAML language with no town in it.
 - [`examples/jungian-dialogue`](https://github.com/noopolis/simfile/tree/main/examples/jungian-dialogue): two agents in one room, composed through Spawnfile, with sealed evidence and the run-replay viewer.
 - [Does a secret spread?](/guides/memetics/): one experiment with real agents, what it showed, and the control it still lacks.
 

@@ -31,7 +31,8 @@ The residents are one cohort: `count: 40`, and each member (`residents.0` to
 speed, margin and start time. No member is written in the file. Members and
 two named people (`dee` and `hal`) commute from goals, not rules: each holds a
 place and a time and its `goal_seeker` policy leaves when its estimate says,
-preferring the tram. `ana` and `jo` move by rules, as story beats.
+preferring the tram. What they may sense and do is written once, as the
+`commuter` access set, and named by the cohort and both people. `ana` and `jo` move by rules, as story beats.
 
 Walkers here keep bodily spacing and named people walk among the residents,
 so the ledger records every resident's walk (`navigation.trip_detail`

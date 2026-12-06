@@ -24,7 +24,7 @@ Read it like the world it describes.
 `autonomous-office-sim/Simfile`
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: office-world
 ```
 
@@ -272,7 +272,7 @@ is a containment probe that never sleeps. Judgment lives above, as agents readin
 the record.
 
 ```yaml
-simfile_version: "0.1"
+simfile_version: "0.2"
 name: tiny-world
 
 clock:

@@ -8,6 +8,9 @@ those modules, and format output.
 
 `index.ts` only dispatches; `cliShared.ts`, `validateCommand.ts`, and
 `runCommand.ts` own shared formatting and the validate/run command routes.
+`migrateCommand.ts` reads a file, calls `migrateSimfileSource`
+(`src/schema/version.ts`), and writes the 0.2 text back, or with `--check`
+exits 1 while the file still declares 0.1.
 `recover.ts` is the thin public restart route for durable composed journals and
 reconstructs its provider from the versioned bootstrap capsule.
 

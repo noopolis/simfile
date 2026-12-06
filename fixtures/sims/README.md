@@ -21,3 +21,9 @@ Experimental simulations belong on a feature branch until they have a bounded
 contract, an automated test, and a documented reason to remain in the reference
 repository. Model-specific copies and captured experiments are not reference
 fixtures.
+
+Every Simfile under `fixtures/` (these, `../maps/` and `../e2e/`) stays at
+`simfile_version: "0.1"` on purpose. Together they are the 0.1 compatibility
+corpus: `src/schema/version.test.ts` reads each one as 0.2, migrates it with
+`simfile migrate`, and checks that both read and run the same. New worlds and
+the examples are written in 0.2.
