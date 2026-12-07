@@ -35,7 +35,7 @@ export interface FlowBuild {
   readonly nodes: readonly FlowNode[];
   readonly links: readonly FlowLink[];
   /** People who share one route, already outdoors. */
-  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean; departTick?: number; startedMetres?: number }[];
+  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean; departTick?: number; startedMetres?: number; fromPlace?: string; toPlace?: string; chain?: string; seq?: number }[];
 }
 
 interface Packet {
@@ -53,11 +53,17 @@ interface Packet {
   loop: boolean;
   /** Sim tick when this slice leaves. Earlier ticks it is indoors. */
   departTick: number;
+  fromPlace?: string;
+  toPlace?: string;
+  chain?: string;
+  seq?: number;
 }
 
 export interface FlowTick {
   readonly loads: Readonly<Record<string, number>>;
   readonly travelling: number;
+  /** People standing at a place: not yet left, or arrived and not yet on a later leg. */
+  readonly at: Readonly<Record<string, number>>;
   readonly queue: number;
   readonly crossingTicks: number;
 }
@@ -104,7 +110,8 @@ export class GroupFlows {
       this.packets.push({
         id: spec.id, count: spec.count, route: [...spec.route], linkIndex: 0, offset: 0,
         speed: spec.speed, spacing: spec.spacing, sensed: undefined, loop: spec.loop === true,
-        departTick: spec.departTick ?? 0
+        departTick: spec.departTick ?? 0, fromPlace: spec.fromPlace, toPlace: spec.toPlace,
+        chain: spec.chain, seq: spec.seq,
       });
       if ((spec.startedMetres ?? 0) > 0) this.place(this.packets[this.packets.length - 1]!, spec.startedMetres ?? 0);
       this.targetCross += spec.count;
@@ -152,7 +159,31 @@ export class GroupFlows {
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;
-    return { loads, travelling, queue, crossingTicks: this.crossingTicks };
+    return { loads, travelling, at: this.standing(tick), queue, crossingTicks: this.crossingTicks };
+  }
+
+  /** One place per chain: the latest leg that has left, or the first leg's origin when none has. */
+  private standing(tick: number): Record<string, number> {
+    const chosen = new Map<string, { seq: number; started: boolean; place?: string; count: number }>();
+    for (const packet of this.packets) {
+      if (!packet.fromPlace && !packet.toPlace) continue;
+      const chain = packet.chain ?? packet.id;
+      const seq = packet.seq ?? 0;
+      const started = tick >= packet.departTick;
+      const arrived = packet.linkIndex >= packet.route.length - 1;
+      const place = !started ? packet.fromPlace : arrived ? packet.toPlace : undefined;
+      const prev = chosen.get(chain);
+      const take = !prev
+        || (started && (!prev.started || seq >= prev.seq))
+        || (!started && !prev.started && seq < prev.seq);
+      if (take) chosen.set(chain, { seq, started, place, count: packet.count });
+    }
+    const at: Record<string, number> = {};
+    for (const { place, count } of chosen.values()) {
+      if (!place || count <= 0) continue;
+      at[place] = (at[place] ?? 0) + count;
+    }
+    return at;
   }
 
   private place(packet: Packet, metres: number): void {
@@ -258,8 +289,34 @@ export const linkBetween = (from: FlowNode, to: FlowNode, indexFrom: number, ind
   return { from: indexFrom, to: indexTo, corridor, length, capacity: Math.max(4, length / Math.max(0.5, spacing)) };
 };
 
-/** The world asked for group flows, so cohort members stay counts. */
 export const usesGroupFlows = (simfile: Pick<Simfile, "navigation">): boolean => simfile.navigation?.flow_groups === true;
+
+const RIDER_SAMPLE = 16, SERVICE_MODE = new Set(["bus", "subway", "train", "tram", "ferry"]);
+
+export const flowRiderIds = (
+  simfile: Pick<Simfile, "cohorts" | "policies">,
+  members: { cohortOf(id: string): string | undefined; ids(): Iterable<string> }
+): string[] => {
+  const byCohort = new Map<string, string[]>();
+  const planners = new Set<string>();
+  for (const id of members.ids()) {
+    const cohortId = members.cohortOf(id);
+    const policy = cohortId ? simfile.policies?.[simfile.cohorts?.[cohortId]?.policy ?? ""] : undefined;
+    const rides = !!policy?.modes && Object.entries(policy.modes).some(([mode, weight]) => SERVICE_MODE.has(mode) && weight > 0);
+    if (!cohortId || !rides) continue;
+    if (policy?.estimate === "planner") planners.add(cohortId);
+    const list = byCohort.get(cohortId);
+    if (list) list.push(id);
+    else byCohort.set(cohortId, [id]);
+  }
+  const picked: string[] = [];
+  for (const [cohortId, list] of byCohort) {
+    if (planners.size > 0 && !planners.has(cohortId)) continue;
+    const n = Math.min(RIDER_SAMPLE, list.length);
+    for (let i = 0; i < n; i += 1) picked.push(list[Math.min(list.length - 1, Math.floor(((i + 0.5) * list.length) / n))]!);
+  }
+  return picked;
+};
 
 const firstPlace = (places: string[] | Record<string, number> | undefined): string | undefined => {
   if (!places) return undefined;

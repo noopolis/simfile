@@ -8,7 +8,7 @@ import { dayOf } from "./goal-time.js";
 import type { CohortMembers } from "./cohort-members.js";
 import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js";
 import { DERIVED_WALK, freezeClone, type ActorObservations, type GoAct, type GoInput, type GoRefusal, type Situation } from "./goal-types.js";
-import { usesGroupFlows } from "./group-flows.js";
+import { flowRiderIds, usesGroupFlows } from "./group-flows.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
 import type { LinkedGroups } from "./linked-groups.js";
@@ -64,14 +64,14 @@ export class GoalEngine {
     this.named = namedActors(simfile, planners);
     for (const actor of this.named) this.actors.set(actor.id, actor);
     let ordinal = Object.keys(simfile.actors ?? {}).length;
-    for (const id of usesGroupFlows(simfile) ? [] : members?.ids() ?? []) {
+    const memberIds = usesGroupFlows(simfile) && members ? flowRiderIds(simfile, members) : members?.ids() ?? [];
+    for (const id of memberIds) {
       const actor = memberActor(simfile, members!, planners, id, ordinal++);
       this.actors.set(id, actor);
       this.crowd.push(actor);
       let restSet = this.resting.get(actor.resting!);
       if (!restSet) { restSet = new Set(); this.resting.set(actor.resting!, restSet); }
       restSet.add(actor.id);
-      // Every member first decides at the end of tick 0, like a named actor.
       this.queue.schedule(actor, 0);
       if (actor.planner) {
         const entry = this.wired.get(actor.planner.id) ?? { actors: [] };

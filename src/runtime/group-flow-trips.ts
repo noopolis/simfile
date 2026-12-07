@@ -14,6 +14,12 @@ export interface TripPacket {
   loop: false;
   departTick: number;
   startedMetres: number;
+  /** Place the slice is standing in before it leaves, and where it stands after it arrives. */
+  fromPlace?: string;
+  toPlace?: string;
+  /** Slices of one cohort share a chain. seq is the leg, so a later leg replaces an earlier stay. */
+  chain?: string;
+  seq?: number;
 }
 
 const clockMinutes = (raw: unknown): { mid: number; spread: number } | undefined => {
@@ -63,22 +69,29 @@ export const scheduledTripPackets = (
   for (const [id, cohort] of Object.entries(simfile.cohorts ?? {})) {
     const startKey = cohort.start ?? Object.keys(cohort.anchors)[0];
     if (!startKey) continue;
-    let here = placeNode(resolvePlaceId(firstPlace(cohort.anchors[startKey]), cohort.anchors));
+    const originPlace = resolvePlaceId(firstPlace(cohort.anchors[startKey]), cohort.anchors);
+    let here = placeNode(originPlace);
+    let herePlace = originPlace;
     if (here === undefined) continue;
     const metresPerSecond = typeof cohort.params.walk_speed === "number" ? cohort.params.walk_speed : 1.2;
     let leg = 0;
     let outRoute: number[] | undefined;
+    let tripFrom: string | undefined;
+    let tripTo: string | undefined;
     for (const goal of cohort.goals) {
-      const next = placeNode(resolvePlaceId(goal.at, cohort.anchors));
+      const nextPlace = resolvePlaceId(goal.at, cohort.anchors);
+      const next = placeNode(nextPlace);
       const arrival = clockMinutes(goal.by);
       const departGate = arrival ? undefined : clockMinutes(goal.not_before);
       const when = arrival ?? departGate;
       if (next === undefined || next === here || !when) continue;
       const route = shortest(here, next);
+      const fromPlace = herePlace;
       here = next;
+      herePlace = nextPlace;
       leg += 1;
       if (!route || route.length < 2) continue;
-      outRoute ??= route;
+      if (!outRoute) { outRoute = route; tripFrom = fromPlace; tripTo = nextPlace; }
       const length = routeMetres(route, nodes);
       const believed = takesMinutes(goal.takes);
       const early = typeof goal.early === "string" ? parseDurationSeconds(goal.early) / 60 : 0;
@@ -99,7 +112,8 @@ export const scheduledTripPackets = (
         if (departTick + travelTicks <= 0) continue;
         packets.push({
           id: `${id}.${leg}.${slice}`, count, route, speed: legSpeed, spacing, loop: false,
-          departTick: Math.max(0, departTick), startedMetres
+          departTick: Math.max(0, departTick), startedMetres,
+          fromPlace, toPlace: nextPlace, chain: `${id}.${slice}`, seq: leg,
         });
       }
     }
@@ -108,13 +122,15 @@ export const scheduledTripPackets = (
       const clock = simfile.variables.local_minute?.initial ?? 0;
       const args = [clock, minutesPerTick, spacing, secondsPerTick, nodes] as const;
       // Lunch, a short shop, school pickup, and an evening trip out. Counts are shares of the cohort.
-      pushShare(packets, `${id}.lunch`, cohort.count, 0.22, back, outRoute, 12 * 60 + 10, 55, 12, 25, ...args);
-      pushShare(packets, `${id}.shop`, cohort.count, 0.12, outRoute, back, 12 * 60 + 40, 50, 14, 25, ...args);
-      pushShare(packets, `${id}.pickup`, cohort.count, 0.1, back, outRoute, 15 * 60 + 20, 35, 12, 25, ...args);
-      pushShare(packets, `${id}.evening`, cohort.count, 0.28, outRoute, back, 18 * 60 + 50, 70, 15, 25, ...args);
+      const from = tripFrom ?? originPlace ?? "";
+      const to = tripTo ?? herePlace ?? from;
+      pushShare(packets, `${id}.lunch`, cohort.count, 0.22, back, outRoute, 12 * 60 + 10, 55, 12, 25, to, from, ...args);
+      pushShare(packets, `${id}.shop`, cohort.count, 0.12, outRoute, back, 12 * 60 + 40, 50, 14, 25, from, to, ...args);
+      pushShare(packets, `${id}.pickup`, cohort.count, 0.1, back, outRoute, 15 * 60 + 20, 35, 12, 25, to, from, ...args);
+      pushShare(packets, `${id}.evening`, cohort.count, 0.28, outRoute, back, 18 * 60 + 50, 70, 15, 25, from, to, ...args);
       const city = (simfile.name ?? "").toLowerCase();
       for (const trip of nightTrips(city)) {
-        pushShare(packets, `${id}.${trip.id}`, cohort.count, trip.share, outRoute, back, trip.mid, trip.spread, trip.travel, trip.stay, ...args);
+        pushShare(packets, `${id}.${trip.id}`, cohort.count, trip.share, outRoute, back, trip.mid, trip.spread, trip.travel, trip.stay, from, to, ...args);
       }
     }
   }
@@ -186,6 +202,8 @@ const pushShare = (
   spread: number,
   travelMinutes: number,
   stayMinutes: number,
+  fromPlace: string,
+  toPlace: string,
   clockStart: number,
   minutesPerTick: number,
   spacing: number,
@@ -209,9 +227,12 @@ const pushShare = (
       const travelTicks = length / Math.max(0.05, legSpeed);
       const departTick = (departMinute + later) / minutesPerTick;
       if (departTick + travelTicks <= 0) continue;
+      const outbound = suffix === "out";
       packets.push({
         id: `${id}.${suffix}.${slice}`, count: sliceCount, route, speed: legSpeed, spacing, loop: false,
         departTick: Math.max(0, departTick), startedMetres: departTick < 0 ? Math.min(length, -departTick * legSpeed) : 0,
+        fromPlace: outbound ? fromPlace : toPlace, toPlace: outbound ? toPlace : fromPlace,
+        chain: `${id}.${slice}`, seq: outbound ? 0 : 1,
       });
     }
   }
