@@ -9,6 +9,9 @@ import { compileRuntime } from "./trace-compile.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { createSimfileTraceSession } from "./trace-session.js";
 import type { TransitState } from "./types.js";
+import { poseOnCourse } from "../kernel/course.js";
+
+const COHESION = 3.5;
 
 describe("coarse-to-full handoff and invariants", () => {
   it("materializes overlapping bodies with trailing backoff, preserving departure order without overlaps", () => {
@@ -116,6 +119,55 @@ groups:
     // Stepping in full immediately after handoff must not trigger a spurious group.split.
     clearance.advance(5, transit, 25, presence);
     assert.equal(groups.transitions.length, 0, "no spurious group.split after handoff");
+  });
+
+  it("keeps every pair of a linked group within cohesion, not only each member near its leader", () => {
+    // A street of short links, so a coarse walk's place along it is fine-grained.
+    const nodes = Array.from({ length: 41 }, (_, i) => i);
+    const { simfile } = parseSimfileSource(`
+simfile_version: "0.2"
+name: handoff-spread
+clock: { seed: hs-1, tick: 1s, sim_per_tick: 5s }
+places:
+  home: { at: p0 }
+  work: { at: p40 }
+map:
+  points: { POINTS }
+  ways: [{ chain: "CHAIN", width: 4 }]
+movement: { walk_speed: 1.5 }
+navigation:
+  foot_spacing: 0.65
+presence: { ada: home, ben: home, cy: home }
+groups:
+  trio: { members: [ada, ben, cy], leader: ben, cohesion: COHESION, split: on_wait, rejoin: at_destination }
+`.replace("COHESION", String(COHESION)).replace("POINTS", nodes.map(i => `p${i}: [${2 * i}, 0]`).join(", "))
+      .replace("CHAIN", nodes.map(i => `p${i}`).join(" - ")));
+    const runtime = compileRuntime(simfile);
+    const clearance = runtime.clearance!;
+    const groups = new LinkedGroups(simfile);
+    clearance.groups = groups;
+    const transit = new Map<string, TransitState>();
+    clearance.enterCoarse(0, transit);
+    const walks = clearance.startWalk({ via: nodes.map(i => [i / 40, i]) }, false, 20, ["ada", "ben", "cy"]);
+    for (const [actor, walk] of walks) {
+      transit.set(actor, { agent: actor, from: "home", to: "work", group: "trio", arrivalTick: 20, progress: 0 });
+      clearance.trackCoarseWalk(walk, [actor], 0, transit);
+    }
+    // At 7.5 a tick, Ben falls a third of a tick behind Ada and Cy a third behind Ben: each near Ben, the two apart.
+    clearance.coarseMovement!.applyDelay("ben", 1 / 3, 0, transit);
+    clearance.coarseMovement!.applyDelay("cy", 2 / 3, 0, transit);
+    for (let tick = 1; tick <= 4; tick += 1) clearance.advanceCoarse(tick, transit);
+    clearance.syncCoarse(5, transit);
+    const at = (actor: string) => {
+      const walk = clearance.walkByActor.get(actor)!;
+      return poseOnCourse(walk.trip.path, walk.trip.progressSteps / Math.max(1, walk.trip.totalSteps));
+    };
+    const gap = (a: string, b: string) => Math.hypot(at(a)[0] - at(b)[0], at(a)[2] - at(b)[2]);
+    assert.ok(gap("ada", "ben") < COHESION * 0.8 && gap("cy", "ben") < COHESION * 0.8 && gap("ada", "cy") > COHESION,
+      `the trio spreads around its leader (${gap("ada", "ben").toFixed(2)}, ${gap("cy", "ben").toFixed(2)}, ${gap("ada", "cy").toFixed(2)})`);
+
+    const verification = handoffCoarseToFull({ tick: 5, simfile, clearance, presence: {}, transit, groups });
+    assert.deepEqual(verification.violations, []);
   });
 
   it("preserves FIFO stop wait-queue boarding order across full, coarse, coarse->full, and coarse->full->coarse", () => {
