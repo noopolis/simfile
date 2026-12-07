@@ -64,6 +64,7 @@ export class NavigationWorld {
   private readonly profilePaths = new Map<string, Int32Array>();
   private readonly openingsBySection = new Map<string, NavigationOpening[]>();
   private readonly openingsByNode = new Map<number, NavigationOpening[]>();
+  private readonly routeOpenings = new WeakMap<NavigationGates, { progress: number; openings: NavigationOpening[] }[]>();
   readonly hasOpenings: boolean;
 
   constructor(spec: NavigationSpec, maxProfileDiameter = 0) {
@@ -218,16 +219,23 @@ export class NavigationWorld {
     return phase < opening.open_ticks;
   }
 
-  private nodeOpeningClosed(node: number, tick: number, moverClasses?: ReadonlySet<string>): boolean {
-    const list = this.openingsByNode.get(node);
-    if (!list) return false;
-    return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
-  }
-
-  private sectionOpeningClosed(section: string, tick: number, moverClasses?: ReadonlySet<string>): boolean {
-    const list = this.openingsBySection.get(section);
-    if (!list) return false;
-    return list.some((opening) => this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick));
+  // These gates depend only on the route and topology. Timed phases and
+  // mover class filters are still evaluated on every call.
+  private openingsAlong(via: NavigationGates) {
+    let gates = this.routeOpenings.get(via);
+    if (gates) return gates;
+    gates = [];
+    let previousSection: string | undefined;
+    for (let i = 0; i + 1 < via.length; i++) {
+      const [progress, node] = via[i]!;
+      const section = this.outgoing[node]?.get(via[i + 1]![1])?.section;
+      const nodeOpenings = this.openingsByNode.get(node);
+      const sectionOpenings = section !== undefined && section !== previousSection ? this.openingsBySection.get(section) : undefined;
+      if (nodeOpenings || sectionOpenings) gates.push({ progress, openings: [...nodeOpenings ?? [], ...sectionOpenings ?? []] });
+      previousSection = section;
+    }
+    this.routeOpenings.set(via, gates);
+    return gates;
   }
 
   /**
@@ -238,21 +246,11 @@ export class NavigationWorld {
   openingStopStep(via: NavigationGates, progressSteps: number, totalSteps: number, tick: number, moverClasses?: ReadonlySet<string>): number | undefined {
     if (!this.hasOpenings || via.length < 2) return undefined;
     const current = progressSteps / totalSteps;
-    const eps = 1e-11;
-    for (let i = 0; i < via.length; i++) {
-      const [gateProgress, node] = via[i]!;
-      if (gateProgress < current - eps) continue;
-      if (i < via.length - 1 && this.nodeOpeningClosed(node, tick, moverClasses)) {
-        return Math.max(progressSteps, gateProgress * totalSteps);
-      }
-      if (i + 1 < via.length) {
-        const nextNode = via[i + 1]![1];
-        const prevSection = i > 0 ? this.outgoing[via[i - 1]![1]]?.get(node)?.section : undefined;
-        const link = this.outgoing[node]?.get(nextNode);
-        if (link?.section && link.section !== prevSection && this.sectionOpeningClosed(link.section, tick, moverClasses)) {
-          return Math.max(progressSteps, gateProgress * totalSteps);
-        }
-      }
+    for (const { progress, openings } of this.openingsAlong(via)) {
+      if (progress < current - 1e-11) continue;
+      for (const opening of openings)
+        if (this.openingApplies(opening, moverClasses) && !this.openingOpenAt(opening, tick))
+          return Math.max(progressSteps, progress * totalSteps);
     }
     return undefined;
   }
