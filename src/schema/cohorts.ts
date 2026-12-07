@@ -8,7 +8,7 @@ import { simfileIdentifierSchema } from "./identifier.js";
 import { cohortGroupSizeSchema, groupRejoinSchema, groupSplitSchema, PROFILE_SPEED_BOUNDS } from "./profiles.js";
 
 /** Largest cohort: members are expanded from a seed, so the count costs no source bytes. */
-export const COHORT_MAX_COUNT = 100_000;
+export const COHORT_MAX_COUNT = 1_000_000;
 
 const seconds = (value: string): number => parseDurationSeconds(value);
 const clockSeconds = (value: string): number => {
