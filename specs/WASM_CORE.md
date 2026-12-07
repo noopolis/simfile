@@ -118,12 +118,16 @@ offsets returned by Wasm export getters and refreshes views only if
 1. **Path Arena (persistent across ticks)**:
    - Flat `f64` array storing `[progress, x, y, z, heading]` (5 doubles = 40 B
      per station) for each registered `ClearanceCourse`.
-   - JS maintains a `WeakMap<ClearanceCourse, { offset, count }>` so each
-     course is copied into Wasm linear memory once on first use and referenced
-     by integer `(offset, count)` on every subsequent tick (zero per-tick path
+   - JS freezes each `ClearanceCourse` (and its station tuples) on first
+     registration and caches it in a `WeakMap<ClearanceCourse, { offset, length }>`
+     so each course is copied into Wasm linear memory once and referenced by
+     integer `(offset, length)` on every subsequent tick (zero per-tick path
      copying).
-   - If the arena nears capacity, the Wasm module grows linear memory or resets
-     the path arena between ticks and invalidates the host `WeakMap`.
+   - Before growing `capPathFloats`, `packBodies` sums the unique active courses
+     for the tick: if dead paths from finished journeys or detours fill the
+     arena while active courses still fit, `resetPaths()` compacts the arena in
+     place without ratcheting capacity; otherwise `configure()` grows directly
+     to the next power-of-two capacity in one step (no retry loops).
 
 2. **Per-Body Input SoA (fixed capacity `maxBodies`, active bodies packed at `0 .. activeCount - 1`, stationary bodies at `activeCount .. totalCount - 1`)**:
    - `posX[M]`, `posY[M]`, `posZ[M]`, `heading[M]` (`f64`): body pose at tick start.
@@ -145,14 +149,21 @@ offsets returned by Wasm export getters and refreshes views only if
    - `outWaitPairs[maxPairs * 2]` (`i32`): `[waiterIdx, blockerIdx]` pairs returned by
      the slice-0 deadlock edge query when any body is stalled.
 
-4. **Per-Tick Scratch Arena (internal to Wasm, zero JS allocation)**:
-   - Body footprint envelopes (`M` headers + convex hull vertex pool).
-   - Per-active-body cached `Forecast` headers (`A` entries: `cachedStep`,
-     segment range, `next` envelope range) rebuilt only when `progressSteps`
-     changes, matching JS `trip.forecast`.
-   - Per-slice `occupied` envelope range table (`M` entries) and scratch sort
-     buffers for monotone-chain convex `hull` construction.
-   - Reset to `scratchBase` in O(1) at the start of every Wasm call.
+4. **Three Disjoint Slab Scratch Arenas (`wasm/src/arena.ts`, zero JS allocation)**:
+   - Backed by one `u64`-bounds-checked slab pool above the Path Arena (hard
+     ceiling `0x7FFF0000` bytes so all pointers stay positive signed `i32` with
+     zero `i32` wraparound). Allocation failure or overflow sets `memoryError`
+     and returns `-1` cleanly without trapping (`unreachable()` is never called).
+   - `forecast`: per-tick cached `Forecast` passages and persistent hull polygons
+     rebuilt only when `progressSteps` changes.
+   - `slice`: per-slice `occupied` swept envelopes; `resetSliceScratch()` rewinds
+     to slab 0 and reuses already-allocated slabs across all 48 slices.
+   - `temp`: LIFO hull and `courseSweep` buffers (`pts`, `lower`, `upper`,
+     `polyScratch`, `sweepBuf`, `posesBuf`); `tempMark()` / `tempRewind()`
+     reclaims and reuses slabs across arbitrarily long courses (e.g. 10,000+
+     waypoints) without spilling into `forecast`.
+   - `resetTickScratch()` resets the pool cursor in O(1) at the start of every
+     Wasm call while retaining already-grown WebAssembly pages.
 
 ### Memory Footprint
 
@@ -231,24 +242,29 @@ Wasm:
      so bundlers (Vite, esbuild, webpack) and Node callers can also resolve the
      standalone `.wasm` asset directly.
 3. **Loading in Node and Browser**:
-   - **Standalone `.wasm` loading (recommended for streaming / Node CLI)**:
-     - `initWasmCore(source)` accepts `Uint8Array | ArrayBuffer | WebAssembly.Module | Response`
-       and caches the compiled `WebAssembly.Module` for all sessions.
-     - Node callers can read `dist/wasm/simfile-core.wasm` directly (verified in
-       `tools/verify-package-closure.ts` and unit tests).
-     - Browser apps and Web Workers can stream-compile via
-       `await initWasmCore(await fetch(wasmUrl))`.
-   - **Zero-config synchronous instantiation (while binary < 64 KB)**:
-     - Because `createBrowserWorld()` and `runSimfileTrace()` are synchronous
-       APIs, when `wasmCore: true` is passed without prior `initWasmCore()`,
-       `src/wasm/loader.ts` decodes the embedded bytes with a pure-JS base64
-       decoder (no `Buffer`, no `atob`, no `node:*` imports) and runs
-       `new WebAssembly.Module(bytes)` synchronously.
-     - The Phase 1 binary is ~12 KB, well below browser main-thread sync
-       limits and completely unrestricted inside Web Workers and Node.
-     - Once later phases grow the binary above 64 KB, inline embedding will be
-       removed; callers will pre-warm via `await initWasmCore(...)` and
-       uninitialized sync calls will cleanly fall back to JS.
+   - **Browser (`simfile/browser`, recommended everywhere)**:
+     - The Phase 1 `.wasm` binary is ~17 KB, which exceeds the 4 KB synchronous
+       `new WebAssembly.Module` / `new WebAssembly.Instance` main-thread limit
+       enforced by WebKit/Safari and strict browser main-thread checks.
+     - `simfile/browser` exports `initWasmCore(source)` and
+       `getWasmCoreFallbackReason()` directly, and intentionally does **not**
+       bundle `src/wasm/embedded-binary.ts` so the default (`wasmCore: false`)
+       browser bundle pays zero base64 payload overhead.
+     - Browser main-thread and Web Worker callers pre-warm asynchronously via
+       `await initWasmCore(await fetch(wasmUrl))` (accepting `Response`,
+       `ArrayBuffer`, `Uint8Array`, or `WebAssembly.Module`), which compiles
+       and pre-instantiates the first instance asynchronously before
+       `createBrowserWorld(source, { ..., wasmCore: true })` runs.
+     - Calling `createBrowserWorld(..., { wasmCore: true })` in `simfile/browser`
+       without prior `initWasmCore(source)` never crashes: it falls back cleanly
+       to JS and exposes the reason on `session.wasmCoreFallbackReason` and
+       `getWasmCoreFallbackReason()`.
+   - **Node (`simfile` CLI, `runSimfileTrace`, and `simfile/wasm`)**:
+     - `src/wasm/register-embedded.ts` lazily decodes `embedded-binary.ts` and
+       registers it for zero-config synchronous startup in Node CLI
+       (`simfile run --wasm-core`) and `runSimfileTrace(..., { wasmCore: true })`.
+     - Node callers can also load `dist/wasm/simfile-core.wasm` directly via
+       `await initWasmCore(bytes)` (verified in `tools/verify-package-closure.ts`).
 4. **Package closure verification**:
    - `tools/verify-package-closure.ts` asserts `dist/wasm/simfile-core.wasm` is
      present in the packed tarball and instantiates cleanly from an isolated
@@ -266,19 +282,29 @@ Wasm:
      `(b - a) % (2 * Math.PI)` wrapping; `hull(points)` uses deterministic
      `(x, z)` sorting and `cross <= 0` popping; `overlaps` checks AABB bounds
      followed by `separatingEdge(a, b)` then `separatingEdge(b, a)`.
-2. **Portable transcendental math (`cos`, `sin`, `hypot`)**:
-   - Wasm implements pure `f64` IEEE 754 `cos`, `sin` (fdlibm Payne-Hanek /
-     Cody-Waite range reduction + degree-13/14 minimax polynomials), and scaled
-     `hypot2`/`hypot3` inside `wasm/src/math.ts` so results do not vary across
-     OS libm implementations or browser engines.
-   - Note that published poses (`poseOnCourse`) use only algebraic `f64`
-     operations (`+`, `-`, `*`, `/`, and `angle`), never `sin`/`cos`/`hypot`;
-     trigonometric functions enter only geometric clearance inequalities with
-     explicit `0.001` m envelope padding and `1e-8` pose tolerances.
+2. **Bit-identical math (`angleDiff`, `hypot2`, `hypot3`, `cos`, `sin`)**:
+   - `hypot2` and `hypot3` inside `wasm/src/math.ts` port V8's exact
+     max-scaled compensated summation algorithm (`src/builtins/math.tq`) in pure
+     `f64` with full IEEE 754 `Infinity` / `NaN` / `-0` / subnormal semantics,
+     matching V8 `Math.hypot` bit-for-bit across all platforms.
+   - `sin` and `cos` are imported from the host environment as two scalar
+     `f64 -> f64` imports (`math.sin` -> `Math.sin`, `math.cos` -> `Math.cos`).
+     Because Node 22 / V8 compiles `src/base/ieee754.cc` with hardware FMA
+     contraction on macOS arm64 vs non-FMA on Linux x86_64 (and JSC /
+     SpiderMonkey use distinct libm/fdlibm builds), no static pure-Wasm trig
+     polynomial can be bit-identical to host `Math.sin`/`Math.cos` across every
+     CPU and JS engine. Importing host `Math.sin`/`Math.cos` guarantees 0-ULP
+     bit-identity between JS and Wasm on every platform while staying compatible
+     with a future Rust `extern "C"` swap; AABB pre-filtering before crossing
+     `cos` checks and same-heading caching inside `writeSweptEnvelope` keep call
+     overhead negligible.
+   - Verified with a 2,500,000-sample differential test (`src/wasm/math-determinism.test.ts`)
+     covering subnormals, `MAX_VALUE`, `-0`, `NaN`, `Infinity`, multiples of pi,
+     and the `hypot3(17.39, 34.410000000000004, 9.23)` rounding boundary.
    - Every 0.1/0.2 compatibility example (`small-town`, `apron`, `ants`, 500
-     ticks) and `clearance-world` / `clearance-deadlock` test suite is gated to
-     produce **byte-identical** `ledger.jsonl`, `report.json`, `telemetry.json`,
-     and `viewer-trace.json` under JS vs Wasm.
+     ticks), `clearance-world`, `clearance-deadlock`, the equivalence matrix,
+     and the 2,000-tick randomized fuzz world are gated to produce
+     **byte-identical** outputs under JS vs Wasm.
 3. **Replay-by-recording for future non-deterministic backends**:
    - Small and CPU-simulated runs (JS and Wasm CPU) guarantee bit-identical
      recomputation from `(source, seed, acts)`.
@@ -300,12 +326,19 @@ The Wasm core **defaults to off** in Phase 1:
 - **CLI (`simfile run`)**: `--wasm-core` boolean flag or `SIMFILE_WASM_CORE=1`
   environment variable (CLI flag takes precedence; defaults to `false`).
 
-Automatic fallback to JS (never throws on unavailable Wasm):
+Automatic fallback to JS (never throws on unavailable or failing Wasm):
 
 1. Flag is `false` or omitted -> pure JS path, zero Wasm module instantiation.
-2. `typeof WebAssembly === "undefined"` or CSP blocks `WebAssembly.Module` ->
-   falls back to JS and records fallback status for diagnostics.
-3. ABI version mismatch or linear-memory allocation failure -> falls back to JS.
+2. `typeof WebAssembly === "undefined"`, CSP blocks Wasm, or `simfile/browser`
+   was not initialized via `await initWasmCore(source)` -> falls back to JS and
+   exposes the reason via `session.wasmCoreFallbackReason`,
+   `getWasmCoreFallbackReason()`, and `RuntimeTrace.diagnostics`.
+3. Missing required exports, ABI version mismatch, linear-memory allocation
+   failure, or mid-run Wasm error -> `advanceBodiesViaWasm` keeps all JS
+   mutations atomic until Wasm returns success, so `ClearanceWorld` catches the
+   failure, disables Wasm permanently for that world, logs/records the fallback
+   reason once (and surfaces it in `diagnostics` / CLI stderr), refreshes
+   footprints, and runs the JS loop for identical output.
 4. Per-tick feature fallback (e.g. an active body carries a `PrivateFootParty`
    `trip.foot` callback) -> runs JS `advanceBodies` for that tick only, keeping
    `body.footprint` synchronized.
@@ -327,15 +360,19 @@ Worker loading `dist/wasm/simfile-core.wasm` over HTTP `application/wasm` via
 
 | Environment | Fixture (5,000 members) | Ticks | JS mean / median | Wasm mean / median | Speedup (mean / median) | Byte-identical |
 |---|---|---:|---:|---:|---:|---|
-| Node 22 | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 600 | 11.48 / 11.18 ms | 3.16 / 2.92 ms | **3.63x / 3.83x** | Yes |
-| Node 22 | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 300 | 24.21 / 24.02 ms | 5.17 / 4.90 ms | **4.68x / 4.90x** | Yes |
+| Node 22 (pilot) | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 600 | 11.48 / 11.18 ms | 3.16 / 2.92 ms | **3.63x / 3.83x** | Yes |
+| Node 22 (pilot) | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 300 | 24.21 / 24.02 ms | 5.17 / 4.90 ms | **4.68x / 4.90x** | Yes |
+| Node 22 (hardened) | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 300 | 14.26 / 13.82 ms | 4.07 / 3.62 ms | **3.50x / 3.82x** | Yes |
+| Node 22 (hardened) | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 200 | 27.81 / 27.74 ms | 6.23 / 5.84 ms | **4.46x / 4.75x** | Yes |
 | Node 22 | `crowdDetailWorld(5000)` (0 bodies, `foot_spacing: 0.65`) | 600 | 0.89 / 0.85 ms | 0.80 / 0.72 ms | 1.11x / 1.18x (0 bodies) | Yes |
 | Chrome 158 Worker | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 600 | 6.94 / 6.80 ms | 2.27 / 2.10 ms | **3.06x / 3.24x** | Yes |
 | Chrome 158 Worker | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 300 | 11.67 / 11.70 ms | 3.99 / 3.70 ms | **2.92x / 3.16x** | Yes |
 | Chrome 158 Worker | `crowdDetailWorld(5000)` (0 bodies, `foot_spacing: 0.65`) | 600 | 0.60 / 0.50 ms | 0.55 / 0.50 ms | 1.09x / 1.00x (0 bodies) | Yes |
 
-Compatibility verification (500 ticks each): `examples/small-town`,
-`examples/apron`, and `examples/ants` produce byte-identical `ledger.jsonl`,
+Compatibility verification: `examples/small-town`, `examples/apron`, and
+`examples/ants` (500 ticks each) produce byte-identical `ledger.jsonl`,
 `report.json`, `telemetry.json`, and `viewer-trace.json` under `wasmCore: true`
-vs `wasmCore: false`.
+vs `wasmCore: false`. `clearance-world.test.ts`, `clearance-deadlock.test.ts`,
+the equivalence matrix (`src/wasm/clearance-equivalence.test.ts`), and a
+2,000-tick randomized multi-body fuzz world are all gated for byte-identity.
 

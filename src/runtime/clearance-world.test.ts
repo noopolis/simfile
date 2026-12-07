@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
+import { stableStringify } from "../ledger/stable.js";
+import "../wasm/register-embedded.js";
 import type { BodyPose, BodySpec } from "../schema/movement.js";
 import type { BodySample } from "./types.js";
 import { overlaps, poseOnCourse, sweptEnvelope } from "./clearance-geometry.js";
@@ -12,7 +14,13 @@ function path(x: number, z: number, xx: number, zz: number, y = 0): Path {
   return [[0, x, y, z, yaw], [1, xx, y, zz, yaw]];
 }
 const crossing = { east: path(-6, 0, 6, 0), north: path(0, -6, 0, 6) };
-function run(paths: Record<string, Path>, durations: Record<string, number> = {}, ticks = 10, sizes: Record<string, BodySpec["size"]> = {}) {
+function run(
+  paths: Record<string, Path>,
+  durations: Record<string, number> = {},
+  ticks = 10,
+  sizes: Record<string, BodySpec["size"]> = {},
+  wasmCore = false
+) {
   const specs = Object.entries(paths);
   const source = {
     simfile_version: "0.1", name: "shared-floor", clock: { seed: "test", tick: "1s" },
@@ -25,8 +33,20 @@ function run(paths: Record<string, Path>, durations: Record<string, number> = {}
     rules: Object.fromEntries(specs.map(([id]) => [id, { fire: "once", when: { variable: "open", above: 0 },
       do: [{ action: "move", agent: id, route: id, to: id + "-end" }] }]))
   };
-  const world = createBrowserWorld(JSON.stringify(source), { runId: "clearance-pilot", ticks });
+  const world = createBrowserWorld(JSON.stringify(source), { runId: "clearance-pilot", ticks, wasmCore });
+  if (wasmCore && specs.length > 0) assert.equal(world.wasmCoreActive, true);
   return Array.from({ length: ticks }, () => world.step());
+}
+function runBoth(
+  paths: Record<string, Path>,
+  durations: Record<string, number> = {},
+  ticks = 10,
+  sizes: Record<string, BodySpec["size"]> = {}
+) {
+  const js = run(paths, durations, ticks, sizes, false);
+  const wasm = run(paths, durations, ticks, sizes, true);
+  assert.deepEqual(wasm.map(stableStringify), js.map(stableStringify));
+  return js;
 }
 const arrival = (steps: ReturnType<typeof run>, id: string): number | undefined => steps.find(s =>
   s.events.some(e => e.kind === "presence.arrived" && e.actor === id && e.target === id + "-end"))?.sample.tick;
@@ -43,9 +63,9 @@ function separated(bodies: BodySample[], sizes: Record<string, BodySpec["size"]>
 }
 
 test("shared space delays an actual arrival at a crossing and both movers get through", () => {
-  const alone = run({ east: crossing.east });
+  const alone = runBoth({ east: crossing.east });
   assert.equal(arrival(alone, "east"), 3);
-  const steps = run(crossing);
+  const steps = runBoth(crossing);
   for (const step of steps) separated(step.sample.bodies!);
   assert.ok(steps.some(s => s.sample.transit.some(t => t.motion?.some((p, i, all) => i > 0 && p === all[i-1]))));
   assert.deepEqual(["east", "north"].map(id => arrival(steps, id)).sort(), [3, 4]);
@@ -53,17 +73,18 @@ test("shared space delays an actual arrival at a crossing and both movers get th
 });
 
 test("a faster follower waits for the leading body, while parallel and grade-separated paths stay independent", () => {
-  const queue = run({ lead: path(0, 0, 22, 0), follow: path(-4, 0, 18, 0) }, { lead: 5, follow: 2 });
+  const queue = runBoth({ lead: path(0, 0, 22, 0), follow: path(-4, 0, 18, 0) }, { lead: 5, follow: 2 });
   for (const step of queue) separated(step.sample.bodies!);
   assert.equal(arrival(queue, "lead"), 5);
   assert.ok(arrival(queue, "follow")! > 2);
-  const independent = run({ east: crossing.east, parallel: path(-6, 1.5, 6, 1.5), bridge: path(0, -6, 0, 6, 3) });
+  const independent = runBoth({ east: crossing.east, parallel: path(-6, 1.5, 6, 1.5), bridge: path(0, -6, 0, 6, 3) });
   for (const id of ["east", "parallel", "bridge"]) assert.equal(arrival(independent, id), 3);
 });
 
 test("starting stacked is refused and a parked body continues to occupy its bay", () => {
   assert.throws(() => run({ one: crossing.east, two: crossing.east }), /overlapping initial bodies/);
-  const steps = run({ first: path(0, 0, 5, 0), second: path(-8, 0, 5, 0) }, { first: 1, second: 2 });
+  assert.throws(() => run({ one: crossing.east, two: crossing.east }, {}, 10, {}, true), /overlapping initial bodies/);
+  const steps = runBoth({ first: path(0, 0, 5, 0), second: path(-8, 0, 5, 0) }, { first: 1, second: 2 });
   assert.equal(arrival(steps, "first"), 1);
   assert.equal(arrival(steps, "second"), undefined);
   for (const step of steps) separated(step.sample.bodies!);
@@ -94,7 +115,7 @@ test("a turning bus leaves the junction before the car queued behind it", () => 
     early: path(-4.02, 0, 15, 0),
   };
   // The follower sorts first under the normal departure order.
-  const steps = run(paths, { early: 1, leading: 1 }, 12, sizes);
+  const steps = runBoth(paths, { early: 1, leading: 1 }, 12, sizes);
   assert.equal(arrival(steps, "leading"), 1);
   assert.ok(arrival(steps, "early")! > 1);
   for (const { sample } of steps) separated(sample.bodies!, sizes);
@@ -106,7 +127,7 @@ test("a turning body keeps a clear exit while another approaches the same narrow
     across: curvedPath([[5, -.8, pi], ...arc(0, 0, .8, -pi / 2, -3 * pi / 2), [3, .8, 0], [5, 3, pi / 4], [7, 4, 0]]),
     bend: curvedPath([[.8, 7, -pi / 2], ...arc(1.8, 1.8, 1, pi, 1.5 * pi), [8, .8, 0]])
   };
-  const steps = run(paths, { across: 3, bend: 4 });
+  const steps = runBoth(paths, { across: 3, bend: 4 });
   assert.ok(arrival(steps, "across") && arrival(steps, "bend"));
   assert.ok(steps.some(s => s.sample.transit.some(t => t.motion?.some((p, i, all) => i && p === all[i-1]))));
   for (const { sample } of steps) separated(sample.bodies!);
@@ -114,7 +135,7 @@ test("a turning body keeps a clear exit while another approaches the same narrow
 
 test("an extremely slow move on a short authored course has bounded lookahead", () => {
   const lanes = { slow: path(0, 0, 1, 0), free: path(0, 3, 1, 3) };
-  const steps = run(lanes, { slow: 1_000_000, free: 1 }, 3);
+  const steps = runBoth(lanes, { slow: 1_000_000, free: 1 }, 3);
   assert.equal(arrival(steps, "free"), 1);
   const slow = steps[1].sample.transit.find(t => t.agent === "slow")!;
   assert.ok(Math.abs(slow.progress! - 1e-6) < 1e-10);
@@ -122,7 +143,7 @@ test("an extremely slow move on a short authored course has bounded lookahead", 
 
 test("the stationary access portion of a trip leaves its future crossing available", () => {
   const hold: Path = [[0, -4, 0, 0, 0], [.75, -4, 0, 0, 0], [1, 4, 0, 0, 0]];
-  const steps = run({ early: hold, crossing: path(0, -4, 0, 4) }, { early: 4, crossing: 2 });
+  const steps = runBoth({ early: hold, crossing: path(0, -4, 0, 4) }, { early: 4, crossing: 2 });
   assert.equal(arrival(steps, "crossing"), 2);
   assert.equal(arrival(steps, "early"), 4);
   for (const { sample } of steps) separated(sample.bodies!);

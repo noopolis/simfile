@@ -32,44 +32,21 @@ export interface WasmActiveBodyEntry {
   readonly deadlock?: RoadDeadlockState;
 }
 
-interface PathHandle {
-  readonly offset: number;
-  readonly length: number;
-}
+interface PathHandle { readonly offset: number; readonly length: number }
 
 interface MappedViews {
   buffer: ArrayBuffer;
-  posX: Float64Array;
-  posY: Float64Array;
-  posZ: Float64Array;
-  heading: Float64Array;
-  sizeL: Float64Array;
-  sizeW: Float64Array;
-  sizeH: Float64Array;
-  progressSteps: Float64Array;
-  totalSteps: Float64Array;
-  stopAt: Float64Array;
-  yieldPriority: Float64Array;
-  deadlockRole: Int32Array;
-  deadlockSqueeze: Int32Array;
-  canDrive: Int32Array;
-  pathOffset: Int32Array;
-  pathLen: Int32Array;
-  partnerOffset: Int32Array;
-  partnerCount: Int32Array;
-  partnerIds: Int32Array;
+  posX: Float64Array; posY: Float64Array; posZ: Float64Array; heading: Float64Array;
+  sizeL: Float64Array; sizeW: Float64Array; sizeH: Float64Array;
+  progressSteps: Float64Array; totalSteps: Float64Array; stopAt: Float64Array; yieldPriority: Float64Array;
+  deadlockRole: Int32Array; deadlockSqueeze: Int32Array; canDrive: Int32Array;
+  pathOffset: Int32Array; pathLen: Int32Array;
+  partnerOffset: Int32Array; partnerCount: Int32Array; partnerIds: Int32Array;
   pathArena: Float64Array;
-  outPosX: Float64Array;
-  outPosY: Float64Array;
-  outPosZ: Float64Array;
-  outHeading: Float64Array;
-  outProgressSteps: Float64Array;
-  outWaiting: Int32Array;
-  outMoved: Int32Array;
-  outTrail: Float64Array;
-  outSliceSteps: Float64Array;
-  outWaitPairs: Int32Array;
-  outNextOverlapPairs: Int32Array;
+  outPosX: Float64Array; outPosY: Float64Array; outPosZ: Float64Array; outHeading: Float64Array;
+  outProgressSteps: Float64Array; outWaiting: Int32Array; outMoved: Int32Array;
+  outTrail: Float64Array; outSliceSteps: Float64Array;
+  outWaitPairs: Int32Array; outNextOverlapPairs: Int32Array;
 }
 
 const DEFAULT_MAX_BODIES = 64;
@@ -159,42 +136,25 @@ export class WasmClearanceBridge {
   private syncViews(): MappedViews {
     const buffer = this.exports.memory.buffer;
     if (this.views && this.views.buffer === buffer) return this.views;
-    const ex = this.exports;
-    const b = this.capBodies;
-    const s = this.capSlices;
+    const ex = this.exports, b = this.capBodies, s = this.capSlices;
+    const f64 = (ptr: number, len = b) => new Float64Array(buffer, ptr, len);
+    const i32 = (ptr: number, len = b) => new Int32Array(buffer, ptr, len);
     this.views = {
       buffer,
-      posX: new Float64Array(buffer, ex.getPosXPtr(), b),
-      posY: new Float64Array(buffer, ex.getPosYPtr(), b),
-      posZ: new Float64Array(buffer, ex.getPosZPtr(), b),
-      heading: new Float64Array(buffer, ex.getHeadingPtr(), b),
-      sizeL: new Float64Array(buffer, ex.getSizeLPtr(), b),
-      sizeW: new Float64Array(buffer, ex.getSizeWPtr(), b),
-      sizeH: new Float64Array(buffer, ex.getSizeHPtr(), b),
-      progressSteps: new Float64Array(buffer, ex.getProgressStepsPtr(), b),
-      totalSteps: new Float64Array(buffer, ex.getTotalStepsPtr(), b),
-      stopAt: new Float64Array(buffer, ex.getStopAtPtr(), b),
-      yieldPriority: new Float64Array(buffer, ex.getYieldPriorityPtr(), b),
-      deadlockRole: new Int32Array(buffer, ex.getDeadlockRolePtr(), b),
-      deadlockSqueeze: new Int32Array(buffer, ex.getDeadlockSqueezePtr(), b),
-      canDrive: new Int32Array(buffer, ex.getCanDrivePtr(), b),
-      pathOffset: new Int32Array(buffer, ex.getPathOffsetPtr(), b),
-      pathLen: new Int32Array(buffer, ex.getPathLenPtr(), b),
-      partnerOffset: new Int32Array(buffer, ex.getPartnerOffsetPtr(), b),
-      partnerCount: new Int32Array(buffer, ex.getPartnerCountPtr(), b),
-      partnerIds: new Int32Array(buffer, ex.getPartnerIdsPtr(), this.capPartners),
-      pathArena: new Float64Array(buffer, ex.getPathArenaPtr(), this.capPathFloats),
-      outPosX: new Float64Array(buffer, ex.getOutPosXPtr(), b),
-      outPosY: new Float64Array(buffer, ex.getOutPosYPtr(), b),
-      outPosZ: new Float64Array(buffer, ex.getOutPosZPtr(), b),
-      outHeading: new Float64Array(buffer, ex.getOutHeadingPtr(), b),
-      outProgressSteps: new Float64Array(buffer, ex.getOutProgressStepsPtr(), b),
-      outWaiting: new Int32Array(buffer, ex.getOutWaitingPtr(), b),
-      outMoved: new Int32Array(buffer, ex.getOutMovedPtr(), b),
-      outTrail: new Float64Array(buffer, ex.getOutTrailPtr(), b * s * 4),
-      outSliceSteps: new Float64Array(buffer, ex.getOutSliceStepsPtr(), b * s),
-      outWaitPairs: new Int32Array(buffer, ex.getOutWaitPairsPtr(), this.capWaitPairs * 2),
-      outNextOverlapPairs: new Int32Array(buffer, ex.getOutNextOverlapPairsPtr(), this.capWaitPairs * 2)
+      posX: f64(ex.getPosXPtr()), posY: f64(ex.getPosYPtr()), posZ: f64(ex.getPosZPtr()), heading: f64(ex.getHeadingPtr()),
+      sizeL: f64(ex.getSizeLPtr()), sizeW: f64(ex.getSizeWPtr()), sizeH: f64(ex.getSizeHPtr()),
+      progressSteps: f64(ex.getProgressStepsPtr()), totalSteps: f64(ex.getTotalStepsPtr()),
+      stopAt: f64(ex.getStopAtPtr()), yieldPriority: f64(ex.getYieldPriorityPtr()),
+      deadlockRole: i32(ex.getDeadlockRolePtr()), deadlockSqueeze: i32(ex.getDeadlockSqueezePtr()),
+      canDrive: i32(ex.getCanDrivePtr()), pathOffset: i32(ex.getPathOffsetPtr()), pathLen: i32(ex.getPathLenPtr()),
+      partnerOffset: i32(ex.getPartnerOffsetPtr()), partnerCount: i32(ex.getPartnerCountPtr()),
+      partnerIds: i32(ex.getPartnerIdsPtr(), this.capPartners), pathArena: f64(ex.getPathArenaPtr(), this.capPathFloats),
+      outPosX: f64(ex.getOutPosXPtr()), outPosY: f64(ex.getOutPosYPtr()), outPosZ: f64(ex.getOutPosZPtr()),
+      outHeading: f64(ex.getOutHeadingPtr()), outProgressSteps: f64(ex.getOutProgressStepsPtr()),
+      outWaiting: i32(ex.getOutWaitingPtr()), outMoved: i32(ex.getOutMovedPtr()),
+      outTrail: f64(ex.getOutTrailPtr(), b * s * 4), outSliceSteps: f64(ex.getOutSliceStepsPtr(), b * s),
+      outWaitPairs: i32(ex.getOutWaitPairsPtr(), this.capWaitPairs * 2),
+      outNextOverlapPairs: i32(ex.getOutNextOverlapPairsPtr(), this.capWaitPairs * 2)
     };
     return this.views;
   }
