@@ -1,13 +1,16 @@
+import { createCanonicalEventEnvelope, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import { engineGrants, isEngineActor } from "../schema/access.js";
 import type { ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
 import type { CohortMembers, MemberSetup } from "./cohort-members.js";
-import { ActorAgenda } from "./goal-agenda.js";
+import { ActorAgenda, type GoalOutcome } from "./goal-agenda.js";
 import { compileGoalSeeker, type CompiledGoalSeeker, type HabitStore } from "./goal-seeker.js";
 import { NoticeLog } from "./goal-senses.js";
 import { compileGoal } from "./goal-time.js";
 import type { ActorObservations, GoAct, Situation } from "./goal-types.js";
 import type { PlannerLookup, RoutePlanner } from "./route-planner.js";
+import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js";
+import type { RuntimeTraceEvent } from "./types.js";
 
 const NOTICE_LOG_LIMIT = 256;
 
@@ -118,3 +121,44 @@ export class WakeQueue {
 }
 
 export const byOrdinal = (left: EngineActor, right: EngineActor): number => left.ordinal - right.ordinal;
+
+/** Builds a canonical `instrument.answered` event for a cited planner lookup. */
+export const buildAnsweredEvent = (
+  streams: TripStreams | undefined,
+  runId: string, tick: number, simTime: number, seq: number, actor: string, from: string, lookup: PlannerLookup
+): { event: RuntimeTraceEvent; slot: LedgerSlot } => {
+  const slot = ledgerSlot(streams, actor, "instrument.answered", seq);
+  return {
+    slot,
+    event: createCanonicalEventEnvelope({
+      runId, seq: slot.seq, kind: "instrument.answered", simTime, provenance: "mechanical",
+      actor, target: lookup.answer.instrument, scope: from,
+      payload: {
+        instrument: lookup.answer.instrument, lookup: lookup.answer.lookup, snapshot: lookup.answer.snapshot,
+        tick, query: lookup.query, answer: lookup.answer
+      },
+      streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [lookup.snapshotEventId]
+    }) as RuntimeTraceEvent
+  };
+};
+
+/** Emits a canonical `goal.met`, `goal.late`, or `goal.missed` outcome event. */
+export const emitGoalOutcome = (
+  streams: TripStreams | undefined,
+  runId: string, tick: number, simTime: number, seq: number, actor: string, outcome: GoalOutcome,
+  causes: readonly string[], emit: (event: RuntimeTraceEvent) => void
+): number => {
+  const slot = ledgerSlot(streams, actor, outcome.kind, seq, outcome.place);
+  emit(createCanonicalEventEnvelope({
+    runId, seq: slot.seq, kind: outcome.kind, simTime, provenance: "mechanical",
+    actor, target: outcome.place, scope: outcome.place,
+    payload: {
+      goal: outcome.goal, day: outcome.day, place: outcome.place, tick,
+      ...(outcome.by !== undefined && { by: outcome.by }),
+      ...(outcome.arrived !== undefined && { arrived: outcome.arrived }),
+      ...(outcome.minutesLate !== undefined && { minutes_late: outcome.minutesLate })
+    },
+    streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: causes
+  }) as RuntimeTraceEvent);
+  return slot.next;
+};

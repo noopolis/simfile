@@ -1,3 +1,4 @@
+import { stationaryShare } from "../kernel/course.js";
 import type { BodyPose, BodySpec, ClearanceCourse, NavigationGates } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
@@ -103,9 +104,28 @@ export function yieldingBodies<T extends ClearanceYieldBody>(active: readonly T[
   return { held, waiters };
 }
 
-export function fromStallCourse(stall: BodyPose, path: ClearanceCourse, via: NavigationGates | undefined, steps: number) {
+export function fromStallCourse(
+  stall: BodyPose,
+  path: ClearanceCourse,
+  via: NavigationGates | undefined,
+  steps: number,
+  holdAccess = false
+) {
   const share = footSlices / (steps + footSlices);
   const scale = (p: number) => share + (1 - share) * p;
+  const accessShare = holdAccess ? stationaryShare(path, false) : 0;
+  if (accessShare > 0) {
+    const accessEnd = accessShare * (1 - share);
+    return {
+      path: [
+        [0, ...stall],
+        [accessEnd, ...stall],
+        ...path.filter(([p]) => p >= accessShare - 1e-12).map(([p, ...pose]) => [scale(p), ...pose])
+      ] as ClearanceCourse,
+      via: via?.map(([p, node]) => [p < accessShare - 1e-12 ? p * (1 - share) : scale(p), node]) as NavigationGates | undefined,
+      steps: steps + footSlices
+    };
+  }
   return {
     path: [[0, ...stall], ...path.map(([p, ...pose]) => [scale(p), ...pose])] as ClearanceCourse,
     via: via?.map(([p, node]) => [scale(p), node]) as NavigationGates | undefined,

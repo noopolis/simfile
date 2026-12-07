@@ -12,6 +12,7 @@ import {
 } from "../ledger/markers.js";
 import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
+import type { FidelityTickSpan } from "../schema/fidelity.js";
 import type { Simfile } from "../schema/model.js";
 import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/projectDeclaration.js";
@@ -41,6 +42,8 @@ export interface RunRecordOptions {
   ticks: number;
   /** Overrides `navigation.trip_detail` for this run: `crowd` withholds cohort streams, `everyone` writes them. */
   tripDetail?: "crowd" | "everyone";
+  /** Runtime `--fidelity` span overrides (`from_tick..to_tick=full|coarse`). */
+  fidelitySchedule?: readonly FidelityTickSpan[];
   worldActs?: readonly QueuedWorldAct[];
   viewerExtensionsBytes?: Uint8Array;
 }
@@ -149,8 +152,9 @@ const manifestFor = (options: RunRecordOptions, trace: RuntimeTrace): Record<str
       })
     },
     artifacts,
+    ...(trace.fidelitySchedule && { fidelity_schedule: trace.fidelitySchedule }),
     // A world with cohorts declares every stream it writes and each it withholds, so an omission is never a gap.
-    ...(trace.recorded && { streams: declareStreams({ ...options, events: trace.events, recorded: trace.recorded }) })
+    ...(trace.recorded && { streams: declareStreams({ ...options, ...(trace.fidelitySchedule && { fidelitySchedule: trace.fidelitySchedule }), events: trace.events, recorded: trace.recorded }) })
   };
 };
 
@@ -255,7 +259,8 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     seed: options.seed,
     ticks: options.ticks,
     worldActs: options.worldActs,
-    ...(options.tripDetail && { tripDetail: options.tripDetail })
+    ...(options.tripDetail && { tripDetail: options.tripDetail }),
+    ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule })
   });
   // Rules and probes saw every event; the ledger, telemetry and viewer hold what trip_detail records.
   const written: RuntimeTrace = trace.recorded ? { ...trace, events: trace.recorded.events, samples: trace.recorded.samples } : trace;

@@ -81,7 +81,7 @@ export class FootJourney {
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
     this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
     const crowd = world.crowdDetail;
-    const footScale = !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
+    const footScale = !world.coarseMode && !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
     if (footScale && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
       this.account = world.feet!.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority);
     }
@@ -145,6 +145,14 @@ export class FootJourney {
       feet.vacate(this.actor);
       this.stationaryHeld = false;
     }
+  }
+  get isHeld(): boolean { return this.hold; }
+  courseAccessForHandoff(): () => { trip: GuidedTrip; lane: FootLane } {
+    return () => this.courseAccess();
+  }
+  setHandoffState(account: FootAccount | undefined, stationaryHeld = false): void {
+    this.account = account;
+    this.stationaryHeld = stationaryHeld;
   }
   release(): void {
     if (this.account) {

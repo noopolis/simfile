@@ -1,14 +1,18 @@
 import { scanMarkers } from "../ledger/markers.js";
+import type { FidelityLevel, FidelityTickSpan } from "../schema/fidelity.js";
 import type { NavigationChange } from "../schema/movement.js";
 import { isEngineActor } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
-import { parseClockSpec } from "./clock.js";
+import { parseClockSpec, resolveClockState } from "./clock.js";
+import type { CoarseEncounters } from "./coarse-encounters.js";
 import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
+import type { HandoffVerification } from "./fidelity-handoff.js";
+import { FidelityController, type SeekOptions } from "./fidelity-session.js";
 import { clampAndRound } from "./numeric.js";
 import { GoalEngine, type ObserveResult } from "./goal-engine.js";
 import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
-import { createTraceEvent, stepSimfileTick } from "./step-tick.js";
+import { createTraceEvent, stepSimfileTick, WORLD_ACTOR } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
 import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
@@ -33,6 +37,19 @@ const validateNonNegativeInteger = (value: number, name: string): void => {
 };
 
 export type SimfileTraceSessionOptions = Omit<RuntimeOptions, "worldActs">;
+
+export type { SeekOptions };
+
+export interface SimfileTraceSessionSeek {
+  readonly tick: number;
+  readonly stepped: number;
+  readonly fidelity: FidelityLevel;
+  readonly currentFidelity: FidelityLevel;
+  readonly sample: RuntimeVariableSample;
+  readonly events: RuntimeTraceEvent[];
+  readonly recorded: { sample: RuntimeVariableSample; events: RuntimeTraceEvent[] };
+  readonly handoff?: HandoffVerification;
+}
 
 export interface SimfileTraceSessionStep {
   /** The tick's variable, presence, and transit sample after every mechanic ran. */
@@ -72,7 +89,13 @@ export interface SimfileTraceSession {
   /** Upserts future changes and projects the closed set at the next boundary without stepping. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick. Throws once every tick has been stepped. */
-  step(): SimfileTraceSessionStep;
+  step(options?: { fidelity?: FidelityLevel }): SimfileTraceSessionStep;
+  /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff). */
+  seek(targetTick: number, options?: SeekOptions): SimfileTraceSessionSeek;
+  /** Current execution fidelity level (`"full"` or `"coarse"`). */
+  readonly fidelity: FidelityLevel;
+  /** Executed fidelity spans for manifests/recompute, or `undefined` for untouched full runs. */
+  fidelitySchedule(): FidelityTickSpan[] | undefined;
   /** Post-hoc marker scan over the whole stepped run; mints `marker.seen`
    * events whose seq continues after the last tick event. Idempotent. */
   finish(): RuntimeTraceEvent[];
@@ -213,6 +236,12 @@ export const createSimfileTraceSession = (
   let eventCount = 0;
   let seq = 1;
   let nextTick = 0;
+  let lastClockSyncId: string | undefined;
+  const watchedActors = new Set<string>([...Object.keys(simfile.presence), ...Object.keys(simfile.actors ?? {})]);
+  for (const atom of reactiveEventAtoms(simfile)) if (atom.actor) watchedActors.add(atom.actor);
+  const fidelityCtrl = new FidelityController(
+    simfile, options.seed, clock, runtime, presence, transit, watchedActors, groups, restTracker, options.fidelitySchedule
+  );
 
   const countEvent = (): void => {
     eventCount += 1;
@@ -221,50 +250,90 @@ export const createSimfileTraceSession = (
     }
   };
 
-  const step = (): SimfileTraceSessionStep => {
-    if (nextTick >= options.ticks) {
-      throw new Error(`run closed: all ${options.ticks} ticks have been stepped`);
-    }
-    const tick = nextTick;
-    const result = stepSimfileTick(tick, {
-      runId: options.runId,
-      seed: options.seed,
-      precision,
-      clock,
-      runtime,
-      presence,
-      transit,
-      state,
-      seq,
-      worldActsForTick: worldActs.queueByTick.get(tick),
-      worldActResultsByActId: worldActs.resultsByActId,
-      ...(goals && { goals }),
-      ...(planners.size > 0 && { planners }),
-      ...(streams && { streams }),
-      ...(groups && { groups }),
-      ...(restTracker && { restTracker })
-    });
-    seq = result.nextSeq;
-    nextTick = tick + 1;
-    for (const event of result.events) {
-      if (hasMarkers) {
-        markerSources.push(event);
-      }
-      countEvent();
-    }
-    if (!streams) return { sample: result.sample, events: result.events, recorded: result };
+  const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[]): SimfileTraceSessionStep => {
+    if (!streams) return { sample, events, recorded: { sample, events } };
     const crowd = {
       ...engine.crowdCounts(),
       ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
-    const sample = { ...result.sample, crowd };
-    if (tripDetail === "everyone") return { sample, events: result.events, recorded: { sample, events: result.events } };
+    const fullSample = { ...sample, crowd };
+    if (tripDetail === "everyone") return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     const recordedTrip = (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
-    return { sample, events: result.events, recorded: {
-      sample: { ...sample, transit: sample.transit.filter((entry) => recordedTrip(entry.agent)),
-        ...(sample.bodies && { bodies: sample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
-      events: result.events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
+    return { sample: fullSample, events, recorded: {
+      sample: { ...fullSample, transit: fullSample.transit.filter((entry) => recordedTrip(entry.agent)),
+        ...(fullSample.bodies && { bodies: fullSample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
+      events: events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
     } };
+  };
+
+  const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters) => {
+    const activeEnc = level === "coarse" ? enc : undefined;
+    const { transition } = fidelityCtrl.transitionTo(level, reason, tick, activeEnc);
+    const fidelityTag = fidelityCtrl.schedule.isActive || level !== "full" ? level : undefined;
+    const result = stepSimfileTick(tick, {
+      runId: options.runId, seed: options.seed, precision, clock, runtime, presence, transit, state, seq,
+      worldActsForTick: worldActs.queueByTick.get(tick), worldActResultsByActId: worldActs.resultsByActId,
+      ...(goals && { goals }), ...(planners.size > 0 && { planners }), ...(streams && { streams }),
+      ...(groups && { groups }), ...(restTracker && { restTracker }),
+      ...(level !== "full" && { fidelity: level }), ...(fidelityTag && { fidelityTag }),
+      ...(transition && { fidelityTransition: transition }), ...(skipSample && { skipSample: true }),
+      ...(activeEnc && { encounters: activeEnc })
+    });
+    seq = result.nextSeq;
+    nextTick = tick + 1;
+    fidelityCtrl.schedule.record(tick, level);
+    if (result.events[0]?.kind === "clock.sync") lastClockSyncId = result.events[0].event_id;
+    for (const event of result.events) {
+      if (hasMarkers) markerSources.push(event);
+      countEvent();
+    }
+    return result;
+  };
+
+  const step = (stepOptions?: { fidelity?: FidelityLevel }): SimfileTraceSessionStep => {
+    if (nextTick >= options.ticks) throw new Error(`run closed: all ${options.ticks} ticks have been stepped`);
+    const tick = nextTick;
+    const level = stepOptions?.fidelity ?? fidelityCtrl.schedule.levelAt(tick);
+    const result = runOneTick(tick, level, "schedule", false, level === "coarse" ? fidelityCtrl.ensureEncounters() : undefined);
+    return withRecorded(result.sample, result.events);
+  };
+
+  const seek = (targetTick: number, seekOptions: SeekOptions = {}): SimfileTraceSessionSeek => {
+    if (!Number.isInteger(targetTick) || targetTick < nextTick || targetTick > options.ticks) {
+      throw new RangeError(`seek targetTick must be an integer between ${nextTick} and ${options.ticks}; got ${targetTick}`);
+    }
+    const jumpFidelity: FidelityLevel = seekOptions.fidelity ?? "coarse";
+    const shouldHandoff = seekOptions.handoff ?? (jumpFidelity === "coarse");
+    const enc = jumpFidelity === "coarse" ? fidelityCtrl.ensureEncounters(seekOptions.encounters) : undefined;
+    const startTick = nextTick;
+    const allEvents: RuntimeTraceEvent[] = [], recordedEvents: RuntimeTraceEvent[] = [];
+    const filterRecorded = Boolean(streams && tripDetail !== "everyone");
+    for (let tick = startTick; tick < targetTick; tick += 1) {
+      const result = runOneTick(tick, jumpFidelity, "seek", true, enc);
+      for (const event of result.events) {
+        allEvents.push(event);
+        if (!filterRecorded || event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID) recordedEvents.push(event);
+      }
+    }
+    let handoff: HandoffVerification | undefined;
+    if (shouldHandoff && fidelityCtrl.currentFidelity === "coarse") {
+      ({ handoff } = fidelityCtrl.transitionTo("full", "seek", targetTick));
+      const { simTime } = resolveClockState(clock, targetTick);
+      const changed = createTraceEvent(options.runId, seq++, "fidelity.changed", simTime, WORLD_ACTOR, "global", "global",
+        { from: "coarse", to: "full", tick: targetTick, reason: "seek" }, lastClockSyncId ? [lastClockSyncId] : []);
+      if (hasMarkers) markerSources.push(changed);
+      countEvent();
+      allEvents.push(changed);
+      recordedEvents.push(changed);
+    }
+    const snapTick = Math.max(0, nextTick - 1);
+    const wrapped = withRecorded(fidelityCtrl.snapshotSample(snapTick, state), allEvents);
+    return {
+      tick: nextTick, stepped: targetTick - startTick, fidelity: jumpFidelity, currentFidelity: fidelityCtrl.currentFidelity,
+      sample: wrapped.sample, events: allEvents,
+      recorded: { sample: wrapped.recorded.sample, events: recordedEvents },
+      ...(handoff && { handoff })
+    };
   };
 
   const finish = (): RuntimeTraceEvent[] => {
@@ -305,8 +374,14 @@ export const createSimfileTraceSession = (
       throw new Error("this Simfile declares no navigation network");
     },
     ingestWorldActs: (acts) => worldActs.ingest(acts, nextTick),
-    observe: (actor, sense, since, input) => engine.observe(actor, sense, presence, transit, nextTick, since, input),
+    observe: (actor, sense, since, input) => {
+      if (fidelityCtrl.currentFidelity === "coarse") runtime.clearance?.syncCoarse(Math.max(0, nextTick - 1), transit);
+      return engine.observe(actor, sense, presence, transit, nextTick, since, input);
+    },
     step,
+    seek,
+    get fidelity() { return fidelityCtrl.currentFidelity; },
+    fidelitySchedule: () => fidelityCtrl.schedule.executedSchedule(),
     finish,
     tripDetail,
     streams: () => [{ stream: DEFAULT_EMITTER_STREAM_ID, seq: seq - 1, withheld: false },

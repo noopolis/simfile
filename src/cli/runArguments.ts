@@ -1,3 +1,4 @@
+import { parseFidelityOverrideSpec, type FidelityTickSpan } from "../schema/fidelity.js";
 import type { MoltnetArtifactKind } from "../runtime/trace.js";
 
 export type ComposedCommandMode = "live" | "lifecycle-replay-smoke";
@@ -6,6 +7,7 @@ export interface ParsedRunOptions {
   readonly actsPath?: string;
   readonly clock?: string;
   readonly composedMode?: ComposedCommandMode;
+  readonly fidelitySchedule?: readonly FidelityTickSpan[];
   readonly local: boolean;
   readonly moltnetArtifact?: MoltnetArtifactKind;
   readonly outDir?: string;
@@ -104,6 +106,13 @@ export const parseRunArguments = (argv: readonly string[]): ParsedRunOptions => 
       if (detail.value !== "crowd" && detail.value !== "everyone") throw new TypeError("Invalid value for --trip-detail");
       options.tripDetail = detail.value;
       index += detail.consumed;
+      continue;
+    }
+    const fidelity = flagValue(arg, argv, index, "--fidelity");
+    if (fidelity !== undefined) {
+      if (options.fidelitySchedule !== undefined) throw new TypeError("Duplicate flag --fidelity");
+      options.fidelitySchedule = parseFidelityOverrideSpec(fidelity.value!);
+      index += fidelity.consumed;
       continue;
     }
     const mode = flagValue(arg, argv, index, "--mode");

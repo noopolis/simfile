@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { formatFidelitySchedule, type FidelityTickSpan } from "../schema/fidelity.js";
 import { SIMFILE_EMITTER_SYSTEM, stableStringify } from "../ledger/stable.js";
 import { serializeCanonicalEvents } from "./trace-export.js";
 import type { QueuedWorldAct, RecordedRun, RuntimeTraceEvent } from "./types.js";
@@ -31,6 +32,7 @@ export interface StreamDeclaration {
     seed: string;
     ticks: number;
     acts_sha256: string;
+    fidelity_schedule?: FidelityTickSpan[];
     trip_detail: "everyone";
     command: string;
     verify: string;
@@ -76,6 +78,8 @@ export interface StreamDeclarationInput {
   sourceText: string;
   sourceFiles?: Readonly<Record<string, string>>;
   worldActs?: readonly QueuedWorldAct[];
+  /** Executed fidelity schedule when fidelity config, overrides, or coarse seeks ran. */
+  fidelitySchedule?: readonly FidelityTickSpan[];
   /** Every event of the run, withheld streams included. */
   events: readonly RuntimeTraceEvent[];
   recorded: RecordedRun;
@@ -97,9 +101,10 @@ export const declareStreams = (input: StreamDeclarationInput): StreamDeclaration
       seed: input.seed,
       ticks: input.ticks,
       acts_sha256: sha256(stableStringify(input.worldActs ?? [])),
+      ...(input.fidelitySchedule && { fidelity_schedule: input.fidelitySchedule.map((span) => ({ ...span })) }),
       trip_detail: "everyone" as const,
       // Its own directory, so the recompute never overwrites this run; `simfile verify-streams` then checks it.
-      command: `simfile run ${input.sourcePath} --local --seed ${input.seed} --ticks ${input.ticks} --run-id ${input.runId}${input.worldActs?.length ? " --acts <pinned acts>" : ""} --trip-detail everyone --out <recompute-dir>`,
+      command: `simfile run ${input.sourcePath} --local --seed ${input.seed} --ticks ${input.ticks} --run-id ${input.runId}${input.worldActs?.length ? " --acts <pinned acts>" : ""}${input.fidelitySchedule ? ` --fidelity ${formatFidelitySchedule(input.fidelitySchedule)}` : ""} --trip-detail everyone --out <recompute-dir>`,
       verify: "simfile verify-streams <this-run-dir> <recompute-dir>"
     } })
   };

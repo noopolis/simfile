@@ -3,6 +3,7 @@ import type { LedgerEvent } from "../ledger/markers.js";
 export interface ProbeSample {
   evidence_id?: string;
   event_id?: string;
+  fidelity?: "full" | "coarse";
   tick?: number;
   sim_time?: number;
   phase?: string;

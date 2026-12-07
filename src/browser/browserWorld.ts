@@ -1,6 +1,8 @@
+import { FIDELITY_LEVELS, type FidelityLevel, type FidelityTickSpan } from "../schema/fidelity.js";
 import type { NavigationChange } from "../schema/movement.js";
 import { parseSimfileSource } from "../schema/parse.js";
-import { createSimfileTraceSession } from "../runtime/trace-session.js";
+import type { HandoffVerification } from "../runtime/fidelity-handoff.js";
+import { createSimfileTraceSession, type SeekOptions } from "../runtime/trace-session.js";
 import type { ObserveResult } from "../runtime/goal-engine.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
 
@@ -28,6 +30,25 @@ export interface BrowserWorldOptions {
    * place counts in `sample.crowd`; `everyone` hands back every event. The run is the same either way.
    */
   tripDetail?: "crowd" | "everyone";
+  /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
+  fidelitySchedule?: readonly FidelityTickSpan[];
+}
+
+export interface BrowserWorldSeek {
+  /** Resulting `tick` (`session.tick === targetTick`). */
+  readonly tick: number;
+  /** Number of ticks advanced during this jump. */
+  readonly stepped: number;
+  /** Fidelity level used during the jump. */
+  readonly fidelity: FidelityLevel;
+  /** Active fidelity level after the jump (e.g. `"full"` after handoff). */
+  readonly currentFidelity: FidelityLevel;
+  /** Snapshot sample at `targetTick`, filtered by `tripDetail`. */
+  readonly sample: RuntimeVariableSample;
+  /** Recorded events emitted during the jump (including `fidelity.changed` and encounters). */
+  readonly events: RuntimeTraceEvent[];
+  /** Invariant verification summary when a `coarse -> full` handoff occurred. */
+  readonly handoff?: HandoffVerification;
 }
 
 export interface BrowserWorldStep {
@@ -53,14 +74,38 @@ export interface BrowserWorldSession {
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
   step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff); timer-free. */
+  seek(targetTick: number, options?: SeekOptions): BrowserWorldSeek;
+  /** Active execution fidelity level (`"full"` or `"coarse"`). */
+  readonly fidelity: FidelityLevel;
+  /** Executed fidelity schedule, or `undefined` when untouched full stepping ran. */
+  fidelitySchedule(): FidelityTickSpan[] | undefined;
   /** One granted sense of an actor with goals, read as a policy reads it; an agent's agenda carries its notices after `since`, a planner sense given a query `input` its answer. */
   observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
   finish(): RuntimeTraceEvent[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule"]);
 const RUNTIME_NAME = "simfile/browser";
+
+const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
+  if (schedule === undefined) return undefined;
+  if (!Array.isArray(schedule)) throw new TypeError("createBrowserWorld fidelitySchedule must be an array");
+  const out: FidelityTickSpan[] = [];
+  for (const span of schedule) {
+    if (!span || typeof span !== "object" || Array.isArray(span)) throw new TypeError("fidelitySchedule entry must be an object");
+    const { from_tick, to_tick, level } = span as Record<string, unknown>;
+    if (!Number.isInteger(from_tick) || !Number.isInteger(to_tick) || (from_tick as number) < 0 || (from_tick as number) >= (to_tick as number)) {
+      throw new RangeError("fidelitySchedule entry requires 0 <= from_tick < to_tick");
+    }
+    if (!(FIDELITY_LEVELS as readonly unknown[]).includes(level)) {
+      throw new TypeError(`fidelitySchedule level must be one of ${FIDELITY_LEVELS.join(", ")}`);
+    }
+    out.push({ from_tick: from_tick as number, to_tick: to_tick as number, level: level as FidelityLevel });
+  }
+  return out;
+};
 
 const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
@@ -71,7 +116,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks, files, tripDetail } = options;
+  const { runId, seed, ticks, files, tripDetail, fidelitySchedule } = options;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -88,7 +133,8 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
   if (tripDetail !== undefined && tripDetail !== "crowd" && tripDetail !== "everyone") {
     throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
   }
-  return { runId, seed, ticks, files, ...(tripDetail && { tripDetail }) };
+  const validatedSchedule = validateFidelitySchedule(fidelitySchedule);
+  return { runId, seed, ticks, files, ...(tripDetail && { tripDetail }), ...(validatedSchedule && { fidelitySchedule: validatedSchedule }) };
 };
 
 const readSource = (source: string): string => {
@@ -112,10 +158,12 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files, tripDetail } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
-  const session = createSimfileTraceSession(simfile, { runId, seed, ticks, ...(tripDetail && { tripDetail }) }, RUNTIME_NAME);
+  const session = createSimfileTraceSession(simfile, {
+    runId, seed, ticks, ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule })
+  }, RUNTIME_NAME);
   let faulted = false;
 
   const guard = <T>(run: () => T): T => {
@@ -146,6 +194,30 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     });
   };
 
+  const seek = (targetTick: number, seekOptions: SeekOptions = {}): BrowserWorldSeek => {
+    if (!Number.isInteger(targetTick) || targetTick < session.nextTick || targetTick > session.ticks) {
+      throw new RangeError(`browser world seek targetTick must be an integer between ${session.nextTick} and ${session.ticks}`);
+    }
+    if (seekOptions === null || typeof seekOptions !== "object" || Array.isArray(seekOptions)) {
+      throw new TypeError("browser world seek options must be an object when provided");
+    }
+    if (seekOptions.fidelity !== undefined && !(FIDELITY_LEVELS as readonly unknown[]).includes(seekOptions.fidelity)) {
+      throw new TypeError(`browser world seek fidelity must be one of ${FIDELITY_LEVELS.join(", ")}`);
+    }
+    return guard(() => {
+      const result = session.seek(targetTick, seekOptions);
+      return {
+        tick: result.tick,
+        stepped: result.stepped,
+        fidelity: result.fidelity,
+        currentFidelity: result.currentFidelity,
+        sample: result.recorded.sample,
+        events: result.recorded.events,
+        ...(result.handoff && { handoff: result.handoff })
+      };
+    });
+  };
+
   return {
     runId,
     seed,
@@ -156,8 +228,13 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     get done() {
       return session.nextTick >= session.ticks;
     },
+    get fidelity() {
+      return session.fidelity;
+    },
+    fidelitySchedule: () => session.fidelitySchedule(),
     warnings: Object.freeze([...warnings]),
     step,
+    seek,
     observe: (actor, sense, since, input) => session.observe(actor, sense, since, input),
     scheduleNavigation(changes) {
       if (faulted) throw new Error("browser world session faulted on an earlier call; create a fresh session");

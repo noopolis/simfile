@@ -51,6 +51,8 @@ export class NavigationWorld {
   indoors?: (actor: string) => boolean;
   /** Observer-driven crowd detail oracle, active for worlds with cohorts under adaptive detail. */
   crowdDetail?: CrowdDetail;
+  /** True while the runtime steps in coarse fidelity (bypasses FootTraffic attachment). */
+  coarseMode = false;
   private readonly narrow: Set<string>;
   private readonly footPlaces?: NavigationSpec["foot_places"];
   version = 0;
@@ -110,6 +112,10 @@ export class NavigationWorld {
     return this.feet.arrive(actor, at, this.feet.nodeSize(node)) ? at : false;
   }
 
+  restingNodeOf(actor: string, place: string): number | undefined {
+    return this.footPlaces?.[actor]?.[place];
+  }
+
   private store(entries: readonly NavigationChange[]): void {
     for (const { tick, section, closed } of entries) {
       const row = this.changes.get(tick) ?? new Map<string, boolean>();
@@ -161,6 +167,44 @@ export class NavigationWorld {
   linkInfo(from: number, to: number): { length: number; lanes?: number } | undefined {
     const link = this.outgoing[from]?.get(to);
     return link && { length: link.length, lanes: link.lanes };
+  }
+
+  /** Full link metadata for mesoscopic coarse movement and capacity estimation. */
+  linkMeta(from: number, to: number): { length: number; lanes?: number; width?: number; section?: string; singleFile: boolean } | undefined {
+    const link = this.outgoing[from]?.get(to);
+    if (!link) return undefined;
+    return {
+      length: link.length,
+      lanes: link.lanes,
+      width: link.width,
+      section: link.section,
+      singleFile: link.section !== undefined && this.narrow.has(link.section)
+    };
+  }
+
+  /** Earliest tick `>= tick` at which all timed openings guarding entry into `from -> to` are open. */
+  nextOpenTickForLink(
+    from: number,
+    to: number,
+    prevNode: number | undefined,
+    tick: number,
+    moverClasses?: ReadonlySet<string>
+  ): number {
+    if (!this.hasOpenings) return tick;
+    const nodeOpenings = (this.openingsByNode.get(from) ?? []).filter((o) => this.openingApplies(o, moverClasses));
+    const prevSection = prevNode !== undefined ? this.outgoing[prevNode]?.get(from)?.section : undefined;
+    const linkSection = this.outgoing[from]?.get(to)?.section;
+    const sectionOpenings = linkSection && linkSection !== prevSection
+      ? (this.openingsBySection.get(linkSection) ?? []).filter((o) => this.openingApplies(o, moverClasses))
+      : [];
+    if (nodeOpenings.length === 0 && sectionOpenings.length === 0) return tick;
+    const all = [...nodeOpenings, ...sectionOpenings];
+    const limit = Math.min(512, all.reduce((acc, o) => Math.max(acc, o.cycle_ticks), 1) * 4);
+    for (let offset = 0; offset <= limit; offset += 1) {
+      const candidate = tick + offset;
+      if (all.every((o) => this.openingOpenAt(o, candidate))) return candidate;
+    }
+    return tick + 1;
   }
 
   private openingApplies(opening: NavigationOpening, moverClasses?: ReadonlySet<string>): boolean {

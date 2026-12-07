@@ -1,9 +1,7 @@
 import { drawUnitForKey } from "../kernel/stochastic.js";
-import { createCanonicalEventEnvelope, DEFAULT_PRINCIPAL_ID } from "../ledger/stable.js";
 import { ACTOR_SENSES, INSTRUMENT_SENSE_PREFIX, throughPlace, type ActorSense } from "../schema/goals.js";
 import type { Simfile } from "../schema/model.js";
-import type { GoalOutcome } from "./goal-agenda.js";
-import { byOrdinal, memberActor, namedActors, WakeQueue, type EngineActor } from "./goal-actors.js";
+import { buildAnsweredEvent, byOrdinal, emitGoalOutcome, memberActor, namedActors, WakeQueue, type EngineActor } from "./goal-actors.js";
 import { decideGoalSeeker, habitKey, habitWay, learnHabit, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
 import { deriveNotices, observeHere } from "./goal-senses.js";
 import { dayOf } from "./goal-time.js";
@@ -40,7 +38,11 @@ export class GoalEngine {
   private readonly touched = new Set<EngineActor>();
   private readonly waiting = new Set<EngineActor>();
   /** Members at rest, by place. */
-  private readonly resting = new Map<string, number>();
+  private readonly resting = new Map<string, Set<string>>();
+  /** Active moving members whose policy has `replan: true` (checked during coarse spans). */
+  private readonly movingReplan = new Set<EngineActor>();
+  /** Active moving actors whose current transit carries `through` waypoints. */
+  private readonly throughActors = new Set<string>();
   /** Members wired to each planner, and the last snapshot they were woken for. */
   private readonly wired = new Map<string, { actors: EngineActor[]; seen?: number }>();
   private readonly modes: readonly string[];
@@ -65,7 +67,9 @@ export class GoalEngine {
       const actor = memberActor(simfile, members!, planners, id, ordinal++);
       this.actors.set(id, actor);
       this.crowd.push(actor);
-      this.resting.set(actor.resting!, (this.resting.get(actor.resting!) ?? 0) + 1);
+      let restSet = this.resting.get(actor.resting!);
+      if (!restSet) { restSet = new Set(); this.resting.set(actor.resting!, restSet); }
+      restSet.add(actor.id);
       // Every member first decides at the end of tick 0, like a named actor.
       this.queue.schedule(actor, 0);
       if (actor.planner) {
@@ -83,8 +87,9 @@ export class GoalEngine {
     return !!match && this.planners.has(match[1]!) && !!this.actors.get(actor)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${match[1]}`);
   }
   crowdCounts(): { at: Record<string, number>; travelling: number } {
-    return { at: Object.fromEntries([...this.resting].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), travelling: this.moving.size };
+    return { at: Object.fromEntries([...this.resting].filter(([, set]) => set.size > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([place, set]) => [place, set.size])), travelling: this.moving.size };
   }
+  restingAt(place: string): ReadonlySet<string> | undefined { return this.resting.get(place); }
   private placeOf(actor: EngineActor, presence: Readonly<Record<string, string>>): string | undefined { return actor.resting ?? presence[actor.id]; }
   private placeOfId(id: string, presence: Readonly<Record<string, string>>): string | undefined {
     const entry = this.actors.get(id);
@@ -92,11 +97,13 @@ export class GoalEngine {
   }
 
   private rest(actor: EngineActor, place: string | undefined): void {
-    if (actor.resting !== undefined) this.resting.set(actor.resting, this.resting.get(actor.resting)! - 1);
+    if (actor.resting !== undefined) this.resting.get(actor.resting)?.delete(actor.id);
     if (place === undefined) delete actor.resting;
     else {
       actor.resting = place;
-      this.resting.set(place, (this.resting.get(place) ?? 0) + 1);
+      let set = this.resting.get(place);
+      if (!set) { set = new Set(); this.resting.set(place, set); }
+      set.add(actor.id);
     }
   }
 
@@ -112,8 +119,9 @@ export class GoalEngine {
     this.tick = ctx.tick;
     const woken = new Set(this.queue.take(ctx.tick));
     if (this.wakeEveryMember) for (const actor of this.crowd) woken.add(actor);
-    for (const [actorId, state] of ctx.spatial.transit) {
-      if (!state.through) continue;
+    for (const actorId of this.throughActors) {
+      const state = ctx.spatial.transit.get(actorId);
+      if (!state?.through) { this.throughActors.delete(actorId); continue; }
       const actor = this.actors.get(actorId);
       if (!actor) continue;
       const passed = state.through.filter((mark) => (state.progress ?? 0) >= mark.progress - 1e-9).length;
@@ -132,20 +140,22 @@ export class GoalEngine {
         delete ctx.spatial.presence[actor.id];
         this.rest(actor, arrival.place);
         this.moving.delete(actor);
+        this.movingReplan.delete(actor);
         woken.add(actor);
       }
+      this.throughActors.delete(actor.id);
       if (arrival.through) {
         for (let i = actor.passed; i < arrival.through.length; i += 1) actor.agenda.visit(arrival.through[i]!);
         arrivedThrough.set(actor.id, arrival.through);
       }
       actor.passed = 0;
       const outcome = actor.agenda.arrive(arrival.place, ctx.simTime, arrival.through);
-      if (outcome) seq = this.emitOutcome(ctx, seq, actor.id, outcome, [arrival.eventId]);
+      if (outcome) seq = emitGoalOutcome(this.streams, ctx.runId, ctx.tick, ctx.simTime, seq, actor.id, outcome, [arrival.eventId], ctx.emit);
       this.groups?.onArrival(arrival.actor, arrival.place, (id) => this.placeOfId(id, ctx.spatial.presence), ctx.tick, arrival.eventId);
     }
     for (const actor of [...this.named, ...[...woken].sort(byOrdinal)]) {
       for (const outcome of actor.agenda.advance(ctx.simTime, this.placeOf(actor, ctx.spatial.presence), arrivedThrough.get(actor.id)))
-        seq = this.emitOutcome(ctx, seq, actor.id, outcome, [ctx.clockSyncId]);
+        seq = emitGoalOutcome(this.streams, ctx.runId, ctx.tick, ctx.simTime, seq, actor.id, outcome, [ctx.clockSyncId], ctx.emit);
       if (!actor.member) continue;
       this.touched.add(actor);
       this.reschedule(actor);
@@ -197,7 +207,7 @@ export class GoalEngine {
         goals: this.members!.goalPlaces(entry.member), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride) });
       if (undo) undoTrips.push(undo);
     }
-    const answered = typeof lookup === "object" ? this.answeredEvent(ctx, seq, actorId, from, lookup) : undefined;
+    const answered = typeof lookup === "object" ? buildAnsweredEvent(this.streams, ctx.runId, ctx.tick, ctx.simTime, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
     const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,
       { riders: party.riders, to: targetTo, named: input.route !== undefined, travel: picked.travel,
@@ -209,10 +219,16 @@ export class GoalEngine {
       return { code: "no_way" };
     }
     if (input.group === "rejoin") this.groups?.markManualRejoin(actorId, input.to);
-    for (const entry of restingMembers) { this.rest(entry, undefined); this.moving.add(entry); }
+    for (const entry of restingMembers) {
+      this.rest(entry, undefined);
+      this.moving.add(entry);
+      if (entry.policy?.replan) this.movingReplan.add(entry);
+      this.touched.add(entry);
+    }
     for (const id of party.riders) {
       const entry = this.actors.get(id);
       if (entry) { entry.passed = 0; entry.trip = { from, to: input.to, key: habitWay(picked.option.key, input.through), departed: ctx.tick, prior: picked.option.ticks }; }
+      if (ctx.spatial.transit.get(id)?.through) this.throughActors.add(id);
     }
     return { seq: result.seq, events, ...(typeof lookup === "string" && { warning: lookup }) };
   }
@@ -233,6 +249,8 @@ export class GoalEngine {
       delete actor.trip;
       actor.passed = 0;
     }
+    if (ctx.spatial.transit.get(actorId)?.through) this.throughActors.add(actorId);
+    else this.throughActors.delete(actorId);
     return { seq: slot!.next, events: [event] };
   }
 
@@ -242,17 +260,6 @@ export class GoalEngine {
     const planner = this.planners.get(instrument);
     if (!planner || !this.actors.get(actorId)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${instrument}`)) return "lookup_mismatch";
     return planner.cite(actorId, lookup, query);
-  }
-
-  private answeredEvent(ctx: GoalStepContext, seq: number, actor: string, from: string, lookup: PlannerLookup): { event: RuntimeTraceEvent; slot: LedgerSlot } {
-    const slot = ledgerSlot(this.streams, actor, "instrument.answered", seq);
-    return { slot, event: createCanonicalEventEnvelope({
-      runId: ctx.runId, seq: slot.seq, kind: "instrument.answered", simTime: ctx.simTime, provenance: "mechanical",
-      actor, target: lookup.answer.instrument, scope: from,
-      payload: { instrument: lookup.answer.instrument, lookup: lookup.answer.lookup, snapshot: lookup.answer.snapshot, tick: ctx.tick,
-        query: lookup.query, answer: lookup.answer },
-      streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: [lookup.snapshotEventId]
-    }) as RuntimeTraceEvent };
   }
 
   /** Mechanical acts decided at the end of the last tick, in actor id order. A refused act is told back at the next decision. */
@@ -278,7 +285,7 @@ export class GoalEngine {
   }
 
   /** Reads every awake actor's granted senses at the end of a tick, queues notices, and asks mechanical policies. */
-  decide(tick: number, simTime: number, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>): void {
+  decide(tick: number, simTime: number, presence: Readonly<Record<string, string>>, transit: ReadonlyMap<string, TransitState>, coarse = false): void {
     const now = { tick, sim_time: simTime, day: dayOf(simTime) };
     for (const [id, entry] of this.wired) {
       const planner = this.planners.get(id);
@@ -289,7 +296,14 @@ export class GoalEngine {
       if (!meta.closuresChanged && !planner!.hasError) continue;
       for (const actor of entry.actors) this.touched.add(actor);
     }
-    for (const actor of this.moving) this.touched.add(actor);
+    if (coarse) {
+      for (const actor of this.movingReplan) {
+        const st = transit.get(actor.id);
+        if (st && (st.navigation === "blocked" || st.navigation === "full" || st.full)) this.touched.add(actor);
+      }
+    } else {
+      for (const actor of this.moving) this.touched.add(actor);
+    }
     const awake = [...this.touched].sort(byOrdinal);
     this.touched.clear();
     for (const actor of [...this.named, ...awake]) {
@@ -376,21 +390,5 @@ export class GoalEngine {
     if (sense === "sense:agenda") return actor.agenda.observe();
     if (sense === "sense:here") return actor.resting !== undefined ? { place: actor.resting } : observeHere(actor.id, presence, transit);
     return this.planners.get(sense.slice(INSTRUMENT_SENSE_PREFIX.length))?.currentView();
-  }
-
-  private emitOutcome(ctx: GoalStepContext, seq: number, actor: string, outcome: GoalOutcome, causes: readonly string[]): number {
-    const slot = ledgerSlot(this.streams, actor, outcome.kind, seq, outcome.place);
-    ctx.emit(createCanonicalEventEnvelope({
-      runId: ctx.runId, seq: slot.seq, kind: outcome.kind, simTime: ctx.simTime, provenance: "mechanical",
-      actor, target: outcome.place, scope: outcome.place,
-      payload: {
-        goal: outcome.goal, day: outcome.day, place: outcome.place, tick: ctx.tick,
-        ...(outcome.by !== undefined && { by: outcome.by }),
-        ...(outcome.arrived !== undefined && { arrived: outcome.arrived }),
-        ...(outcome.minutesLate !== undefined && { minutes_late: outcome.minutesLate })
-      },
-      streamId: slot.stream, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds: causes
-    }) as RuntimeTraceEvent);
-    return slot.next;
   }
 }

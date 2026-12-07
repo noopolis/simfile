@@ -31,6 +31,7 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
   events.push(...markers);
   recorded.events.push(...markers);
 
+  const fidelitySchedule = session.fidelitySchedule();
   return {
     runId: options.runId,
     seed: options.seed,
@@ -40,6 +41,7 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
     samples,
     diagnostics: [],
     actResults: session.actResults,
+    ...(fidelitySchedule && { fidelitySchedule }),
     ...(crowd && { recorded: { tripDetail: session.tripDetail, ...recorded, streams: session.streams() } })
   };
 };

@@ -148,17 +148,30 @@ export const departParty = (
     ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
   };
   const through = travel.through && { through: travel.through.map((mark) => mark.place) };
+  const coarse = !!spatial.clearance?.navigation?.coarseMode;
   for (const id of riders) {
     const profileId = spatial.clearance?.hasProfiles ? (travel.profile ?? spatial.clearance.profileOf?.(id)?.id) : undefined;
     spatial.restTracker?.onLeave(id, from, profileId);
-    spatial.clearance?.navigation?.feet?.vacate(id);
+    if (!coarse) spatial.clearance?.navigation?.feet?.vacate(id);
     delete spatial.presence[id];
     spatial.transit.set(id, { agent: id, from, to: departure.to, ...chosen,
       ...(profileId !== undefined && { profile: profileId }),
       ...(departure.group !== undefined && { group: departure.group }),
       ...(travel.through && { through: travel.through }), arrivalTick: tick + travel.ticks,
-      ...((body || walk) && { departedAt: tick, progress: 0 }), ...(walk && walk.get(id)!.pose) });
-    if (body) spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
+      ...((body || walk) && { departedAt: tick, progress: 0 }), ...(!coarse && walk && walk.get(id)!.pose) });
+    if (body) {
+      if (coarse) spatial.clearance!.bodiesForHandoff().bodies.get(body.body)?.journey?.foot?.observeCoarse(spatial.transit.get(id)!, tick);
+      else spatial.clearance!.privateDeparture(body.body, spatial.transit.get(id)!, tick);
+    }
+  }
+  if (coarse && walk) {
+    const seen = new Set<object>();
+    for (const [rider, journey] of walk) {
+      if (seen.has(journey)) continue;
+      seen.add(journey);
+      const groupRiders = spatial.clearance!.walks.get(journey) ?? [rider];
+      spatial.clearance!.trackCoarseWalk(journey, groupRiders, tick, spatial.transit);
+    }
   }
   if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, [...riders], tick, spatial.transit, causeEventIds);
   let next = seq;

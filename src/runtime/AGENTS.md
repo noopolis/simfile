@@ -120,6 +120,16 @@ the equivalence and opt-in scaling tests.
   `group.split` / `group.rejoined` lifecycle transitions.
 - `planner-openings.ts` indexes cyclic timed openings (`navigation.openings`)
   for route planner expected wait calculations and canonical profile queries.
+- Temporal fidelity and coarse time jumps (`specs/FIDELITY.md`):
+  `fidelity-schedule.ts` resolves declared and overridden fidelity spans and
+  records executed spans; `coarse-movement.ts` runs mesoscopic link-to-link
+  travel with BPR link-load delay, exact cyclic opening waits, and closure
+  reroutes; `coarse-bodies.ts` and `coarse-services.ts` advance bodies and
+  scheduled services with strict FIFO stop queues without 48-slice geometry;
+  `fidelity-handoff.ts` materializes physical state on `coarse -> full`
+  transitions and enforces overlap, FIFO, capacity, and cohesion invariants;
+  `coarse-encounters.ts` evaluates seeded co-presence encounters per window with
+  cooldowns; `fidelity-session.ts` coordinates session transitions and `seek()`.
 - `place-spots.ts` picks the nodes a viewer draws each place around.
 - `trace-compile.ts` prepares runtime state from a parsed Simfile, including
   `variableFedBy` (declared `fed_by` writer per fed variable) and
