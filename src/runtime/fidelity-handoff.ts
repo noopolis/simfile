@@ -59,7 +59,9 @@ const alignLinkedGroups = (
       const anchor = party.find((p) => p.actor === state.spec.leader) ?? party[0]!;
       const anchorFrac = anchor.walk.trip.progressSteps / Math.max(1, anchor.walk.trip.totalSteps);
       const anchorAt = poseOnCourse(anchor.walk.trip.path, anchorFrac);
-      const limit = state.spec.cohesion * 0.8;
+      // Cohesion holds between every pair, not only each member and the anchor: within 0.4 of cohesion of the
+      // anchor, any two members stand within 0.8 of it, so the full step that follows starts inside the bound.
+      const limit = state.spec.cohesion * 0.4;
       for (const member of party) {
         if (member === anchor) continue;
         const mFrac = member.walk.trip.progressSteps / Math.max(1, member.walk.trip.totalSteps);
