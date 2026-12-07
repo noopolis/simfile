@@ -10,6 +10,8 @@ This package defines the Simfile schema and CLI.
 - `browser/` contains the public `simfile/browser` entry: a browser-safe
   stepping session over the native trace engine. Modules it reaches must not
   import Node builtins.
+- `wasm/` contains the browser-safe TypeScript host bridge and loader for the
+  opt-in WebAssembly simulation core (`dist/wasm/simfile-core.wasm`).
 - `plan-map/` is the browser-safe city-plan renderer the console and the
   website share. It is imported by path, not exported from the package.
 - `cli/` contains the thin `simfile` command wrapper.
