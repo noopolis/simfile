@@ -103,6 +103,18 @@ cohorts:
   rules, probes, and markers without fabricating coordinates).
 - See `specs/FIDELITY.md`.
 
+### External data sidecars (`data`)
+
+- Added top-level `data` mapping any subset of `places`, `navigation`,
+  `routes`, `services`, and `bodies` to `{ path, sha256 }` sidecar files
+  beside the Simfile (`.json`, `.yaml`, or `.yml`).
+- Sidecar files are verified against their declared SHA-256 UTF-8 digest in
+  both the CLI (`readSimfileFiles`) and `simfile/browser` (`options.files`),
+  enforcing per-file (`16,777,216` code units) and total (`67,108,864` code
+  units) caps separate from the 1 MiB main Simfile cap.
+- See `specs/DATA_SIDECARS.md`. Existing 0.1 and 0.2 worlds without `data` run
+  byte-identically.
+
 ### How 0.1 reads as 0.2
 
 - An actor's or cohort's `grants: { senses, affordances }` becomes its own

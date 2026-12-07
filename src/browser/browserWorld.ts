@@ -20,8 +20,8 @@ export interface BrowserWorldOptions {
   /** Total ticks this run is bounded to; `step` refuses to go past it. */
   ticks: number;
   /**
-   * Text of a map file the Simfile references, keyed exactly as written:
-   * `{ "./street.geojson": text }`. The browser reads no files itself.
+   * Text of map or `data` sidecar files the Simfile references, keyed exactly as written:
+   * `{ "./street.geojson": text, "./world-data/navigation.json": text }`. The browser reads no files itself.
    */
   files?: Readonly<Record<string, string>>;
   /**

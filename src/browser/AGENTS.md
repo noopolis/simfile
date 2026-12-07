@@ -19,6 +19,8 @@ step a Simfile one tick at a time over the native trace engine.
   Node globals.
 - `browserMap.test.ts` runs a world whose map file comes in through `files`
   and proves it matches `simfile run --local` on the same files on disk.
+- `browserData.test.ts` runs a world whose spatial sections live in `data`
+  sidecar files and proves browser/CLI parity, manifest digests, and tamper rejection.
 - `browserWorld.test-helper.ts` holds the shared authored walk fixture.
 - `cohortBenchmark.ts` builds the cohort benchmark worlds (`examples/small-town`
   at one minute a tick scaled, the ten-district `crowdDetailWorld` with
@@ -47,8 +49,8 @@ step a Simfile one tick at a time over the native trace engine.
   (`../world/index.js`, `../runtime/trace.js`, `../index.js`).
 - Extending the bundle's reach means extending the allowlist in
   `browserBundle.test.ts` on purpose, in the same change.
-- The entry reads no files. A referenced map file arrives as text in the
-  `files` option, keyed exactly as the Simfile writes it.
+- The entry reads no files. Referenced map and `data` sidecar files arrive as text in the
+  `files` option, keyed exactly as the Simfile writes them.
 - A Simfile that declares `dynamics` is refused. A dynamics provider is
   trusted local Node code and is never loaded, bundled, or evaluated here.
 - No domain data, presentation, timers, or wall-clock reads: the caller owns

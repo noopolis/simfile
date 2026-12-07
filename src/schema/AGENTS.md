@@ -117,8 +117,12 @@ gate markers and service courses stay the only form the engine sees.
   progress by distance, and markers found on authored paths.
 - `map-lower.ts` replaces every point name in navigation, routes, bodies and
   stops with node numbers and courses, and derives walks written by their ends. It must stay free of Node builtins.
-- `map-file.ts` is the CLI-side reader for the referenced map file: it stays
-  inside the Simfile's folder and checks the size before reading.
+- `map-file.ts` is the CLI-side reader for referenced map and `data` sidecar files: it stays
+  inside the Simfile's folder and checks size caps before reading.
+- `data.ts` defines the Simfile 0.2 external `data` sidecar schema (`places`, `navigation`,
+  `routes`, `services`, `bodies`), per-file and combined caps (`DATA_FILE_MAX_CODE_UNITS`,
+  `DATA_TOTAL_MAX_CODE_UNITS`), and `resolveSimfileData` (path, cap, SHA-256 verification,
+  duplicate-key checks, and one-reading exclusivity; free of Node builtins).
 - `map.test-helper.ts` holds the small map worlds, the sidecar rewrite and the
   tram-street loader the tests share. The fixture keeps its map in
   `fixtures/maps/tram-street/street.geojson`; `fixtures/maps/tram-street-inline` is
