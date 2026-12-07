@@ -98,8 +98,7 @@ export function computeApproachingBody(idx: i32): bool {
   const stopFrac: f64 = stopLimit / totalSteps;
   const horizon: f64 = stopFrac < horizonRaw ? stopFrac : horizonRaw;
   const ahead: f64 = horizon > start ? Math.ceil(horizon * totalSteps) - progressSteps : 0.0;
-  const countRaw: i32 = <i32>Math.ceil(ahead);
-  const count: i32 = countRaw > 32 ? 32 : countRaw;
+  const count: i32 = <i32>Math.min(32.0, Math.ceil(ahead));
 
   const segPtr: i32 = count > 0 ? allocForecastBytes64(<u64>count * <u64>PASSAGE_BYTES) : 0;
   if (segPtr < 0) return false;

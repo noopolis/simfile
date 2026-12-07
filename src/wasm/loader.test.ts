@@ -45,6 +45,14 @@ describe("Wasm core loader and packaging invariants", () => {
     assert.equal(digest, EMBEDDED_WASM_SHA256);
   });
 
+  it("uses the host hypot for both vector lengths", () => {
+    const module = new WebAssembly.Module(Uint8Array.from(getEmbeddedWasmBytes()));
+    const imports = WebAssembly.Module.imports(module);
+    for (const name of ["hypot2", "hypot3"]) {
+      assert.ok(imports.some(entry => entry.module === "math" && entry.name === name && entry.kind === "function"));
+    }
+  });
+
   it("loads from disk bytes via initWasmCore and instantiates isolated linear memories", async () => {
     resetWasmCoreCache();
     const diskBytes = await readFile(path.join(packageRoot, "dist", "wasm", "simfile-core.wasm"));

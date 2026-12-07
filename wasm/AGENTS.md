@@ -11,8 +11,8 @@ AssemblyScript (`asc`) into `dist/wasm/simfile-core.wasm`.
   and sets `memoryError` on overflow or OOM instead of trapping.
 - `src/memory.ts` defines the linear-memory Struct-of-Arrays (SoA) layout and
   persistent path arena.
-- `src/math.ts` implements bit-identical `angleDiff`, V8's exact max-scaled
-  compensated `hypot2`/`hypot3`, and scalar `math.sin`/`math.cos` host imports.
+- `src/math.ts` implements `angleDiff` and scalar `math.sin`, `math.cos`,
+  `math.hypot2`, and `math.hypot3` host imports.
 - `src/course.ts` implements `upperBound`, `poseOnCourse`, `samePoseVals`,
   `courseHorizon`, and `courseSweep`.
 - `src/geometry.ts` implements monotone-chain convex `hull`, `sweptEnvelope`,
@@ -30,5 +30,5 @@ AssemblyScript (`asc`) into `dist/wasm/simfile-core.wasm`.
   zero generated JS glue.
 - Keep all source files under 400 lines.
 - Preserve strict IEEE 754 `f64` operation order matching the JS reference path.
-- Only import scalar `math.sin` / `math.cos`; all simulation state passes
-  through exported linear memory.
+- Keep host imports to scalar math. All simulation state passes through
+  exported linear memory.

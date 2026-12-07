@@ -243,18 +243,17 @@ Wasm:
      standalone `.wasm` asset directly.
 3. **Loading in Node and Browser**:
    - **Browser (`simfile/browser`, recommended everywhere)**:
-     - The Phase 1 `.wasm` binary is ~17 KB, which exceeds the 4 KB synchronous
-       `new WebAssembly.Module` / `new WebAssembly.Instance` main-thread limit
-       enforced by WebKit/Safari and strict browser main-thread checks.
+     - Chromium restricts synchronous compilation and instantiation of this
+       binary on the main thread. Run worlds in a worker for synchronous
+       creation of multiple independent worlds using one compiled module.
      - `simfile/browser` exports `initWasmCore(source)` and
        `getWasmCoreFallbackReason()` directly, and intentionally does **not**
        bundle `src/wasm/embedded-binary.ts` so the default (`wasmCore: false`)
        browser bundle pays zero base64 payload overhead.
-     - Browser main-thread and Web Worker callers pre-warm asynchronously via
-       `await initWasmCore(await fetch(wasmUrl))` (accepting `Response`,
-       `ArrayBuffer`, `Uint8Array`, or `WebAssembly.Module`), which compiles
-       and pre-instantiates the first instance asynchronously before
-       `createBrowserWorld(source, { ..., wasmCore: true })` runs.
+     - Before each main-thread world, call `await initWasmCore(source)` to
+       prepare an instance asynchronously. Pass a compiled
+       `WebAssembly.Module` to reuse compiled code. Workers can initialize
+       once and instantiate further worlds synchronously.
      - Calling `createBrowserWorld(..., { wasmCore: true })` in `simfile/browser`
        without prior `initWasmCore(source)` never crashes: it falls back cleanly
        to JS and exposes the reason on `session.wasmCoreFallbackReason` and
@@ -283,21 +282,12 @@ Wasm:
      `(x, z)` sorting and `cross <= 0` popping; `overlaps` checks AABB bounds
      followed by `separatingEdge(a, b)` then `separatingEdge(b, a)`.
 2. **Bit-identical math (`angleDiff`, `hypot2`, `hypot3`, `cos`, `sin`)**:
-   - `hypot2` and `hypot3` inside `wasm/src/math.ts` port V8's exact
-     max-scaled compensated summation algorithm (`src/builtins/math.tq`) in pure
-     `f64` with full IEEE 754 `Infinity` / `NaN` / `-0` / subnormal semantics,
-     matching V8 `Math.hypot` bit-for-bit across all platforms.
-   - `sin` and `cos` are imported from the host environment as two scalar
-     `f64 -> f64` imports (`math.sin` -> `Math.sin`, `math.cos` -> `Math.cos`).
-     Because Node 22 / V8 compiles `src/base/ieee754.cc` with hardware FMA
-     contraction on macOS arm64 vs non-FMA on Linux x86_64 (and JSC /
-     SpiderMonkey use distinct libm/fdlibm builds), no static pure-Wasm trig
-     polynomial can be bit-identical to host `Math.sin`/`Math.cos` across every
-     CPU and JS engine. Importing host `Math.sin`/`Math.cos` guarantees 0-ULP
-     bit-identity between JS and Wasm on every platform while staying compatible
-     with a future Rust `extern "C"` swap; AABB pre-filtering before crossing
-     `cos` checks and same-heading caching inside `writeSweptEnvelope` keep call
-     overhead negligible.
+   - The Wasm scalar imports `math.hypot2` and `math.hypot3` both call the
+     host's `Math.hypot` with the same argument count and order as the JS
+     clearance path. `math.sin` and `math.cos` call the corresponding host
+     functions. JS engines and CPU architectures can round these operations
+     differently. Calling the same host functions preserves parity between
+     the two cores in each runtime.
    - Verified with a 2,500,000-sample differential test (`src/wasm/math-determinism.test.ts`)
      covering subnormals, `MAX_VALUE`, `-0`, `NaN`, `Infinity`, multiples of pi,
      and the `hypot3(17.39, 34.410000000000004, 9.23)` rounding boundary.

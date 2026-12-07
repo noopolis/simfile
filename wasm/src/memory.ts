@@ -28,7 +28,7 @@ export {
   tempRewind
 } from "./arena";
 
-export const ABI_VERSION: i32 = 1;
+export const ABI_VERSION: i32 = 2;
 export const ENV_BYTES: i32 = 64;
 export const PASSAGE_BYTES: i32 = 72; // 64-byte Envelope + 8-byte f64 heading
 

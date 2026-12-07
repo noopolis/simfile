@@ -1,5 +1,5 @@
 /** Binary ABI version expected between `src/wasm/` and `dist/wasm/simfile-core.wasm`. */
-export const WASM_CORE_ABI_VERSION = 1;
+export const WASM_CORE_ABI_VERSION = 2;
 
 export interface WasmCoreExports {
   readonly memory: WebAssembly.Memory;
@@ -79,7 +79,9 @@ const REQUIRED_WASM_FUNCTIONS: readonly Exclude<keyof WasmCoreExports, "memory">
 const WASM_IMPORTS: WebAssembly.Imports = {
   math: {
     cos: Math.cos,
-    sin: Math.sin
+    sin: Math.sin,
+    hypot2: Math.hypot,
+    hypot3: Math.hypot
   }
 };
 

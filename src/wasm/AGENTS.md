@@ -14,7 +14,7 @@ Browser-safe TypeScript host wrapper for Simfile's WebAssembly simulation core
   free of the base64 payload when `wasmCore` is off.
 - `loader.ts` compiles and pre-instantiates `WebAssembly.Module` via
   `initWasmCore(source)`, validates every required ABI export and version,
-  supplies scalar `math.sin`/`math.cos` host imports, and records explicit
+  supplies scalar trigonometry and hypotenuse host imports, and records explicit
   fallback reasons (`getWasmCoreFallbackReason`).
 - `clearance-bridge.ts` maps `ClearanceWorld` bodies and immutable frozen
   `ClearanceCourse` paths onto Wasm linear-memory Struct-of-Arrays (SoA) views,
