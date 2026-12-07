@@ -104,11 +104,13 @@ story, capacity limits, and population dynamics intact:
   1. Median and p90 trip duration per route/corridor/profile (within 15%).
   2. Time-averaged and peak place occupancy and cohort counts (within 10%).
   3. `goal.met`, `goal.late`, and `goal.missed` rates (within 5 percentage points).
-  4. Service boarding counts, full-capacity holds, and `rest_capacity` holds.
-  5. Mean encounter rate per actor-hour vs `full` proximity pairs (`dist <= encounter_radius`).
-- **Verification**: A calibration suite runs two genre-distinct fixtures (e.g.
-  `small-town` and `apron` or `ants`) at `full` and `coarse` on identical seeds,
-  checks these tolerances, and locks link-load `(alpha, beta)` and encounter rates.
+  4. Service boarding counts, full-capacity holds, and `rest_capacity` holds (within 15%).
+  5. Mean encounter rate per actor-hour within `0.25x` to `2.0x` of `full` proximity pairs (`dist <= encounter_radius`, default `3 m`, cooldown-gated).
+- **Verification**: A calibration suite runs genre-distinct fixtures (e.g.
+  `ants`, multi-district transit, multi-profile movement, and a contended
+  fixture with `foot_spacing` on, peak link loads above capacity, and shared
+  service stops) at `full` and `coarse` on identical seeds, checks these
+  tolerances, and locks link-load `(alpha, beta)` and encounter rates.
 
 ## 4. Handoff from `coarse` (or `summary`) Back to `full`
 
