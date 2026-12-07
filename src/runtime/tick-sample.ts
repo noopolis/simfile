@@ -1,7 +1,8 @@
 import type { NavigationGates } from "../schema/movement.js";
+import { coarseLinkCapacity, type CoarseMovement } from "./coarse-movement.js";
 import type { FootJourney } from "./foot-journey.js";
 import type { NavigationWorld } from "./navigation-world.js";
-import type { FlowSample, TransitSample, TransitState } from "./types.js";
+import type { FlowSample, LinkLoadSample, TransitSample, TransitState } from "./types.js";
 
 /** Who is at each place, by id order. Cohort members at rest hold no presence, so they are counted apart. */
 export const occupancyFor = (
@@ -31,7 +32,7 @@ const bump = (counts: Map<string, number>, key: string): void => {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 };
 
-const viaCorridor = (world: NavigationWorld, via: NavigationGates | undefined, progress: number): string | undefined => {
+const viaLink = (via: NavigationGates | undefined, progress: number): readonly [number, number] | undefined => {
   if (!via || via.length < 2) return undefined;
   let lo = 0, hi = via.length;
   while (lo < hi) {
@@ -40,32 +41,84 @@ const viaCorridor = (world: NavigationWorld, via: NavigationGates | undefined, p
     else hi = mid;
   }
   const idx = Math.min(via.length - 1, Math.max(1, lo));
-  return world.corridorOf(via[idx - 1]![1], via[idx]![1]);
+  return [via[idx - 1]![1], via[idx]![1]];
 };
 
-/** Computes per-profile and per-corridor flow counts across all active movers for one tick sample. */
+const linkCapacitiesByWorld = new WeakMap<NavigationWorld, Map<string, number>>();
+const capacityForLink = (world: NavigationWorld, key: string, from: number, to: number): number => {
+  let cache = linkCapacitiesByWorld.get(world);
+  if (!cache) { cache = new Map(); linkCapacitiesByWorld.set(world, cache); }
+  let cap = cache.get(key);
+  if (cap === undefined) {
+    cap = Math.round(coarseLinkCapacity(world, from, to) * 100) / 100;
+    cache.set(key, cap);
+  }
+  return cap;
+};
+
+export interface FlowBodyView {
+  profile?: string;
+  mode?: string;
+  service?: string;
+  riders: readonly string[];
+  trip: { navigation?: { via: NavigationGates }; progressSteps: number; totalSteps: number };
+}
+
+/** Computes per-profile, per-corridor, and per-link flow counts across all active movers and bodies for one tick sample. */
 export const computeFlowSample = (
   world: NavigationWorld | undefined,
   walkByActor: ReadonlyMap<string, FootJourney>,
-  bodies: readonly { profile?: string; riders: readonly string[]; trip: { navigation?: { via: NavigationGates }; progressSteps: number; totalSteps: number } }[],
-  transit: ReadonlyMap<string, TransitState>
+  bodies: readonly FlowBodyView[],
+  transit: ReadonlyMap<string, TransitState>,
+  coarse?: CoarseMovement
 ): FlowSample => {
   const byProfile = new Map<string, number>();
   const byCorridor = new Map<string, number>();
+  const linkAccum = new Map<string, { from: number; to: number; corridor: string; load: number; byProfile: Map<string, number> }>();
+  const addLink = (link: readonly [number, number] | undefined, profile: string): void => {
+    if (!world || !link) return;
+    const [from, to] = link;
+    const key = `${from}>${to}`;
+    let entry = linkAccum.get(key);
+    if (!entry) {
+      entry = { from, to, corridor: world.corridorOf(from, to), load: 0, byProfile: new Map() };
+      linkAccum.set(key, entry);
+    }
+    entry.load += 1;
+    bump(entry.byProfile, profile);
+  };
   for (const [actor, state] of transit) {
     const walk = walkByActor.get(actor);
     const profile = state.profile ?? walk?.profile?.id ?? state.mode ?? "walk";
-    const corridor = walk?.currentCorridor() ?? state.service ?? state.route ?? `${state.from}>${state.to}`;
+    const link = coarse?.linkOf(actor) ?? walk?.currentLink();
+    const corridor = (world && link ? world.corridorOf(link[0], link[1]) : undefined)
+      ?? walk?.currentCorridor() ?? state.corridor ?? state.service ?? state.route ?? `${state.from}>${state.to}`;
     bump(byProfile, profile);
     bump(byCorridor, corridor);
+    addLink(link, profile);
   }
   for (const body of bodies) {
+    const link = viaLink(body.trip.navigation?.via, body.trip.progressSteps / Math.max(1, body.trip.totalSteps));
+    const linkProfile = body.profile ?? body.mode ?? (body.service ? "service" : "body");
+    addLink(link, linkProfile);
     if (body.riders.length > 0 || !body.profile) continue;
-    const corridor = world ? viaCorridor(world, body.trip.navigation?.via, body.trip.progressSteps / body.trip.totalSteps) : undefined;
+    const corridor = world && link ? world.corridorOf(link[0], link[1]) : undefined;
     bump(byProfile, body.profile);
     if (corridor) bump(byCorridor, corridor);
   }
-  return { byProfile: sortedCounts(byProfile), byCorridor: sortedCounts(byCorridor) };
+  const byLinkEntries = [...linkAccum.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const byLink: Record<string, LinkLoadSample> | undefined = world && byLinkEntries.length > 0
+    ? Object.fromEntries(byLinkEntries.map(([key, item]) => [key, {
+      link: key,
+      corridor: item.corridor,
+      from: item.from,
+      to: item.to,
+      load: item.load,
+      capacity: capacityForLink(world, key, item.from, item.to),
+      byProfile: sortedCounts(item.byProfile)
+    }]))
+    : undefined;
+  return { byProfile: sortedCounts(byProfile), byCorridor: sortedCounts(byCorridor), ...(byLink && { byLink }) };
 };
 
 /** Computes per-cohort, per-profile, and per-corridor crowd flow counts across all active cohort movers (coarse and full). */

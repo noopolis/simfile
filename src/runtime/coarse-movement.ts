@@ -96,6 +96,10 @@ export class CoarseMovement {
 
   get size(): number { return this.states.size; }
   stateOf(actor: string): CoarseWalkState | undefined { return this.byActor.get(actor); }
+  linkOf(actor: string): readonly [number, number] | undefined {
+    const s = this.byActor.get(actor);
+    return s && !s.done && s.linkIndex + 1 < s.via.length ? [s.via[s.linkIndex]![1], s.via[s.linkIndex + 1]![1]] : undefined;
+  }
 
   /** Returns active link occupancy snapshots for encounter evaluation and flow sampling. */
   activeLinks(): CoarseLinkOccupancy[] {

@@ -17,6 +17,10 @@ export interface SeekOptions {
   handoff?: boolean;
   /** Encounter config override for this seek (`false` disables encounters during the jump). */
   encounters?: boolean | Partial<SimfileEncounters>;
+  /** Collect an intermediate sample every `sampleEvery` ticks during the seek (including link loads). */
+  sampleEvery?: number;
+  /** Optional callback invoked for each intermediate sample during the seek. */
+  onSample?: (sample: RuntimeVariableSample) => void;
 }
 
 /**
@@ -106,7 +110,7 @@ export class FidelityController {
       ...(nav && { closedSections: [...nav.closed].sort() }),
       occupancy: occupancyFor(this.runtime.placeIds, this.presence),
       transit: transitFor(snapTick, this.transit),
-      ...(this.runtime.clearance?.hasProfiles && { flows: this.runtime.clearance.flows(this.transit) }),
+      ...(this.runtime.clearance && (this.runtime.clearance.hasProfiles || this.current === "coarse") && { flows: this.runtime.clearance.flows(this.transit) }),
       ...(this.runtime.clearance && { bodies: this.runtime.clearance.sample() }),
       phase,
       sim_time: simTime,
