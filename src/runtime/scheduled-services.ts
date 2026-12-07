@@ -310,14 +310,10 @@ export class ScheduledServices {
   }
 
   /** Syncs observer-driven detail for every active rider walk before foot traffic steps. */
-  syncDetail(): void {
-    for (const booking of this.bookings.values()) booking.walk?.syncDetail();
-  }
+  syncDetail(): void { for (const booking of this.bookings.values()) booking.walk?.syncDetail(); }
 
   /** Syncs timed-opening waits for every active rider walk at `tick`. */
-  syncOpenings(tick: number): void {
-    for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick);
-  }
+  syncOpenings(tick: number): void { for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick); }
 
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
@@ -383,6 +379,11 @@ export class ScheduledServices {
       run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via, onward);
       if (run.moving) this.departures.set(bay, tick);
     }
+  }
+
+  flowMeta(id: string): { service: string; mode: string } | undefined {
+    const run = this.runs.get(id);
+    return run ? { service: run.line, mode: this.lines.get(run.line)!.spec.mode } : undefined;
   }
 
   sample(id: string): Partial<BodySample> | undefined {

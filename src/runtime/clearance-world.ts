@@ -17,7 +17,7 @@ import {
   applySharedNodeYielding, fromStallCourse,
   type Forecast, type YieldBodyView
 } from "./profile-yield.js";
-import { computeCrowdFlows, computeFlowSample } from "./tick-sample.js";
+import { computeCrowdFlows, computeFlowSample, type FlowBodyView } from "./tick-sample.js";
 import type { BodySample, FlowSample, TransitState } from "./types.js";
 import { WasmClearanceBridge } from "../wasm/clearance-bridge.js";
 import { advanceBodiesViaWasm } from "../wasm/clearance-step.js";
@@ -233,7 +233,17 @@ export class ClearanceWorld {
   }
 
   flows(transit: ReadonlyMap<string, TransitState>): FlowSample {
-    const views = Array.from(this.bodies.values(), (b) => b.journey ? { ...this.services?.sample(b.id), profile: b.profile, riders: b.journey.riders, trip: b.journey } : undefined).filter((v) => v !== undefined);
+    const views: FlowBodyView[] = [];
+    for (const b of this.bodies.values()) {
+      if (!b.journey) continue;
+      const svc = this.services?.flowMeta(b.id);
+      views.push({
+        ...(svc && { service: svc.service, mode: svc.mode }),
+        ...(b.profile !== undefined && { profile: b.profile }),
+        riders: b.journey.riders,
+        trip: b.journey
+      });
+    }
     return computeFlowSample(this.navigation, this.walkByActor, views, transit, this.coarseMovement);
   }
 

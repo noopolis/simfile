@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createBrowserWorld } from "../browser/browserWorld.js";
 import { parseSimfileSource } from "../schema/parse.js";
+import { ClearanceWorld } from "./clearance-world.js";
 import { createSimfileTraceSession } from "./trace-session.js";
 import { runSimfileTrace } from "./trace.js";
 
@@ -129,5 +130,49 @@ describe("per-link loads and coarse seek sampling", () => {
     for (const sample of trace.samples) {
       assert.equal("flows" in sample, false, "0.1 runs without movement_profiles or coarse fidelity must omit flows");
     }
+  });
+
+  it("attributes moving service bodies in flows() without calling services.sample()", () => {
+    const world = new ClearanceWorld(
+      {
+        bus_1: { at: [0, 0, 0, 0], size: [10, 2.4, 2.4], service: { line: "line_a", start: "s0" } }
+      },
+      {
+        line_a: {
+          mode: "bus",
+          stops: [
+            {
+              id: "s0",
+              dwell_ticks: 0,
+              travel_ticks: 4,
+              path: [[0, 0, 0, 0, 0], [1, 80, 0, 0, 0]],
+              via: [[0, 0], [1, 1]]
+            },
+            {
+              id: "s1",
+              dwell_ticks: 0,
+              travel_ticks: 4,
+              path: [[0, 80, 0, 0, Math.PI], [1, 0, 0, 0, Math.PI]],
+              via: [[0, 1], [1, 0]]
+            }
+          ]
+        }
+      },
+      {
+        nodes: [[0, 0, 0, 2], [80, 0, 0, 2]],
+        links: [[0, 1, "corr_bus", { width: 6, lanes: 2 }]]
+      }
+    );
+    world.advance(0, new Map());
+    let sampleCalls = 0;
+    const origSample = world.services!.sample.bind(world.services!);
+    world.services!.sample = (id) => {
+      sampleCalls += 1;
+      return origSample(id);
+    };
+    const flows = world.flows(new Map());
+    assert.equal(sampleCalls, 0, "flows() must not call services.sample() or sort service passengers");
+    assert.equal(flows.byLink?.["0>1"]?.corridor, "corr_bus");
+    assert.equal(flows.byLink?.["0>1"]?.byProfile.bus, 1);
   });
 });
