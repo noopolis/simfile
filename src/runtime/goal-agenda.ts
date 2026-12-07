@@ -58,6 +58,14 @@ export class ActorAgenda {
     /** How far into a day the next day's instances are made: 0 (midnight) for a named actor, spread for cohort members. */
     private readonly lead = 0) {}
 
+  /** An independent copy, for a group of travellers that splits. */
+  clone(): ActorAgenda {
+    const copy = new ActorAgenda(this.goals, this.resolve, this.lead);
+    copy.nextDay = this.nextDay;
+    copy.instances.push(...this.instances.map((instance) => ({ ...instance })));
+    return copy;
+  }
+
   /** Opens and gives up instances at `simTime`; `here` is the place the actor stands at, if any. */
   advance(simTime: number, here: string | undefined, arrivedThrough?: readonly string[]): GoalOutcome[] {
     this.observation = undefined;

@@ -1,15 +1,7 @@
 // Unsensed people move as counts along links. A camera never enters this state.
 // Full spacing runs only while a link sits inside an in-world observer radius.
 
-import { parseDurationSeconds } from "../kernel/duration.js";
-import { scheduledTripPackets } from "./group-flow-trips.js";
 import type { Simfile } from "../schema/model.js";
-
-const tickMetres = (simfile: Simfile): number => {
-  const raw = simfile.clock.sim_per_tick ?? simfile.clock.tick;
-  const seconds = typeof raw === "string" ? parseDurationSeconds(raw) : 1;
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : 1;
-};
 
 export interface FlowObserver {
   readonly id: string;
@@ -57,6 +49,8 @@ interface Packet {
   toPlace?: string;
   chain?: string;
   seq?: number;
+  /** The journey walking this packet: told when the walk ends, then the packet is spent. */
+  owner?: number;
 }
 
 export interface FlowTick {
@@ -98,6 +92,8 @@ export class GroupFlows {
   private crossed = 0;
   private targetCross = 0;
   private now = 0;
+  private arrivals: number[] = [];
+  private spent = 0;
 
   constructor(build: FlowBuild) {
     for (const link of build.links) {
@@ -121,6 +117,25 @@ export class GroupFlows {
   /** In-world observers only. A camera must not be passed here. */
   setObservers(observers: readonly FlowObserver[]): void {
     this.observers = observers;
+  }
+
+  /** Sets a journey's group walking along `route` from this tick; its end is reported by `takeArrivals`. */
+  launch(id: string, count: number, route: readonly number[], speed: number, spacing: number, owner: number): void {
+    this.packets.push({ id, count, route: [...route], linkIndex: 0, offset: 0, speed, spacing, sensed: undefined, loop: false, departTick: this.now, owner });
+    this.targetCross += count;
+  }
+
+  /** Journeys whose walks ended since the last call, in walking order. */
+  takeArrivals(): number[] {
+    const done = this.arrivals;
+    this.arrivals = [];
+    if (this.spent > 64 && this.spent * 2 > this.packets.length) {
+      const live = this.packets.filter((packet) => packet.owner === undefined || packet.count > 0);
+      this.packets.length = 0;
+      this.packets.push(...live);
+      this.spent = 0;
+    }
+    return done;
   }
 
   get population(): number {
@@ -152,9 +167,15 @@ export class GroupFlows {
         if (lead >= link.length - 1e-6) this.advance(packet);
       } else {
         packet.sensed = undefined;
-        // Trip duration comes from the routine's takes. Link load stays on the sample.
+        // The walk's duration sets its speed; what is left of a step carries onto the next link.
         packet.offset += packet.speed;
-        if (packet.offset >= link.length) this.advance(packet);
+        for (let next: FlowLink | undefined = link; next && packet.count > 0 && packet.offset >= next.length;) {
+          const left = packet.offset - next.length;
+          this.advance(packet);
+          if (packet.linkIndex >= packet.route.length - 1) break;
+          packet.offset = left;
+          next = this.byKey.get(keyOf(packet.route[packet.linkIndex]!, packet.route[packet.linkIndex + 1]!));
+        }
       }
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
@@ -211,6 +232,10 @@ export class GroupFlows {
       return;
     }
     this.crossed += packet.count;
+    if (packet.owner === undefined) return;
+    this.arrivals.push(packet.owner);
+    packet.count = 0;
+    this.spent += 1;
   }
 
   private segmentSensed(key: string): boolean {
@@ -290,111 +315,3 @@ export const linkBetween = (from: FlowNode, to: FlowNode, indexFrom: number, ind
 };
 
 export const usesGroupFlows = (simfile: Pick<Simfile, "navigation">): boolean => simfile.navigation?.flow_groups === true;
-
-const RIDER_SAMPLE = 16, SERVICE_MODE = new Set(["bus", "subway", "train", "tram", "ferry"]);
-
-export const flowRiderIds = (
-  simfile: Pick<Simfile, "cohorts" | "policies">,
-  members: { cohortOf(id: string): string | undefined; ids(): Iterable<string> }
-): string[] => {
-  const byCohort = new Map<string, string[]>();
-  const planners = new Set<string>();
-  for (const id of members.ids()) {
-    const cohortId = members.cohortOf(id);
-    const policy = cohortId ? simfile.policies?.[simfile.cohorts?.[cohortId]?.policy ?? ""] : undefined;
-    const rides = !!policy?.modes && Object.entries(policy.modes).some(([mode, weight]) => SERVICE_MODE.has(mode) && weight > 0);
-    if (!cohortId || !rides) continue;
-    if (policy?.estimate === "planner") planners.add(cohortId);
-    const list = byCohort.get(cohortId);
-    if (list) list.push(id);
-    else byCohort.set(cohortId, [id]);
-  }
-  const picked: string[] = [];
-  for (const [cohortId, list] of byCohort) {
-    if (planners.size > 0 && !planners.has(cohortId)) continue;
-    const n = Math.min(RIDER_SAMPLE, list.length);
-    for (let i = 0; i < n; i += 1) picked.push(list[Math.min(list.length - 1, Math.floor(((i + 0.5) * list.length) / n))]!);
-  }
-  return picked;
-};
-
-const firstPlace = (places: string[] | Record<string, number> | undefined): string | undefined => {
-  if (!places) return undefined;
-  return Array.isArray(places) ? places[0] : Object.keys(places)[0];
-};
-
-/** A goal or anchor may name a place, or an anchor whose places are listed on the cohort. */
-const resolvePlaceId = (
-  ref: string | Record<string, number> | undefined,
-  anchors: Record<string, string[] | Record<string, number>>
-): string | undefined => {
-  if (!ref) return undefined;
-  if (typeof ref !== "string") return firstPlace(ref);
-  const anchored = anchors[ref];
-  return anchored ? firstPlace(anchored) : ref;
-};
-
-/** One packet per cohort, on the shortest walk from its start to its first trip. */
-export const groupFlowsFromSimfile = (simfile: Simfile): GroupFlows | undefined => {
-  const nav = simfile.navigation;
-  const cohorts = simfile.cohorts;
-  if (!usesGroupFlows(simfile) || !nav || !cohorts) return undefined;
-  const spacing = nav.foot_spacing ?? 0.65;
-  const nodes: FlowNode[] = nav.nodes.map((pose) => ({ x: pose[0], z: pose[2] }));
-  const adj: number[][] = nodes.map(() => []);
-  const links: FlowLink[] = [];
-  for (const spec of nav.links) {
-    const from = spec[0];
-    const to = spec[1];
-    const a = nodes[from];
-    const b = nodes[to];
-    if (!a || !b) continue;
-    const corridor = typeof spec[2] === "string" ? spec[2] : `${from}>${to}`;
-    links.push(linkBetween(a, b, from, to, spacing, corridor));
-    adj[from]!.push(to);
-  }
-  const placeNode = (placeId: string | undefined): number | undefined => {
-    if (!placeId) return undefined;
-    const at = simfile.places[placeId]?.at;
-    return typeof at === "number" ? at : undefined;
-  };
-  const packets = scheduledTripPackets(simfile, nodes, spacing, tickMetres(simfile), placeNode, resolvePlaceId, (from, to) => shortest(adj, from, to));
-  if (!packets.length) return undefined;
-  const flows = new GroupFlows({ nodes, links, packets });
-  const radius = nav.detail_radius ?? 40;
-  const eyes: FlowObserver[] = [];
-  for (const [id, placeId] of Object.entries(simfile.presence)) {
-    const node = placeNode(placeId);
-    const pose = node === undefined ? undefined : nav.nodes[node];
-    if (!pose) continue;
-    eyes.push({ id, x: pose[0], z: pose[2], radius });
-  }
-  for (const [id, body] of Object.entries(simfile.bodies ?? {})) eyes.push({ id, x: body.at[0], z: body.at[2], radius });
-  flows.setObservers(eyes);
-  return flows;
-};
-
-const shortest = (adj: readonly number[][], from: number, to: number): number[] | undefined => {
-  if (from === to) return [from];
-  const prev = new Int32Array(adj.length).fill(-1);
-  const seen = new Uint8Array(adj.length);
-  const queue = [from];
-  seen[from] = 1;
-  for (let head = 0; head < queue.length; head += 1) {
-    const node = queue[head]!;
-    for (const next of adj[node] ?? []) {
-      if (seen[next]) continue;
-      seen[next] = 1;
-      prev[next] = node;
-      if (next === to) {
-        const route = [to];
-        let cursor = node;
-        while (cursor !== -1) { route.push(cursor); if (cursor === from) break; cursor = prev[cursor] ?? -1; }
-        route.reverse();
-        return route;
-      }
-      queue.push(next);
-    }
-  }
-  return undefined;
-};
