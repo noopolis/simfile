@@ -3,7 +3,7 @@ import { footPosition, type FootLane } from "./foot-lanes.js";
 import { FootSpace } from "./foot-space.js";
 import type { WalkableGround } from "./foot-ground.js";
 import { seededHash } from "./seeded-random.js";
-import type { FootAccount, FootKnot } from "./foot-walker.js";
+import { footSlices, type FootAccount, type FootKnot } from "./foot-walker.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
 // one party backs out of the way, at most for the given number of ticks.
@@ -65,7 +65,8 @@ export function chooseYielders(
   jammed: FootAccount[],
   blame: (token: FootAccount) => JamEdge[],
   room: (token: FootAccount, partners: FootAccount[], blocked: FootAccount[]) => BodyPose | undefined,
-  tick = 0
+  tick = 0,
+  canBack: (token: FootAccount) => boolean = () => true
 ): { yielder: FootAccount; aside?: BodyPose }[] {
   const edges = new Map(jammed.map((t) => [t, blame(t)] as const));
   const chosen: { yielder: FootAccount; aside?: BodyPose }[] = [];
@@ -82,13 +83,15 @@ export function chooseYielders(
     // The first party in that order whose yield frees another: a released claim, or a
     // free spot off the way that lets a partner it blocks take its next steps.
     // On open corners with no exclusive claims and dense crowds, fall back to backing off
-    // the youngest blocking walker so the cycle always unwinds instead of deadlocking.
+    // the youngest blocking walker with room behind it, so the cycle always unwinds instead of
+    // deadlocking: one standing where its walk begins has nowhere to back into.
     let pick: { yielder: FootAccount; aside?: BodyPose } | undefined;
-    let fallback: FootAccount | undefined;
+    let fallback: FootAccount | undefined, stuck: FootAccount | undefined;
     for (const m of order) {
       const blocked = group.filter((n) => n !== m && edges.get(n)!.some((e) => e.other === m));
       if (!blocked.length) continue;
-      fallback ??= m;
+      if (canBack(m)) fallback ??= m;
+      else stuck ??= m;
       const claim = blocked.some((n) => edges.get(n)!.some((e) => e.other === m && !e.physical) && m.held.length);
       const aside = room(m, group.filter((n) => n !== m), blocked);
       if (aside || claim) {
@@ -96,8 +99,9 @@ export function chooseYielders(
         break;
       }
     }
+    const last = fallback ?? stuck;
     if (pick) chosen.push(pick);
-    else if (fallback) chosen.push({ yielder: fallback });
+    else if (last) chosen.push({ yielder: last });
   }
   return chosen;
 }
@@ -328,7 +332,13 @@ export function resolveJams(active: Set<FootAccount>, fixed: FootSpace, maximum:
   };
   const room = (t: FootAccount, partners: FootAccount[], blocked: FootAccount[]) =>
     asideSpot(t, partners, space, ground, frees(t, blocked), tick);
-  for (const { yielder, aside } of chooseYielders(jammed, (t) => jamBlame(t, space, gates, active), room, tick)) {
+  // A walker backs off along its own course: it needs at least half its width of course behind it.
+  const canBack = (t: FootAccount) => {
+    const { trip, lane } = t.course(), total = trip.totalSteps, course = lane.side(t.side);
+    const here = footPosition(course, trip.progressSteps / total), behind = footPosition(course, Math.max(0, trip.progressSteps - footSlices / 2) / total);
+    return Math.hypot(here[0] - behind[0], here[2] - behind[2]) >= t.diameter / 2;
+  };
+  for (const { yielder, aside } of chooseYielders(jammed, (t) => jamBlame(t, space, gates, active), room, tick, canBack)) {
     const onSingleFile = yielder.course().lane.gates.some((g) => !g.exclusive);
     const duration = onSingleFile ? retreatTicks : retreatTicks - 2 + (seededHash(tick, yielder.actor, 5) % 5);
     startRetreat(yielder, tick, tick + duration, aside);
