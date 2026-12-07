@@ -32,6 +32,7 @@ describe("trip streams", () => {
     assert.equal(s.slot("c.0", "presence.left", 1).stream, "world");
     s.startTrip("c.1", { ends: ["r", "z"] });
     assert.equal(s.slot("c.1", "presence.left", 1).stream, "cohort:c");
+    assert.equal(s.slot("c.1", "profile.switched", 1, "r").stream, "world", "a parked-car switch is recorded even on a crowd trip");
   });
 
   it("records a trip whose waypoints or goal places an atom watches, one that rides, and one that walks among named bodies", () => {

@@ -121,6 +121,8 @@ export class TripStreams {
   }
 
   private memberStream(member: string, kind: string, place?: string): string {
+    // Parking and reclaim are fleet facts. They stay on `world` even during a crowd trip.
+    if (kind === "profile.switched") return DEFAULT_EMITTER_STREAM_ID;
     const stream = this.tripStream(member);
     if (stream !== undefined) {
       if (kind === "presence.arrived") this.trips.get(member)!.until = this.tick;
