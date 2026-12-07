@@ -101,15 +101,15 @@ const follow = (answer: PlannerAnswer): GoAct => {
 /**
  * With a planner: for each mode it prefers, the journey leaving last that still arrives by
  * `by - ahead` (or, when that has passed or the goal has no `by`, the one arriving first from
- * now); the least of the time it must leave ahead divided by the preference of the journey's
- * first ridden mode wins. Journeys that still arrive in time beat late ones.
+ * now). A mode the plan prefers beats a less preferred one, including a late drive back to a
+ * parked car against an on-time walk that would leave it. Equal preferences then prefer on-time.
  */
 const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situation: Situation, target: AgendaEntry,
   ahead: number, refused: ReadonlySet<string>, secondsPerTick: number): { answer: PlannerAnswer; leaveAt: number } | undefined => {
   // Its act lands at the next tick: the earliest it can leave, and so when a late journey is asked to leave.
   const earliest = Math.max((situation.now.tick + 1) * secondsPerTick, target.opens!);
   const arriveBy = target.by === undefined ? undefined : target.by - ahead;
-  let best: { answer: PlannerAnswer; leaveAt: number; late: boolean; cost: number } | undefined;
+  let best: { answer: PlannerAnswer; leaveAt: number; late: boolean; cost: number; preference: number } | undefined;
   for (const mode of [...planner.modes].sort()) {
     if (policy.preference(mode) <= 0) continue;
     const through = target.through && { through: target.through };
@@ -117,12 +117,18 @@ const planJourney = (policy: CompiledGoalSeeker, planner: PlannerAccess, situati
     if (!answer || answer.depart < earliest) answer = planner.ask({ to: target.at, depart_at: earliest, mode, ...through });
     const first = answer?.legs[0];
     if (!answer || !first || refused.has(`${first.to}>${first.way}`)) continue;
-    const ridden = answer.legs.find((leg) => leg.way !== DERIVED_WALK)?.mode ?? answer.legs[0]!.mode;
+    // A walk to the parked car, then the drive, rides the car. Scoring only the walk
+    // makes leaving the car look as good as driving it home.
+    const returnLeg = answer.legs.find((leg) => leg.mode !== first.mode);
+    const ridden = returnLeg?.mode ?? answer.legs.find((leg) => leg.way !== DERIVED_WALK)?.mode ?? first.mode;
     const preference = policy.preference(ridden);
     if (preference <= 0) continue;
     const leaveAt = Math.max(earliest, answer.depart), late = arriveBy !== undefined && answer.arrive > arriveBy;
     const cost = ((late || arriveBy === undefined ? answer.arrive : arriveBy) - leaveAt) / preference;
-    if (!best || (best.late && !late) || (best.late === late && cost < best.cost)) best = { answer, leaveAt, late, cost };
+    const better = !best
+      || preference > best.preference
+      || (preference === best.preference && ((best.late && !late) || (best.late === late && cost < best.cost)));
+    if (better) best = { answer, leaveAt, late, cost, preference };
   }
   return best;
 };

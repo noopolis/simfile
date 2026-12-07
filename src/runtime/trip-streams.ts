@@ -43,6 +43,8 @@ export interface CrowdTrip {
   rides?: boolean;
   /** It walks on the network (a walk, or a ride's access and exit). */
   walks?: boolean;
+  /** It drives a private vehicle. Those trips are recorded, same as shared rides. */
+  drives?: boolean;
 }
 export class TripStreams {
   private readonly counts = new Map<string, number>();
@@ -94,7 +96,7 @@ export class TripStreams {
   startTrip(member: string, trip: CrowdTrip): () => void {
     const before = this.trips.get(member);
     const shared = trip.rides || (trip.walks && (this.contact || !!this.observedTrip?.(member, trip)));
-    const stream = shared || this.recorded(member, trip.ends, [...trip.passed ?? [], ...trip.goals ?? []]) ? DEFAULT_EMITTER_STREAM_ID : this.crowd(member);
+    const stream = shared || trip.drives || this.recorded(member, trip.ends, [...trip.passed ?? [], ...trip.goals ?? []]) ? DEFAULT_EMITTER_STREAM_ID : this.crowd(member);
     const count = this.counts.get(stream);
     this.trips.set(member, { stream });
     return () => {
@@ -121,6 +123,8 @@ export class TripStreams {
   }
 
   private memberStream(member: string, kind: string, place?: string): string {
+    // Parking and reclaim are fleet facts. They stay on `world` even during a crowd trip.
+    if (kind === "profile.switched") return DEFAULT_EMITTER_STREAM_ID;
     const stream = this.tripStream(member);
     if (stream !== undefined) {
       if (kind === "presence.arrived") this.trips.get(member)!.until = this.tick;
