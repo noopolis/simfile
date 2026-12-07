@@ -217,7 +217,7 @@ export const createSimfileTraceSession = (
   }
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups, restTracker, profileOf, speedOf);
   const groupFlows: GroupFlows | undefined = groupFlowsFromSimfile(simfile);
-  let groupTick: { travelling: number; loads: Readonly<Record<string, number>> } | undefined;
+  let groupTick: { travelling: number; at: Readonly<Record<string, number>>; loads: Readonly<Record<string, number>> } | undefined;
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
@@ -256,8 +256,11 @@ export const createSimfileTraceSession = (
   const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
     const counted = engine.crowdCounts();
+    const at = { ...counted.at };
+    if (groupTick) for (const [place, count] of Object.entries(groupTick.at)) at[place] = (at[place] ?? 0) + count;
     const crowd = {
       ...counted,
+      at,
       ...(groupTick && { travelling: counted.travelling + groupTick.travelling }),
       ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
