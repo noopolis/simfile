@@ -205,7 +205,7 @@ export class GoalEngine {
       if (!entry?.member) continue;
       if (entry.resting !== undefined) { ctx.spatial.presence[id] = from; restingMembers.push(entry); }
       const undo = this.streams?.startTrip(id, { ends: [from, targetTo], passed: (input.through ?? []).map(throughPlace),
-        goals: this.members!.goalPlaces(entry.member), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride), drives: !picked.travel.ride && picked.travel.profile !== undefined && picked.travel.profile !== "walk" });
+        goals: this.members!.goalPlaces(entry.member), rides: !!picked.travel.ride, walks: !!(picked.travel.walk || picked.travel.ride), drives: !!picked.travel.switchFrom && !picked.travel.ride && picked.travel.profile !== undefined && picked.travel.profile !== "walk" });
       if (undo) undoTrips.push(undo);
     }
     const answered = typeof lookup === "object" ? buildAnsweredEvent(this.streams, ctx.runId, ctx.tick, ctx.simTime, seq, actorId, from, lookup) : undefined;
