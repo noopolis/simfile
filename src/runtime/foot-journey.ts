@@ -102,8 +102,8 @@ export class FootJourney {
     if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     t.waitingStopAt = this.world.openingStopStep(t.navigation!.via, t.progressSteps, t.totalSteps, tick, this.profile?.classes);
   }
-  /** Current network corridor (`section` or `"from>to"`) for flow sampling. */
-  currentCorridor(): string | undefined {
+  /** Current directed navigation link `[from, to]` node indices for flow sampling. */
+  currentLink(): readonly [number, number] | undefined {
     const via = this.trip.navigation?.via;
     if (!via || via.length < 2) return undefined;
     const progress = this.trip.progressSteps / this.trip.totalSteps;
@@ -114,7 +114,12 @@ export class FootJourney {
       else hi = mid;
     }
     const idx = Math.min(via.length - 1, Math.max(1, lo));
-    return this.world.corridorOf(via[idx - 1]![1], via[idx]![1]);
+    return [via[idx - 1]![1], via[idx]![1]];
+  }
+  /** Current network corridor (`section` or `"from>to"`) for flow sampling. */
+  currentCorridor(): string | undefined {
+    const link = this.currentLink();
+    return link ? this.world.corridorOf(link[0], link[1]) : undefined;
   }
   /** Promotes a cohort walker into full physical detail near an observer, or demotes it back to coarse. */
   syncDetail(): void {

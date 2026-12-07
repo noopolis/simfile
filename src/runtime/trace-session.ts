@@ -46,8 +46,9 @@ export interface SimfileTraceSessionSeek {
   readonly fidelity: FidelityLevel;
   readonly currentFidelity: FidelityLevel;
   readonly sample: RuntimeVariableSample;
+  readonly samples?: RuntimeVariableSample[];
   readonly events: RuntimeTraceEvent[];
-  readonly recorded: { sample: RuntimeVariableSample; events: RuntimeTraceEvent[] };
+  readonly recorded: { sample: RuntimeVariableSample; samples?: RuntimeVariableSample[]; events: RuntimeTraceEvent[] };
   readonly handoff?: HandoffVerification;
 }
 
@@ -245,12 +246,7 @@ export const createSimfileTraceSession = (
     simfile, options.seed, clock, runtime, presence, transit, watchedActors, groups, restTracker, options.fidelitySchedule
   );
 
-  const countEvent = (): void => {
-    eventCount += 1;
-    if (eventCount > options.ticks * EVENT_FUSE_LIMIT) {
-      throw new Error(`event fuse tripped at ${eventCount} events`);
-    }
-  };
+  const countEvent = (): void => { if (++eventCount > options.ticks * EVENT_FUSE_LIMIT) throw new Error(`event fuse tripped at ${eventCount} events`); };
 
   const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[]): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
@@ -306,15 +302,27 @@ export const createSimfileTraceSession = (
     }
     const jumpFidelity: FidelityLevel = seekOptions.fidelity ?? "coarse";
     const shouldHandoff = seekOptions.handoff ?? (jumpFidelity === "coarse");
+    const sampleEvery = seekOptions.sampleEvery;
+    if (sampleEvery !== undefined && (!Number.isInteger(sampleEvery) || sampleEvery < 1)) {
+      throw new RangeError(`seek sampleEvery must be a positive integer; got ${sampleEvery}`);
+    }
     const enc = jumpFidelity === "coarse" ? fidelityCtrl.ensureEncounters(seekOptions.encounters) : undefined;
     const startTick = nextTick;
     const allEvents: RuntimeTraceEvent[] = [], recordedEvents: RuntimeTraceEvent[] = [];
+    const allSamples: RuntimeVariableSample[] | undefined = sampleEvery !== undefined ? [] : undefined;
+    const recordedSamples: RuntimeVariableSample[] | undefined = sampleEvery !== undefined ? [] : undefined;
     const filterRecorded = Boolean(streams && tripDetail !== "everyone");
     for (let tick = startTick; tick < targetTick; tick += 1) {
       const result = runOneTick(tick, jumpFidelity, "seek", true, enc);
       for (const event of result.events) {
         allEvents.push(event);
         if (!filterRecorded || event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID) recordedEvents.push(event);
+      }
+      if ((allSamples || seekOptions.onSample) && ((tick - startTick + 1) % (sampleEvery ?? 1) === 0)) {
+        const mid = withRecorded(fidelityCtrl.snapshotSample(tick, state), []);
+        allSamples?.push(mid.sample);
+        recordedSamples?.push(mid.recorded.sample);
+        seekOptions.onSample?.(mid.recorded.sample);
       }
     }
     let handoff: HandoffVerification | undefined;
@@ -332,34 +340,25 @@ export const createSimfileTraceSession = (
     const wrapped = withRecorded(fidelityCtrl.snapshotSample(snapTick, state), allEvents);
     return {
       tick: nextTick, stepped: targetTick - startTick, fidelity: jumpFidelity, currentFidelity: fidelityCtrl.currentFidelity,
-      sample: wrapped.sample, events: allEvents,
-      recorded: { sample: wrapped.recorded.sample, events: recordedEvents },
+      sample: wrapped.sample, ...(allSamples && { samples: allSamples }), events: allEvents,
+      recorded: { sample: wrapped.recorded.sample, ...(recordedSamples && { samples: recordedSamples }), events: recordedEvents },
       ...(handoff && { handoff })
     };
   };
 
   const finish = (): RuntimeTraceEvent[] => {
-    if (markerEvents) {
-      return [...markerEvents];
-    }
-    if (nextTick < options.ticks) {
-      throw new Error(`run still open: ${options.ticks - nextTick} ticks have not been stepped`);
-    }
+    if (markerEvents) return [...markerEvents];
+    if (nextTick < options.ticks) throw new Error(`run still open: ${options.ticks - nextTick} ticks have not been stepped`);
     const minted: RuntimeTraceEvent[] = [];
     for (const [markerId, hits] of Object.entries(scanMarkers(markerSources, simfile.markers))) {
       for (const hit of hits) {
-        minted.push(createTraceEvent(options.runId, seq, "marker.seen", hit.simTime, markerId, hit.scope, hit.scope, {
-          alias: hit.alias,
-          marker: markerId,
-          source_event_id: hit.eventId,
-          source_event_kind: hit.eventKind
+        minted.push(createTraceEvent(options.runId, seq++, "marker.seen", hit.simTime, markerId, hit.scope, hit.scope, {
+          alias: hit.alias, marker: markerId, source_event_id: hit.eventId, source_event_kind: hit.eventKind
         }, [hit.eventId]));
         countEvent();
-        seq += 1;
       }
     }
-    markerEvents = minted;
-    return [...minted];
+    return [...(markerEvents = minted)];
   };
 
   return {

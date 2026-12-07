@@ -377,7 +377,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       ...(navigation && { closedSections: [...navigation.closed].sort() }),
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
       transit: transitFor(tick, transit),
-      ...(ctx.runtime.clearance?.hasProfiles && { flows: ctx.runtime.clearance.flows(transit) }),
+      ...(ctx.runtime.clearance && (ctx.runtime.clearance.hasProfiles || coarse) && { flows: ctx.runtime.clearance.flows(transit) }),
       ...(ctx.runtime.clearance && { bodies: ctx.runtime.clearance.sample() }),
       phase,
       sim_time: simTime,

@@ -98,9 +98,28 @@ export type RuntimeTraceEventPayload = Record<string, unknown> | Array<unknown> 
  */
 export type RuntimeTraceEvent = LedgerEventEnvelope<RuntimeTraceEventPayload>;
 
+export interface LinkLoadSample {
+  /** Directed navigation link key `"from>to"` (node indices). */
+  link: string;
+  /** Navigation corridor / section id, or `"from>to"` when unnamed. */
+  corridor: string;
+  /** Source node index in `navigation.nodes`. */
+  from: number;
+  /** Target node index in `navigation.nodes`. */
+  to: number;
+  /** Active mover units currently occupying this link. */
+  load: number;
+  /** Mesoscopic link capacity derived from length, lanes/width, and spacing. */
+  capacity: number;
+  /** Active mover units on this link split by movement profile (or mode fallback). */
+  byProfile: Record<string, number>;
+}
+
 export interface FlowSample {
   byProfile: Record<string, number>;
   byCorridor: Record<string, number>;
+  /** Active navigation links with load, capacity, and per-profile counts, sorted by link key. */
+  byLink?: Record<string, LinkLoadSample>;
 }
 
 /** A run's crowd as counts: cohort members at rest by place, and how many are travelling. */

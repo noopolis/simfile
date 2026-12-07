@@ -233,7 +233,8 @@ export class ClearanceWorld {
   }
 
   flows(transit: ReadonlyMap<string, TransitState>): FlowSample {
-    return computeFlowSample(this.navigation, this.walkByActor, this.activeBodyViews(), transit);
+    const views = Array.from(this.bodies.values(), (b) => b.journey ? { ...this.services?.sample(b.id), profile: b.profile, riders: b.journey.riders, trip: b.journey } : undefined).filter((v) => v !== undefined);
+    return computeFlowSample(this.navigation, this.walkByActor, views, transit, this.coarseMovement);
   }
 
   crowdFlows(transit: ReadonlyMap<string, TransitState>, cohortOf: (actor: string) => string | undefined) {

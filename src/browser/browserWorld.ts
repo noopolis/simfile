@@ -47,6 +47,8 @@ export interface BrowserWorldSeek {
   readonly currentFidelity: FidelityLevel;
   /** Snapshot sample at `targetTick`, filtered by `tripDetail`. */
   readonly sample: RuntimeVariableSample;
+  /** Intermediate coarse/full samples collected when `sampleEvery` was requested. */
+  readonly samples?: RuntimeVariableSample[];
   /** Recorded events emitted during the jump (including `fidelity.changed` and encounters). */
   readonly events: RuntimeTraceEvent[];
   /** Invariant verification summary when a `coarse -> full` handoff occurred. */
@@ -221,6 +223,12 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     if (seekOptions.fidelity !== undefined && !(FIDELITY_LEVELS as readonly unknown[]).includes(seekOptions.fidelity)) {
       throw new TypeError(`browser world seek fidelity must be one of ${FIDELITY_LEVELS.join(", ")}`);
     }
+    if (seekOptions.sampleEvery !== undefined && (!Number.isInteger(seekOptions.sampleEvery) || seekOptions.sampleEvery < 1)) {
+      throw new RangeError("browser world seek sampleEvery must be a positive integer");
+    }
+    if (seekOptions.onSample !== undefined && typeof seekOptions.onSample !== "function") {
+      throw new TypeError("browser world seek onSample must be a function");
+    }
     return guard(() => {
       const result = session.seek(targetTick, seekOptions);
       return {
@@ -229,6 +237,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
         fidelity: result.fidelity,
         currentFidelity: result.currentFidelity,
         sample: result.recorded.sample,
+        ...(result.recorded.samples && { samples: result.recorded.samples }),
         events: result.recorded.events,
         ...(result.handoff && { handoff: result.handoff })
       };

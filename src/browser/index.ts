@@ -18,8 +18,10 @@ export type { FidelityLevel, FidelityTickSpan, SimfileEncounters } from "../sche
 export type { HandoffVerification } from "../runtime/fidelity-handoff.js";
 export type { SeekOptions } from "../runtime/trace-session.js";
 export type {
+  FlowSample,
   FootPose,
   FootSegment,
+  LinkLoadSample,
   QueuedWorldAct,
   RuntimeTraceEvent,
   RuntimeVariableSample,
