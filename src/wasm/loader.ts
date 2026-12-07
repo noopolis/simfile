@@ -152,7 +152,7 @@ export const isWasmCoreExports = (raw: WebAssembly.Exports): raw is WebAssembly.
 const isArrayBufferLike = (value: unknown): value is ArrayBuffer =>
   value instanceof ArrayBuffer || Object.prototype.toString.call(value) === "[object ArrayBuffer]";
 
-const isWasmModuleLike = (value: unknown): value is WebAssembly.Module =>
+const isWasmModuleLike = (value: unknown): boolean =>
   value instanceof WebAssembly.Module || Object.prototype.toString.call(value) === "[object WebAssembly.Module]";
 
 const toBufferSource = (bytes: Uint8Array): ArrayBuffer => {
@@ -165,7 +165,7 @@ const toBufferSource = (bytes: Uint8Array): ArrayBuffer => {
 };
 
 const compileModuleAsync = async (source?: WasmCoreSource): Promise<WebAssembly.Module> => {
-  if (isWasmModuleLike(source)) return source;
+  if (isWasmModuleLike(source)) return source as WebAssembly.Module;
   if (typeof Response !== "undefined" && source instanceof Response) {
     if (typeof WebAssembly.compileStreaming === "function") {
       try {
