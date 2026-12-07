@@ -152,6 +152,8 @@ export class CohortMembers {
 
   /** The cohort of a member id, if the id names a member of a declared cohort. */
   cohortOf(id: string): string | undefined {
+    const known = this.setups.get(id);
+    if (known) return known.cohort;
     const parsed = parseMemberId(id);
     const cohort = parsed && this.cohorts.get(parsed.cohort);
     return cohort && parsed!.index < cohort.spec.count ? cohort.id : undefined;
