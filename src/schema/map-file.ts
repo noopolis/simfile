@@ -1,5 +1,5 @@
 import { open, realpath } from "node:fs/promises";
-import { dirname, relative, resolve, isAbsolute } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import YAML from "yaml";
 
@@ -30,8 +30,8 @@ const referencedMap = (document: unknown): string | undefined => {
 };
 
 const inside = (folder: string, file: string): boolean => {
-  const path = relative(folder, file);
-  return path !== "" && !path.startsWith("..") && !isAbsolute(path);
+  const rel = relative(folder, file);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
 interface ReadBoundedOptions {
@@ -122,7 +122,6 @@ export const readSimfileFiles = async (simfilePath: string, source: string): Pro
 
   let totalDataCodeUnits = 0;
   for (const ref of dataRefs) {
-    if (Object.hasOwn(files, ref.path)) continue;
     const text = await readConfinedFile({
       folder,
       reference: ref.path,

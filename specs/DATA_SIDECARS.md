@@ -45,9 +45,9 @@ data:
 Each entry is a strict object with two required keys:
 
 - `path`: portable project-relative path starting with `./`, with `/`
-  separators only, no `.` or `..` segments, no backslashes, null bytes, query
-  or fragment delimiters, or URL schemes, each segment matching
-  `/^[a-z0-9._-]+$/iu`, and ending in `.json`, `.yaml`, or `.yml`.
+  separators only, no `.`, `..`, or dot-prefixed segments, no backslashes, null
+  bytes, query or fragment delimiters, or URL schemes, each segment matching
+  `/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u`, and ending in `.json`, `.yaml`, or `.yml`.
 - `sha256`: required lowercase 64-character hexadecimal SHA-256 digest
   (`/^[0-9a-f]{64}$/u`) of the sidecar file's exact UTF-8 bytes.
 

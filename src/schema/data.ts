@@ -17,6 +17,7 @@ export const DATA_FILE_MAX_CODE_UNITS = 16_777_216;
 export const DATA_TOTAL_MAX_CODE_UNITS = 67_108_864;
 
 const DATA_PATH_MAX_CODE_UNITS = 256;
+const DATA_PATH_SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
 
 export const simfileDataPathSchema = z.string().min(1).max(DATA_PATH_MAX_CODE_UNITS).superRefine((value, context) => {
@@ -28,9 +29,9 @@ export const simfileDataPathSchema = z.string().min(1).max(DATA_PATH_MAX_CODE_UN
     || value.includes("\0")
     || value.includes("?")
     || value.includes("#")
-    || /^[a-z][a-z0-9+.-]*:/iu.test(value)
+    || /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value)
     || !/\.(json|yaml|yml)$/u.test(value)
-    || segments.some((segment) => !/^[a-z0-9._-]+$/iu.test(segment) || segment === "." || segment === "..")
+    || segments.some((segment) => !DATA_PATH_SEGMENT.test(segment))
   ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,

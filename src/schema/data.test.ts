@@ -224,12 +224,31 @@ data:
       () => parseSimfileSource(`simfile_version: "0.2"\nname: x\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./same.json, sha256: ${digest} }\n  routes: { path: ./same.json, sha256: ${digest} }\n`),
       refusedWith(["data", "routes", "path"], /already referenced by data\.places/)
     );
-    for (const badPath of ["../escape.json", "/abs.json", "./bad.txt", "./a/../b.json", "./a?q=1.json"]) {
+    for (const badPath of [
+      "../escape.json",
+      "/abs.json",
+      "./bad.txt",
+      "./a/../b.json",
+      "./a?q=1.json",
+      "./.hidden.json",
+      "./.hidden/places.json",
+      "./world-data/.secret.json",
+      "./.json",
+      "./..foo.json",
+      "./\u017f.json",
+      "./\u212a.json",
+      "./dir/\u017fplaces.json"
+    ]) {
       assert.throws(
         () => parseSimfileSource(`simfile_version: "0.2"\nname: x\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ${JSON.stringify(badPath)}, sha256: ${digest} }\n`),
         refusedWith(["data", "places", "path"], /data sidecar path/)
       );
     }
+    const upperParsed = parseSimfileSource(
+      `simfile_version: "0.2"\nname: x\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./World-Data/Places_01.json, sha256: ${digest} }\n`,
+      { files: { "./World-Data/Places_01.json": "{}" } }
+    );
+    assert.deepEqual(upperParsed.simfile.places, {});
     const dupJson = '{"a":{"label":"One"},"a":{"label":"Two"}}';
     assert.throws(
       () => parseSimfileSource(`simfile_version: "0.2"\nname: x\nclock: { seed: s, tick: 1s }\ndata:\n  places: { path: ./places.json, sha256: ${sha256Hex(dupJson)} }\n`, {
