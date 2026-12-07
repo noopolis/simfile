@@ -208,7 +208,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     // advances, so a rejected call leaves the session exactly as it was.
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = session.step().recorded;
+      const { sample, events } = session.step({ recordedOnly: true }).recorded;
       return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
     });
   };

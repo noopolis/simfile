@@ -90,7 +90,7 @@ export interface SimfileTraceSession {
   /** Upserts future changes and projects the closed set at the next boundary without stepping. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick. Throws once every tick has been stepped. */
-  step(options?: { fidelity?: FidelityLevel }): SimfileTraceSessionStep;
+  step(options?: { fidelity?: FidelityLevel; recordedOnly?: boolean }): SimfileTraceSessionStep;
   /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff). */
   seek(targetTick: number, options?: SeekOptions): SimfileTraceSessionSeek;
   /** Current execution fidelity level (`"full"` or `"coarse"`). */
@@ -248,23 +248,24 @@ export const createSimfileTraceSession = (
 
   const countEvent = (): void => { if (++eventCount > options.ticks * EVENT_FUSE_LIMIT) throw new Error(`event fuse tripped at ${eventCount} events`); };
 
-  const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[]): SimfileTraceSessionStep => {
+  const recordedTrip = streams && tripDetail !== "everyone"
+    ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID : undefined;
+  const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
     const crowd = {
       ...engine.crowdCounts(),
       ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
     const fullSample = { ...sample, crowd };
-    if (tripDetail === "everyone") return { sample: fullSample, events, recorded: { sample: fullSample, events } };
-    const recordedTrip = (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
+    if (!recordedTrip) return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     return { sample: fullSample, events, recorded: {
-      sample: { ...fullSample, transit: fullSample.transit.filter((entry) => recordedTrip(entry.agent)),
+      sample: { ...fullSample, transit: filteredTransit ? fullSample.transit : fullSample.transit.filter((entry) => recordedTrip(entry.agent)),
         ...(fullSample.bodies && { bodies: fullSample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
       events: events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
     } };
   };
 
-  const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters) => {
+  const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters, retainTransit?: (actor: string) => boolean) => {
     const activeEnc = level === "coarse" ? enc : undefined;
     const { transition } = fidelityCtrl.transitionTo(level, reason, tick, activeEnc);
     const fidelityTag = fidelityCtrl.schedule.isActive || level !== "full" ? level : undefined;
@@ -275,7 +276,7 @@ export const createSimfileTraceSession = (
       ...(groups && { groups }), ...(restTracker && { restTracker }),
       ...(level !== "full" && { fidelity: level }), ...(fidelityTag && { fidelityTag }),
       ...(transition && { fidelityTransition: transition }), ...(skipSample && { skipSample: true }),
-      ...(activeEnc && { encounters: activeEnc })
+      ...(activeEnc && { encounters: activeEnc }), ...(retainTransit && { retainTransit })
     });
     seq = result.nextSeq;
     nextTick = tick + 1;
@@ -288,12 +289,13 @@ export const createSimfileTraceSession = (
     return result;
   };
 
-  const step = (stepOptions?: { fidelity?: FidelityLevel }): SimfileTraceSessionStep => {
+  const step = (stepOptions?: { fidelity?: FidelityLevel; recordedOnly?: boolean }): SimfileTraceSessionStep => {
     if (nextTick >= options.ticks) throw new Error(`run closed: all ${options.ticks} ticks have been stepped`);
     const tick = nextTick;
     const level = stepOptions?.fidelity ?? fidelityCtrl.schedule.levelAt(tick);
-    const result = runOneTick(tick, level, "schedule", false, level === "coarse" ? fidelityCtrl.ensureEncounters() : undefined);
-    return withRecorded(result.sample, result.events);
+    const retainTransit = stepOptions?.recordedOnly ? recordedTrip : undefined;
+    const result = runOneTick(tick, level, "schedule", false, level === "coarse" ? fidelityCtrl.ensureEncounters() : undefined, retainTransit);
+    return withRecorded(result.sample, result.events, retainTransit !== undefined);
   };
 
   const seek = (targetTick: number, seekOptions: SeekOptions = {}): SimfileTraceSessionSeek => {
