@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { compileGoalSeeker, decideGoalSeeker, habitKey, learnHabit, type HabitStore, type PublicMap } from "./goal-seeker.js";
 import type { AgendaEntry, Situation, TravelOption } from "./goal-types.js";
+import type { PlannerAnswer, PlannerLeg } from "./route-planner.js";
 
 const H = 3600;
 const work: AgendaEntry = { goal: 0, day: 0, at: "work", opens: 0, by: 9 * H, late: 0, give_up: H, state: "open" };
@@ -15,6 +16,17 @@ const options: TravelOption[] = [{ key: "tram", mode: "tram", ticks: 20 }, { key
 const map: PublicMap = { secondsPerTick: 60, options: () => options };
 const store = (): HabitStore => ({ habit: new Map() });
 const noDraw = () => { throw new Error("a fixed margin draws nothing"); };
+const journey = (legs: PlannerLeg[]): PlannerAnswer => ({
+  lookup: legs.map((leg) => leg.mode).join(">"), instrument: "planner", snapshot: 0,
+  depart: legs[0]!.depart, arrive: legs.at(-1)!.arrive, duration: legs.at(-1)!.arrive - legs[0]!.depart, legs
+});
+const ride = (line: string, mode: string, depart: number, arrive: number): PlannerLeg[] => [
+  { from: "home", to: `${line}-a`, way: "walk", mode: "walk", depart, arrive: depart + 120 },
+  { from: `${line}-a`, to: `${line}-b`, way: line, mode, depart: depart + 120, arrive: arrive - 120,
+    ride: { line, board: `${line}-a`, alight: `${line}-b`, boards: depart + 120, wait: 0 } },
+  { from: `${line}-b`, to: "work", way: "walk", mode: "walk", depart: arrive - 120, arrive }
+];
+const plannerOf = (answers: Record<string, PlannerAnswer>) => ({ modes: Object.keys(answers), ask: (input: { mode?: string }) => answers[input.mode ?? ""] ?? null });
 
 describe("goal_seeker", () => {
   it("gives the same act for the same sensed situation, whoever asks", () => {
@@ -59,6 +71,36 @@ describe("goal_seeker", () => {
       situation({ now: { tick: 528, sim_time: 528 * 60, day: 0 } }, { ...work, takes: { about: 12 * 60, error: 0 } }), memory, noDraw);
     assert.deepEqual(decision, { acts: [{ affordance: "affordance:go", input: { to: "work", route: "walk" } }] });
     assert.deepEqual([memory.habit.get(habitKey("home", "work", "walk")), memory.habit.get(habitKey("home", "work", "cart"))], [12, 108]);
+  });
+
+  it("with a planner, weighs each journey's time by its mode preference, so a much faster bus beats a slower tram", () => {
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", modes: { tram: 2.2, bus: 1.98 } });
+    const planner = plannerOf({
+      bus: journey(ride("bus-1", "bus", 9 * H - 600, 9 * H)),
+      tram: journey(ride("tram-1", "tram", 9 * H - 2400, 9 * H)),
+      walk: journey([{ from: "home", to: "work", way: "walk", mode: "walk", depart: 9 * H - 7200, arrive: 9 * H }])
+    });
+    // The bus takes 10 minutes and the tram 40: 600 / 1.98 beats 2400 / 2.2, so it leaves at 08:50 (asks again at 529).
+    assert.deepEqual(decideGoalSeeker(policy, map, situation(), store(), noDraw, planner), { acts: [], next: 529 });
+  });
+
+  it("with a planner, drives a parked car back even late rather than walk away from it on time", () => {
+    const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", modes: { car: 2 } });
+    const earliest = 101 * 60;
+    const planner = plannerOf({
+      car: journey([
+        { from: "home", to: "lot", way: "walk", mode: "walk", depart: earliest, arrive: earliest + 600 },
+        { from: "lot", to: "work", way: "walk", mode: "car", depart: earliest + 660, arrive: 9 * H + 600 }
+      ]),
+      walk: journey([{ from: "home", to: "work", way: "walk", mode: "walk", depart: 9 * H - 1800, arrive: 9 * H }])
+    });
+    assert.deepEqual(decideGoalSeeker(policy, map, situation(), store(), noDraw, planner),
+      { acts: [{ affordance: "affordance:go", input: { to: "lot", route: "walk", lookup: "walk>car" } }] });
+    // Parked right here, it drives straight off.
+    const here = plannerOf({ ...Object.fromEntries(planner.modes.map((mode) => [mode, planner.ask({ mode })!])),
+      car: journey([{ from: "home", to: "work", way: "walk", mode: "car", depart: earliest, arrive: 9 * H + 600 }]) });
+    assert.deepEqual(decideGoalSeeker(policy, map, situation(), store(), noDraw, here),
+      { acts: [{ affordance: "affordance:go", input: { to: "work", route: "walk", lookup: "car", mode: "car" } }] });
   });
 
   it("estimates from its own habit and learns it from each trip", () => {
