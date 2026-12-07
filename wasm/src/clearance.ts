@@ -2,11 +2,14 @@
 // Matches src/runtime/clearance-world.ts and clearance-deadlock.ts.
 
 import { courseSweep, poseOnCourse, samePoseVals } from "./course";
-import { bodyFootprintAt, bodyFootprintPolyAt, hasPartner, initFootprint, pathPtrOf, runYieldingBodies } from "./forecast";
+import { BOX_BYTES, GRID_MIN_ITEMS, gridBuild, gridInsert, gridNear, writeEnvelopesBox } from "./broadphase";
+import { bodyFootprintAt, bodyFootprintPolyAt, hasPartner, initFootprint, pathPtrOf } from "./forecast";
+import { runYieldingBodies } from "./yield";
 import { envelopesOverlapAny, writeSweptEnvelope, writeSweptEnvelopes } from "./geometry";
 import { hypot2 } from "./math";
 import {
   allocSliceBytes,
+  allocSliceBytes64,
   allocTempBytes,
   allocTempBytes64,
   deadlockRolePtr,
@@ -43,7 +46,7 @@ import {
   totalStepsPtr
 } from "./memory";
 
-function tryBackOff(idx: i32, totalCount: i32): bool {
+function tryBackOff(idx: i32, totalCount: i32, grid: i32, boxes: i32): bool {
   const before: f64 = load<f64>(progressStepsPtr + idx * 8);
   if (before <= 0.0) return false;
   const totalSteps: f64 = load<f64>(totalStepsPtr + idx * 8);
@@ -82,6 +85,7 @@ function tryBackOff(idx: i32, totalCount: i32): bool {
 
   store<i32>(occEnvPtr + idx * 4, sweptPtr);
   store<i32>(occEnvCountPtr + idx * 4, 1);
+  refile(grid, boxes, idx, sweptPtr, 1);
   store<f64>(posXPtr + idx * 8, load<f64>(posesPtr + 32));
   store<f64>(posYPtr + idx * 8, load<f64>(posesPtr + 40));
   store<f64>(posZPtr + idx * 8, load<f64>(posesPtr + 48));
@@ -93,6 +97,13 @@ function tryBackOff(idx: i32, totalCount: i32): bool {
   store<f64>(forecastStepPtr + idx * 8, -1.0);
   store<i32>(outMovedPtr + idx * 4, 1);
   return true;
+}
+
+/** Files a body's new occupied envelopes in the slice's grid. */
+function refile(grid: i32, boxes: i32, idx: i32, envPtr: i32, count: i32): void {
+  if (grid < 0) return;
+  writeEnvelopesBox(envPtr, count, ENV_BYTES, boxes + idx * BOX_BYTES);
+  gridInsert(grid, idx, boxes + idx * BOX_BYTES);
 }
 
 export function stepBodies(totalCount: i32, activeCount: i32, slicesPerTick: i32): i32 {
@@ -112,6 +123,16 @@ export function stepBodies(totalCount: i32, activeCount: i32, slicesPerTick: i32
       store<i32>(occEnvPtr + b * 4, bodyFootprintAt(b));
       store<i32>(occEnvCountPtr + b * 4, 1);
     }
+    // The grid hands each mover the occupants whose bounds may meet its sweep; the rest cannot block it.
+    let grid: i32 = -1, boxes: i32 = 0, found: i32 = 0;
+    if (totalCount >= GRID_MIN_ITEMS) {
+      boxes = allocSliceBytes64(<u64>totalCount * <u64>BOX_BYTES);
+      found = allocSliceBytes64(<u64>totalCount * 4 + 4);
+      if (boxes < 0 || found < 0) return -1;
+      for (let b: i32 = 0; b < totalCount; b++) writeEnvelopesBox(bodyFootprintAt(b), 1, ENV_BYTES, boxes + b * BOX_BYTES);
+      grid = gridBuild(boxes, 0, totalCount, activeCount * 16, true);
+      if (grid < 0) return -1;
+    }
 
     if (!runYieldingBodies(activeCount, false)) return -1;
 
@@ -121,7 +142,7 @@ export function stepBodies(totalCount: i32, activeCount: i32, slicesPerTick: i32
 
       if (role === 2) {
         waiting = true;
-        tryBackOff(i, totalCount);
+        tryBackOff(i, totalCount, grid, boxes);
         if (hasMemoryError()) return -1;
       } else {
         const before: f64 = load<f64>(progressStepsPtr + i * 8);
@@ -174,7 +195,19 @@ export function stepBodies(totalCount: i32, activeCount: i32, slicesPerTick: i32
           const squeeze: bool = role === 1 && load<i32>(deadlockSqueezePtr + i * 4) !== 0;
           const myFoot: i32 = bodyFootprintAt(i);
 
-          for (let other: i32 = 0; other < totalCount; other++) {
+          let near: i32 = -1;
+          if (grid >= 0) {
+            const queryBox: i32 = allocTempBytes(BOX_BYTES);
+            if (queryBox < 0) {
+              tempRewind(mark);
+              return -1;
+            }
+            writeEnvelopesBox(sweptPtr, sweptCount, ENV_BYTES, queryBox);
+            near = gridNear(grid, queryBox, found);
+          }
+          const visits: i32 = near < 0 ? totalCount : near;
+          for (let k: i32 = 0; k < visits; k++) {
+            const other: i32 = near < 0 ? k : load<i32>(found + k * 4);
             if (other === i) continue;
             if (squeeze && hasPartner(i, other)) continue;
             const otherOcc: i32 = load<i32>(occEnvPtr + other * 4);
@@ -203,6 +236,7 @@ export function stepBodies(totalCount: i32, activeCount: i32, slicesPerTick: i32
             }
             store<i32>(occEnvPtr + i * 4, sweptPtr);
             store<i32>(occEnvCountPtr + i * 4, sweptCount);
+            refile(grid, boxes, i, sweptPtr, sweptCount);
             store<i32>(outMovedPtr + i * 4, 1);
           }
         }

@@ -17,8 +17,13 @@ AssemblyScript (`asc`) into `dist/wasm/simfile-core.wasm`.
   `courseHorizon`, and `courseSweep`.
 - `src/geometry.ts` implements monotone-chain convex `hull`, `sweptEnvelope`,
   `sweptEnvelopes`, AABB pre-checks, and separating-axis `overlaps`.
-- `src/forecast.ts` implements `approachingBody` lookahead caching,
-  `yieldingBodies`, and slice-0 deadlock edge computation.
+- `src/forecast.ts` implements `approachingBody` lookahead caching.
+- `src/yield.ts` implements `yieldingBodies` and slice-0 deadlock edge
+  computation.
+- `src/broadphase.ts` implements the uniform-grid broad phase both all-pairs
+  loops sit behind (the yield pass and the slice sweep's occupancy check), the
+  counterpart of `src/runtime/clearance-grid.ts`: it only drops pairs whose
+  bounds cannot overlap, so results stay byte-identical.
 - `src/clearance.ts` implements the 48-slice `ClearanceWorld.advanceBodies`
   sweep and `stepRoadBackOff`.
 - `src/index.ts` exports the language-agnostic scalar C-style ABI consumed by

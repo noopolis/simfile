@@ -4,6 +4,10 @@ This folder contains deterministic Simfile runtime helpers.
 
 Movement with a clearance binding advances in 48 equal slices per tick
 (`clearance-world.ts`, with the JS body-sweep kernel in `clearance-step-js.ts`).
+From 24 bodies on, the sweep's occupancy check and the crossing-yield pass look
+up candidates in a uniform grid (`clearance-grid.ts`, cells twice the mean
+footprint) instead of trying every pair; the grid only drops pairs whose bounds
+cannot overlap, so a step is byte-identical to the all-pairs loops.
 An occupied swept footprint holds a body and its entire travelling party.
 Positions, sub-tick progress and physical arrivals come from the same tick
 in native runs and browser sessions. Parked bodies continue to occupy space.
@@ -27,6 +31,8 @@ for cycles. In each cycle the first party, youngest first among those in
 another's physical way, whose yield frees a partner gives way: it drops its
 claims and steps to the nearest reachable spot clear of its partners' paths,
 or backs along its own course, until nobody waits on it or twelve ticks pass.
+With no spot free, the one that backs off is the first with room behind it: a
+walker where its walk begins has none.
 Spots come only from walkable ground (`foot-ground.ts`): the centre lines and
 passing lanes of walking courses joined so far and declared standing spots, so
 a yielder never leaves a deck, a stair or a sidewalk.
@@ -116,7 +122,8 @@ the equivalence and opt-in scaling tests.
   `profile.switched`), and multi-leg profile-switch routing for direct policies
   and `route_planner`.
 - `linked-groups.ts` coordinates top-level `groups` and cohort `group_size`
-  linked parties: shared departures, walking cohesion distance, `on_wait` and
+  linked parties: shared departures, walking cohesion distance (those far ahead
+  of the last member wait for it; those beside it walk on), `on_wait` and
   `on_capacity` splits, `at_destination` / `next_node` / `manual` rejoins, and
   `group.split` / `group.rejoined` lifecycle transitions.
 - `planner-openings.ts` indexes cyclic timed openings (`navigation.openings`)

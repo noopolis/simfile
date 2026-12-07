@@ -1,7 +1,7 @@
 // Language-agnostic scalar C-style ABI exports for Simfile's Wasm simulation core.
 
 import { stepBodies } from "./clearance";
-import { computeDeadlockEdges, getLastNextOverlapCount, getLastYieldWaitCount } from "./forecast";
+import { computeDeadlockEdges, getLastNextOverlapCount, getLastYieldWaitCount } from "./yield";
 import { angleDiff, cosF64, hypot2, hypot3, sinF64 } from "./math";
 import {
   ABI_VERSION,

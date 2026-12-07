@@ -5,6 +5,8 @@ import { parseSimfileSource } from "../schema/parse.js";
 import type { BodyPose, NavigationSpec } from "../schema/movement.js";
 import { runSimfileTrace } from "./trace-run.js";
 import { traceAtBothDetails } from "./foot-detail.test-helper.js";
+import { chooseYielders, type JamEdge } from "./foot-jams.js";
+import type { FootAccount } from "./foot-walker.js";
 import type { TransitSample } from "./types.js";
 
 const spacing = 0.65;
@@ -174,4 +176,16 @@ test("dense opposing pedestrian standoff on a multi-lane walkway clears with zer
       if (tick > 0) arrived.set(agent, tick);
     }
   assert.equal(arrived.size, 2 * crowd, "all 12 opposing walkers should arrive without hanging: " + JSON.stringify([...arrived]));
+});
+
+test("a jam with no spot to step aside to backs off a party with room behind it, not one where its walk begins", () => {
+  const account = (actor: string, born: number) =>
+    ({ actor, born, stuck: 0, held: [], course: () => ({ lane: { gates: [] } }) }) as unknown as FootAccount;
+  // The youngest, just leaving its door, and an older walker arriving there stand in each other's way.
+  const leaving = account("leaving", 2), arriving = account("arriving", 1);
+  const blame = (t: FootAccount): JamEdge[] => [{ other: t === leaving ? arriving : leaving, physical: true }];
+  const picks = chooseYielders([arriving, leaving], blame, () => undefined, 0, (t) => t !== leaving);
+  assert.deepEqual(picks.map((p) => p.yielder.actor), ["arriving"]);
+  // With nobody able to back off, the youngest still yields as before.
+  assert.deepEqual(chooseYielders([arriving, leaving], blame, () => undefined, 0, () => false).map((p) => p.yielder.actor), ["leaving"]);
 });
