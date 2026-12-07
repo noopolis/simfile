@@ -103,6 +103,7 @@ export const advanceCoarseBodies = (
       travel.progress = trip.foot ? trip.foot.progress(trip, 1) : reported(trip);
       travel.arrivalTick = tick + Math.ceil(remaining / footSlices);
       trip.foot?.observeCoarse(travel, tick);
+      if (trip.waitingStopAt !== undefined && trip.progressSteps >= trip.waitingStopAt - 1e-10) travel.navigation = "waiting";
     }
 
     if (remaining <= 0) {
