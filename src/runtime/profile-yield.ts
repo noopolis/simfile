@@ -1,6 +1,7 @@
 import { stationaryShare } from "../kernel/course.js";
 import type { BodyPose, BodySpec, ClearanceCourse, NavigationGates } from "../schema/movement.js";
 import { courseHorizon, courseSweep, overlaps, poseOnCourse, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
+import { indexGrid, laterCandidates, unionBox } from "./clearance-grid.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
 import type { FootJourney } from "./foot-journey.js";
 import { footSlices } from "./foot-walker.js";
@@ -75,10 +76,13 @@ export function yieldingBodies<T extends ClearanceYieldBody>(active: readonly T[
   for (const body of active) if (body.deadlock?.role === "loser") held.add(body);
   const passages = active.map(body => body.journey!.foot?.drivingBudget(slice) === 0
     ? { step: body.journey!.progressSteps, segments: [], next: undefined } : approachingBody(body));
+  // A pair whose passages' bounds cannot meet never crosses, so the grid only drops pairs the loop would skip.
+  const bounds = passages.map(p => unionBox(p.segments.map(s => s.space)));
+  const grid = indexGrid(bounds);
   for (let i = 0; i < active.length; i++) {
     const first = active[i]!, a = passages[i]!.segments;
     if (held.has(first) || !a.length) continue;
-    for (let j = i + 1; j < active.length; j++) {
+    for (const j of laterCandidates(i, bounds, grid)) {
       const second = active[j]!, b = passages[j]!.segments;
       if (held.has(second) || !b.length) continue;
       const crossing = a.some(p => b.some(q => Math.cos(p.heading - q.heading) < .92 && overlaps(p.space, q.space)));

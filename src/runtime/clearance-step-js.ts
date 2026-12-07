@@ -2,6 +2,7 @@ import { fromStation } from "../kernel/course.js";
 import type { BodyPose, BodySpec } from "../schema/movement.js";
 import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
 import { courseSweep, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
+import { BoxGrid, GRID_MIN_ITEMS, unionBox } from "./clearance-grid.js";
 import { effectiveStopAt, reported, type GuidedTrip } from "./navigation-trip.js";
 import type { PrivateFootParty } from "./private-foot.js";
 import { approachingBody, yieldingBodies, type Forecast } from "./profile-yield.js";
@@ -55,6 +56,9 @@ export const advanceBodiesJs = <B extends JsClearanceBody>(
   const occupied = new Map<string, readonly Envelope[]>();
   for (let slice = 0; slice < slicesPerTick; slice += 1) {
     for (const body of bodies.values()) occupied.set(body.id, [body.footprint]);
+    // The grid hands each mover the occupants whose bounds may meet its sweep; the rest cannot block it.
+    const grid = occupied.size >= GRID_MIN_ITEMS ? new BoxGrid<string>([...bodies.values()].map((b) => b.footprint)) : undefined;
+    if (grid) for (const body of bodies.values()) grid.insert(body.id, body.footprint);
     const { held: yieldToTraffic } = yieldingBodies(active, slice);
     for (const body of active) {
       const trip = body.journey!;
@@ -69,6 +73,7 @@ export const advanceBodiesJs = <B extends JsClearanceBody>(
         body.waiting = true;
         const backed = stepRoadBackOff(body.id, body.size, body.at, trip.path, before, trip.totalSteps, budget, occupied);
         if (backed) {
+          grid?.insert(body.id, unionBox(occupied.get(body.id)!)!);
           body.at = backed.at;
           body.footprint = backed.footprint;
           trip.progressSteps = backed.progressSteps;
@@ -93,7 +98,8 @@ export const advanceBodiesJs = <B extends JsClearanceBody>(
       if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
         const swept = sweptEnvelopes(body.size, poses);
         const squeezePartners = body.deadlock?.role === "winner" && body.deadlock.squeeze ? body.deadlock.partners : undefined;
-        for (const [other, space] of occupied) {
+        for (const other of grid?.near(unionBox(swept)!) ?? occupied.keys()) {
+          const space = occupied.get(other)!;
           if (other === body.id || squeezePartners?.has(other) || !overlapsAny(swept, space)) continue;
           const otherBody = bodies.get(other);
           if (
@@ -111,6 +117,7 @@ export const advanceBodiesJs = <B extends JsClearanceBody>(
           body.at = to;
           body.footprint = sweptEnvelope(body.size, [to]);
           occupied.set(body.id, swept);
+          grid?.insert(body.id, unionBox(swept)!);
         }
       }
       if (!body.waiting) {
