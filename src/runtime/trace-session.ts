@@ -175,7 +175,7 @@ export const createSimfileTraceSession = (
     }
     return profileOf(id).speed ?? actorWalkSpeed(simfile, id);
   };
-  const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker);
+  const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker, options.wasmCore === true);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";

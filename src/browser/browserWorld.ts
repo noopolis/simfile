@@ -32,6 +32,8 @@ export interface BrowserWorldOptions {
   tripDetail?: "crowd" | "everyone";
   /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
+  /** Opt-in WebAssembly clearance body sweep core (default `false`; falls back to JS if unavailable). */
+  wasmCore?: boolean;
 }
 
 export interface BrowserWorldSeek {
@@ -86,7 +88,7 @@ export interface BrowserWorldSession {
   finish(): RuntimeTraceEvent[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -116,7 +118,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks, files, tripDetail, fidelitySchedule } = options;
+  const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = options;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -134,7 +136,15 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
   }
   const validatedSchedule = validateFidelitySchedule(fidelitySchedule);
-  return { runId, seed, ticks, files, ...(tripDetail && { tripDetail }), ...(validatedSchedule && { fidelitySchedule: validatedSchedule }) };
+  if (wasmCore !== undefined && typeof wasmCore !== "boolean") {
+    throw new TypeError("createBrowserWorld wasmCore must be a boolean when provided");
+  }
+  return {
+    runId, seed, ticks, files,
+    ...(tripDetail && { tripDetail }),
+    ...(validatedSchedule && { fidelitySchedule: validatedSchedule }),
+    ...(wasmCore !== undefined && { wasmCore })
+  };
 };
 
 const readSource = (source: string): string => {
@@ -158,11 +168,14 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
-    runId, seed, ticks, ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule })
+    runId, seed, ticks,
+    ...(tripDetail && { tripDetail }),
+    ...(fidelitySchedule && { fidelitySchedule }),
+    ...(wasmCore && { wasmCore })
   }, RUNTIME_NAME);
   let faulted = false;
 

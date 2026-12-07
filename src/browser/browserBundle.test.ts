@@ -23,6 +23,7 @@ const ALLOWED_SOURCE = [
   /^src\/kernel\/(course|duration|range|sha256|stochastic)\.ts$/,
   /^src\/ledger\/(markers|stable)\.ts$/,
   /^src\/dynamics\/(buildInput|canonicalJson|limits)\.ts$/,
+  /^src\/wasm\/(clearance-bridge|clearance-step|embedded-binary|loader)\.ts$/,
   /^src\/world\/addresses\.ts$/
 ];
 
@@ -100,6 +101,18 @@ describe("simfile/browser bundle probe", () => {
     assert.deepEqual(events, native.events.map(stableStringify));
     assert.deepEqual(samples, native.samples.map(stableStringify));
     assert.deepEqual(actResults, native.actResults.map(stableStringify));
+
+    const wasmSession = entry.createBrowserWorld(WALK_SOURCE, { ...options, wasmCore: true });
+    const wasmEvents: string[] = [];
+    const wasmSamples: string[] = [];
+    while (!wasmSession.done) {
+      const step = wasmSession.step(grouped.get(wasmSession.tick));
+      wasmEvents.push(...step.events.map(stableStringify));
+      wasmSamples.push(stableStringify(step.sample));
+    }
+    wasmEvents.push(...wasmSession.finish().map(stableStringify));
+    assert.deepEqual(wasmEvents, events);
+    assert.deepEqual(wasmSamples, samples);
   });
 
   it("is published as the simfile/browser subpath", async () => {

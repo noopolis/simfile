@@ -61,6 +61,7 @@ export const runSimfileCommand = async (
       ticks: options.ticks!,
       ...(options.tripDetail && { tripDetail: options.tripDetail }),
       ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
+      ...((options.wasmCore || process.env.SIMFILE_WASM_CORE === "1") && { wasmCore: true }),
     });
     process.stdout.write(`wrote run ${runId} to ${run.outDir}\n`);
     return 0;

@@ -315,3 +315,27 @@ Timer discipline:
 - Neither `src/wasm/`, `src/runtime/`, nor `src/browser/` implementation files
   may call `setTimeout`, `setInterval`, `Date.now`, or `performance.now`.
   Benchmarks and timing instrumentation live strictly in test/benchmark scripts.
+
+---
+
+## 9. Measured Phase 1 Pilot Results
+
+Measured on Apple silicon (Node 22.23.5 and headless Google Chrome 158 Web
+Worker loading `dist/wasm/simfile-core.wasm` over HTTP `application/wasm` via
+`initWasmCore(fetch(...))`), comparing `wasmCore: false` (JS) vs `wasmCore: true`
+(Wasm):
+
+| Environment | Fixture (5,000 members) | Ticks | JS mean / median | Wasm mean / median | Speedup (mean / median) | Byte-identical |
+|---|---|---:|---:|---:|---:|---|
+| Node 22 | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 600 | 11.48 / 11.18 ms | 3.16 / 2.92 ms | **3.63x / 3.83x** | Yes |
+| Node 22 | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 300 | 24.21 / 24.02 ms | 5.17 / 4.90 ms | **4.68x / 4.90x** | Yes |
+| Node 22 | `crowdDetailWorld(5000)` (0 bodies, `foot_spacing: 0.65`) | 600 | 0.89 / 0.85 ms | 0.80 / 0.72 ms | 1.11x / 1.18x (0 bodies) | Yes |
+| Chrome 158 Worker | Multi-service settlement (18 bodies, 13 lines, `5s/tick`) | 600 | 6.94 / 6.80 ms | 2.27 / 2.10 ms | **3.06x / 3.24x** | Yes |
+| Chrome 158 Worker | Multi-service settlement (30 bodies, 20 lines, `5s/tick`) | 300 | 11.67 / 11.70 ms | 3.99 / 3.70 ms | **2.92x / 3.16x** | Yes |
+| Chrome 158 Worker | `crowdDetailWorld(5000)` (0 bodies, `foot_spacing: 0.65`) | 600 | 0.60 / 0.50 ms | 0.55 / 0.50 ms | 1.09x / 1.00x (0 bodies) | Yes |
+
+Compatibility verification (500 ticks each): `examples/small-town`,
+`examples/apron`, and `examples/ants` produce byte-identical `ledger.jsonl`,
+`report.json`, `telemetry.json`, and `viewer-trace.json` under `wasmCore: true`
+vs `wasmCore: false`.
+

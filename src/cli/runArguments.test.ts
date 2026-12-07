@@ -28,10 +28,13 @@ describe("run argument matrix", () => {
     });
   }
 
-  it("accepts local/view switches and rejects duplicate or unknown flags", () => {
+  it("accepts local/view/wasm-core switches and rejects duplicate or unknown flags", () => {
     assert.equal(parseRunArguments(["Simfile", "--local"]).local, true);
     assert.equal(parseRunArguments(["Simfile", "--view"]).view, true);
+    assert.equal(parseRunArguments(["Simfile"]).wasmCore, undefined);
+    assert.equal(parseRunArguments(["Simfile", "--wasm-core"]).wasmCore, true);
     assert.throws(() => parseRunArguments(["Simfile", "--view", "--view"]), /Duplicate/u);
+    assert.throws(() => parseRunArguments(["Simfile", "--wasm-core", "--wasm-core"]), /Duplicate/u);
     assert.throws(() => parseRunArguments(["Simfile", "--future"]), /Unknown flag/u);
     assert.throws(() => parseRunArguments([]), /Missing Simfile/u);
     assert.throws(() => parseRunArguments(["one", "two"]), /Unexpected positional/u);

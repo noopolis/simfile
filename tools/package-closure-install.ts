@@ -163,6 +163,25 @@ export const assertInstalledClosure = async (
   if (imported.stdout !== "import-only-ok\n" || imported.stderr !== "") {
     fail("importing the installed CLI produced entrypoint side effects");
   }
+  const wasmProbe = path.join(installRoot, "load-wasm-core.mjs");
+  const installedWasmFile = path.join(installedRoot, "dist/wasm/simfile-core.wasm");
+  const installedWasmApi = pathToFileURL(path.join(installedRoot, "dist/wasm/index.js")).href;
+  await writeFile(wasmProbe, `
+import { readFile } from "node:fs/promises";
+const api = await import(${JSON.stringify(installedWasmApi)});
+const bytes = await readFile(${JSON.stringify(installedWasmFile)});
+const ok = await api.initWasmCore(bytes);
+if (!ok) throw new Error("initWasmCore rejected packed simfile-core.wasm");
+const instance = api.createWasmCoreInstance();
+if (!instance || instance.abiVersion() !== api.WASM_CORE_ABI_VERSION) {
+  throw new Error("packed simfile-core.wasm failed ABI check");
+}
+process.stdout.write("installed-wasm-ok\\n");
+`, "utf8");
+  const wasmChecked = await runPackageClosureProcess(process.execPath, [wasmProbe], installRoot);
+  if (wasmChecked.stdout !== "installed-wasm-ok\n" || wasmChecked.stderr !== "") {
+    fail("installed simfile-core.wasm failed to load and instantiate");
+  }
   await assertInstalledDevelopmentCommands(installRoot, installedRoot);
   return { steleResolved: path.relative(installRealRoot, steleRealPath) };
 };

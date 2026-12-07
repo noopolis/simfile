@@ -265,7 +265,8 @@ export const compileRuntime = (
   simfile: Simfile,
   speedOf?: (rider: string) => number | undefined,
   profileOf: (rider: string) => ResolvedMovementProfile = (rider) => resolveMovementProfile(simfile, rider),
-  restTracker?: ProfileRestTracker
+  restTracker?: ProfileRestTracker,
+  wasmCore = false
 ): CompiledTraceRuntime => {
   const variables = parseVariableSpecs(simfile);
 
@@ -346,7 +347,7 @@ export const compileRuntime = (
   };
   return {
     initialPresence: { ...simfile.presence },
-    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation, simfile.movement_profiles, profileOf) }),
+    ...((simfile.bodies || simfile.navigation) && { clearance: new ClearanceWorld(simfile.bodies ?? {}, simfile.services, simfile.navigation, simfile.movement_profiles, profileOf, wasmCore) }),
     transit: new Map(),
     travelRoutes,
     travel,
