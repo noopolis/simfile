@@ -3,7 +3,7 @@ import { ACTOR_SENSES, INSTRUMENT_SENSE_PREFIX, throughPlace, type ActorSense } 
 import type { Simfile } from "../schema/model.js";
 import { buildAnsweredEvent, byOrdinal, emitGoalOutcome, memberActor, namedActors, WakeQueue, type EngineActor } from "./goal-actors.js";
 import { decideGoalSeeker, habitKey, habitWay, learnHabit, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
-import { deriveNotices, observeHere } from "./goal-senses.js";
+import { deriveNotices, observeHere, travelNoticesUnchanged } from "./goal-senses.js";
 import { dayOf } from "./goal-time.js";
 import type { CohortMembers } from "./cohort-members.js";
 import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js";
@@ -302,7 +302,12 @@ export class GoalEngine {
         if (st && (st.navigation === "blocked" || st.navigation === "full" || st.full)) this.touched.add(actor);
       }
     } else {
-      for (const actor of this.moving) this.touched.add(actor);
+      for (const actor of this.moving) {
+        const state = transit.get(actor.id);
+        if (state && actor.decided && (actor.due === undefined || actor.due > tick)
+          && travelNoticesUnchanged(state, actor.sortedSenses, actor.last, actor.agenda, this.planners)) continue;
+        this.touched.add(actor);
+      }
     }
     const awake = [...this.touched].sort(byOrdinal);
     this.touched.clear();

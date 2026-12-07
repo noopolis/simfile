@@ -1,3 +1,6 @@
+import { INSTRUMENT_SENSE_PREFIX, type ActorSense } from "../schema/goals.js";
+import type { ActorAgenda } from "./goal-agenda.js";
+import type { RoutePlanner } from "./route-planner.js";
 import type { TransitState } from "./types.js";
 import type { ActorObservations, AgendaEntry, AgendaObservation, HereObservation, Notice } from "./goal-types.js";
 
@@ -19,6 +22,27 @@ export const observeHere = (actor: string, presence: Readonly<Record<string, str
   return { travelling: { from: state.from, to: state.to,
     ...(state.progress !== undefined && { progress: Math.round(state.progress * 1000) / 1000 }), ...(hold && { hold }), ...(passed && { passed }) } };
 };
+
+/** A mechanical traveller needs a fresh reading when a granted sense can
+ * produce a notice. Along an ordinary trip, progress alone never does. */
+export function travelNoticesUnchanged(
+  state: TransitState,
+  granted: readonly ActorSense[],
+  previous: ActorObservations,
+  agenda: ActorAgenda,
+  planners: ReadonlyMap<string, RoutePlanner>
+): boolean {
+  for (const sense of granted) {
+    if (sense === "sense:here") {
+      const here = previous[sense];
+      if (!here || !("travelling" in here) || state.through || here.travelling.hold !== holdOf(state)
+        || here.travelling.from !== state.from || here.travelling.to !== state.to) return false;
+    } else if (sense === "sense:agenda") {
+      if (previous[sense] !== agenda.observe()) return false;
+    } else if (previous[sense] !== planners.get(sense.slice(INSTRUMENT_SENSE_PREFIX.length))?.currentView()) return false;
+  }
+  return true;
+}
 
 const entryKey = (entry: AgendaEntry): string => `${entry.goal}:${entry.day}`;
 
@@ -56,7 +80,7 @@ const hereNotices = (before: HereObservation | undefined, after: HereObservation
  * Progress along the way is read, never noticed.
  */
 export const deriveNotices = (before: ActorObservations, after: ActorObservations): Notice[] => [
-  ...(after["sense:agenda"] ? agendaNotices(before["sense:agenda"], after["sense:agenda"]) : []),
+  ...(after["sense:agenda"] && after["sense:agenda"] !== before["sense:agenda"] ? agendaNotices(before["sense:agenda"], after["sense:agenda"]) : []),
   ...(after["sense:here"] !== undefined || before["sense:here"] !== undefined ? hereNotices(before["sense:here"], after["sense:here"]) : []),
   ...instrumentNotices(before, after)
 ];
