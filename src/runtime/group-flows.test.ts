@@ -44,6 +44,20 @@ describe("group flows", () => {
     assert.ok(Math.abs(done.crossingTicks - refCross) <= 1, `crossing ${done.crossingTicks} vs ${refCross}`);
   });
 
+  it("stays indoors until the departure tick and stops on arrival", () => {
+    const build = street(10);
+    build.packets[0]!.departTick = 3;
+    const flows = new GroupFlows(build);
+    assert.equal(flows.step().travelling, 0);
+    assert.equal(flows.step().travelling, 0);
+    assert.equal(flows.step().travelling, 0);
+    assert.equal(flows.step().travelling, 10);
+    const length = build.links[0]!.length;
+    let seen = 0;
+    for (let tick = 0; tick < 80 && seen < 10; tick += 1) seen = flows.step().travelling > 0 ? seen : 10;
+    for (let tick = 0; tick < 5; tick += 1) assert.equal(flows.step().travelling, 0, `still out after arrival ${tick} length ${length}`);
+  });
+
   it("steps 50k then 100k as counts, and reports 500k", () => {
     const time = (people: number, packets: number): number => {
       const nodes: FlowNode[] = [{ x: 0, z: 0 }, { x: 80, z: 0 }];

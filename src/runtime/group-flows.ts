@@ -2,7 +2,7 @@
 // Full spacing runs only while a link sits inside an in-world observer radius.
 
 import { parseDurationSeconds } from "../kernel/duration.js";
-import { coarseDelayFactor } from "./coarse-movement.js";
+import { scheduledTripPackets } from "./group-flow-trips.js";
 import type { Simfile } from "../schema/model.js";
 
 const tickMetres = (simfile: Simfile): number => {
@@ -35,7 +35,7 @@ export interface FlowBuild {
   readonly nodes: readonly FlowNode[];
   readonly links: readonly FlowLink[];
   /** People who share one route, already outdoors. */
-  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean }[];
+  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean; departTick?: number; startedMetres?: number }[];
 }
 
 interface Packet {
@@ -51,6 +51,8 @@ interface Packet {
   sensed: Float64Array | undefined;
   /** Walk back along the same links when the trip ends, so the count stays on the street. */
   loop: boolean;
+  /** Sim tick when this slice leaves. Earlier ticks it is indoors. */
+  departTick: number;
 }
 
 export interface FlowTick {
@@ -89,6 +91,7 @@ export class GroupFlows {
   private queue = 0;
   private crossed = 0;
   private targetCross = 0;
+  private now = 0;
 
   constructor(build: FlowBuild) {
     for (const link of build.links) {
@@ -100,8 +103,10 @@ export class GroupFlows {
     for (const spec of build.packets) {
       this.packets.push({
         id: spec.id, count: spec.count, route: [...spec.route], linkIndex: 0, offset: 0,
-        speed: spec.speed, spacing: spec.spacing, sensed: undefined, loop: spec.loop === true
+        speed: spec.speed, spacing: spec.spacing, sensed: undefined, loop: spec.loop === true,
+        departTick: spec.departTick ?? 0
       });
+      if ((spec.startedMetres ?? 0) > 0) this.place(this.packets[this.packets.length - 1]!, spec.startedMetres ?? 0);
       this.targetCross += spec.count;
     }
   }
@@ -116,11 +121,13 @@ export class GroupFlows {
   }
 
   step(): FlowTick {
+    const tick = this.now;
+    this.now += 1;
     const loads: Record<string, number> = {};
     let travelling = 0;
     let queue = 0;
     for (const packet of this.packets) {
-      if (packet.count <= 0 || packet.linkIndex >= packet.route.length - 1) continue;
+      if (packet.count <= 0 || tick < packet.departTick || packet.linkIndex >= packet.route.length - 1) continue;
       const from = packet.route[packet.linkIndex]!;
       const to = packet.route[packet.linkIndex + 1]!;
       const key = keyOf(from, to);
@@ -138,14 +145,28 @@ export class GroupFlows {
         if (lead >= link.length - 1e-6) this.advance(packet);
       } else {
         packet.sensed = undefined;
-        const delay = coarseDelayFactor(loads[key] ?? 0, link.capacity);
-        packet.offset += packet.speed / delay;
+        // Trip duration comes from the routine's takes. Link load stays on the sample.
+        packet.offset += packet.speed;
         if (packet.offset >= link.length) this.advance(packet);
       }
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;
     return { loads, travelling, queue, crossingTicks: this.crossingTicks };
+  }
+
+  private place(packet: Packet, metres: number): void {
+    let left = metres;
+    while (left > 0 && packet.linkIndex < packet.route.length - 1) {
+      const from = packet.route[packet.linkIndex]!;
+      const to = packet.route[packet.linkIndex + 1]!;
+      const link = this.byKey.get(keyOf(from, to));
+      if (!link) return;
+      const room = link.length - packet.offset;
+      if (left < room) { packet.offset += left; return; }
+      left -= room;
+      this.advance(packet);
+    }
   }
 
   private advance(packet: Packet): void {
@@ -280,21 +301,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile): GroupFlows | undefined 
     const at = simfile.places[placeId]?.at;
     return typeof at === "number" ? at : undefined;
   };
-  const packets: FlowBuild["packets"][number][] = [];
-  for (const [id, cohort] of Object.entries(cohorts)) {
-    const startKey = cohort.start ?? Object.keys(cohort.anchors)[0]!;
-    const origin = placeNode(resolvePlaceId(firstPlace(cohort.anchors[startKey]), cohort.anchors));
-    let goal: number | undefined;
-    for (const entry of cohort.goals) {
-      const node = placeNode(resolvePlaceId(entry.at, cohort.anchors));
-      if (node !== undefined && node !== origin) { goal = node; break; }
-    }
-    if (origin === undefined || goal === undefined) continue;
-    const route = shortest(adj, origin, goal);
-    if (!route || route.length < 2) continue;
-    const metresPerSecond = typeof cohort.params.walk_speed === "number" ? cohort.params.walk_speed : 1.2;
-    packets.push({ id, count: cohort.count, route, speed: metresPerSecond * tickMetres(simfile), spacing, loop: true });
-  }
+  const packets = scheduledTripPackets(simfile, nodes, spacing, tickMetres(simfile), placeNode, resolvePlaceId, (from, to) => shortest(adj, from, to));
   if (!packets.length) return undefined;
   const flows = new GroupFlows({ nodes, links, packets });
   const radius = nav.detail_radius ?? 40;
