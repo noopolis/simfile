@@ -1,8 +1,15 @@
 // Unsensed people move as counts along links. A camera never enters this state.
 // Full spacing runs only while a link sits inside an in-world observer radius.
 
+import { parseDurationSeconds } from "../kernel/duration.js";
 import { coarseDelayFactor } from "./coarse-movement.js";
 import type { Simfile } from "../schema/model.js";
+
+const tickMetres = (simfile: Simfile): number => {
+  const raw = simfile.clock.sim_per_tick ?? simfile.clock.tick;
+  const seconds = typeof raw === "string" ? parseDurationSeconds(raw) : 1;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 1;
+};
 
 export interface FlowObserver {
   readonly id: string;
@@ -28,7 +35,7 @@ export interface FlowBuild {
   readonly nodes: readonly FlowNode[];
   readonly links: readonly FlowLink[];
   /** People who share one route, already outdoors. */
-  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number }[];
+  readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean }[];
 }
 
 interface Packet {
@@ -42,6 +49,8 @@ interface Packet {
   spacing: number;
   /** Set only while this link is sensed. One offset per person, lead first. */
   sensed: Float64Array | undefined;
+  /** Walk back along the same links when the trip ends, so the count stays on the street. */
+  loop: boolean;
 }
 
 export interface FlowTick {
@@ -91,7 +100,7 @@ export class GroupFlows {
     for (const spec of build.packets) {
       this.packets.push({
         id: spec.id, count: spec.count, route: [...spec.route], linkIndex: 0, offset: 0,
-        speed: spec.speed, spacing: spec.spacing, sensed: undefined
+        speed: spec.speed, spacing: spec.spacing, sensed: undefined, loop: spec.loop === true
       });
       this.targetCross += spec.count;
     }
@@ -143,7 +152,13 @@ export class GroupFlows {
     packet.linkIndex += 1;
     packet.offset = 0;
     packet.sensed = undefined;
-    if (packet.linkIndex >= packet.route.length - 1) this.crossed += packet.count;
+    if (packet.linkIndex < packet.route.length - 1) return;
+    if (packet.loop) {
+      packet.route.reverse();
+      packet.linkIndex = 0;
+      return;
+    }
+    this.crossed += packet.count;
   }
 
   private segmentSensed(key: string): boolean {
@@ -230,7 +245,18 @@ const firstPlace = (places: string[] | Record<string, number> | undefined): stri
   return Array.isArray(places) ? places[0] : Object.keys(places)[0];
 };
 
-/** One packet per cohort, on the shortest walk from its start to its first goal. */
+/** A goal or anchor may name a place, or an anchor whose places are listed on the cohort. */
+const resolvePlaceId = (
+  ref: string | Record<string, number> | undefined,
+  anchors: Record<string, string[] | Record<string, number>>
+): string | undefined => {
+  if (!ref) return undefined;
+  if (typeof ref !== "string") return firstPlace(ref);
+  const anchored = anchors[ref];
+  return anchored ? firstPlace(anchored) : ref;
+};
+
+/** One packet per cohort, on the shortest walk from its start to its first trip. */
 export const groupFlowsFromSimfile = (simfile: Simfile): GroupFlows | undefined => {
   const nav = simfile.navigation;
   const cohorts = simfile.cohorts;
@@ -256,13 +282,18 @@ export const groupFlowsFromSimfile = (simfile: Simfile): GroupFlows | undefined 
   };
   const packets: FlowBuild["packets"][number][] = [];
   for (const [id, cohort] of Object.entries(cohorts)) {
-    const origin = placeNode(firstPlace(cohort.anchors[cohort.start ?? Object.keys(cohort.anchors)[0]!]));
-    const goalAt = cohort.goals[0]?.at;
-    const goal = placeNode(typeof goalAt === "string" ? goalAt : firstPlace(goalAt));
+    const startKey = cohort.start ?? Object.keys(cohort.anchors)[0]!;
+    const origin = placeNode(resolvePlaceId(firstPlace(cohort.anchors[startKey]), cohort.anchors));
+    let goal: number | undefined;
+    for (const entry of cohort.goals) {
+      const node = placeNode(resolvePlaceId(entry.at, cohort.anchors));
+      if (node !== undefined && node !== origin) { goal = node; break; }
+    }
     if (origin === undefined || goal === undefined) continue;
     const route = shortest(adj, origin, goal);
     if (!route || route.length < 2) continue;
-    packets.push({ id, count: cohort.count, route, speed: 1.2, spacing });
+    const metresPerSecond = typeof cohort.params.walk_speed === "number" ? cohort.params.walk_speed : 1.2;
+    packets.push({ id, count: cohort.count, route, speed: metresPerSecond * tickMetres(simfile), spacing, loop: true });
   }
   if (!packets.length) return undefined;
   const flows = new GroupFlows({ nodes, links, packets });
