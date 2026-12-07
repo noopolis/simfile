@@ -8,7 +8,7 @@ import { dayOf } from "./goal-time.js";
 import type { CohortMembers } from "./cohort-members.js";
 import { ledgerSlot, type LedgerSlot, type TripStreams } from "./trip-streams.js";
 import { DERIVED_WALK, freezeClone, type ActorObservations, type GoAct, type GoInput, type GoRefusal, type Situation } from "./goal-types.js";
-import { flowRiderIds, usesGroupFlows } from "./group-flows.js";
+import { perPersonMembers } from "./group-flow-trips.js";
 import { departParty, type SpatialActionContext } from "./rule-actions.js";
 import type { DerivedWalking } from "./derived-walk.js";
 import type { LinkedGroups } from "./linked-groups.js";
@@ -64,7 +64,7 @@ export class GoalEngine {
     this.named = namedActors(simfile, planners);
     for (const actor of this.named) this.actors.set(actor.id, actor);
     let ordinal = Object.keys(simfile.actors ?? {}).length;
-    const memberIds = usesGroupFlows(simfile) && members ? flowRiderIds(simfile, members) : members?.ids() ?? [];
+    const memberIds = members ? perPersonMembers(simfile, members) : [];
     for (const id of memberIds) {
       const actor = memberActor(simfile, members!, planners, id, ordinal++);
       this.actors.set(id, actor);

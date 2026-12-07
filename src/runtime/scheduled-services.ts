@@ -1,6 +1,7 @@
 import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
 import { advanceCoarseServiceRuns, advanceServiceRuns, stepServicePassengers, StopWaitQueues, updateCoarseServicePassenger, type ServiceWaitEntry } from "./coarse-services.js";
 import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
+import type { ServiceCrowd } from "./group-flow-journeys.js";
 import type { LinkedGroups } from "./linked-groups.js";
 import type { NavigationWorld } from "./navigation-world.js";
 import type { BodySample, FootPose, TransitState } from "./types.js";
@@ -65,6 +66,8 @@ export class ScheduledServices {
   private readonly groupReserved = new Map<string, Set<string>>();
   private readonly waitQueues = new StopWaitQueues();
   groups?: LinkedGroups;
+  /** Riders travelling as counts, who alight and board standing bodies just before bodies leave. */
+  crowd?: ServiceCrowd;
   readonly transitions: Transition[] = [];
 
   constructor(services: Record<string, ServiceSpec>, bodies: Record<string, BodySpec>,
@@ -283,10 +286,7 @@ export class ScheduledServices {
   }
 
   /** The rider gives up its ride. */
-  leave(id: string): void {
-    this.bookings.delete(id);
-    this.waitQueues.remove(id);
-  }
+  leave(id: string): void { this.bookings.delete(id); this.waitQueues.remove(id); }
 
   /** Prepares active service bookings for `coarse` fidelity by releasing FootTraffic and seeding FIFO queues. */
   enterCoarse(tick: number, transit: ReadonlyMap<string, TransitState>): void {
@@ -355,6 +355,7 @@ export class ScheduledServices {
       onward?: { to: string; path: ClearanceCourse; via: NavigationGates; ticks: number }[]) => boolean,
     stalled: (id: string) => boolean,
     park: (id: string) => void): void {
+    this.crowd?.exchange(this.runs.values(), (run) => (this.lines.get(run.line)!.spec.capacity ?? Infinity) - this.occupiedSeats(run as Run), tick);
     for (const run of this.runs.values()) {
       if (run.moving) continue;
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
@@ -382,8 +383,7 @@ export class ScheduledServices {
   }
 
   flowMeta(id: string): { service: string; mode: string } | undefined {
-    const run = this.runs.get(id);
-    return run ? { service: run.line, mode: this.lines.get(run.line)!.spec.mode } : undefined;
+    const run = this.runs.get(id); return run ? { service: run.line, mode: this.lines.get(run.line)!.spec.mode } : undefined;
   }
 
   sample(id: string): Partial<BodySample> | undefined {

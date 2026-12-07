@@ -1,0 +1,265 @@
+// Travelling groups. A group decides with the same goal rule a person uses (its leader's agenda,
+// time over mode preference, its planner when it has one), walks the links as a count, waits at
+// the stop, boards real bodies up to their capacity (the rest wait for the next one), rides and
+// alights. Nothing here reads a camera, so the same groups board whether watched or not.
+
+import { drawUnitForKey } from "../kernel/stochastic.js";
+import type { Simfile } from "../schema/model.js";
+import type { CohortMembers } from "./cohort-members.js";
+import { ActorAgenda } from "./goal-agenda.js";
+import { compileGoalSeeker, decideGoalSeeker, type CompiledGoalSeeker, type HabitStore, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
+import { dayOf } from "./goal-time.js";
+import { DERIVED_WALK, type GoInput, type GoRefusal } from "./goal-types.js";
+import type { FlowGroupSpec } from "./group-flow-trips.js";
+import type { GroupFlows } from "./group-flows.js";
+import type { RoutePlanner } from "./route-planner.js";
+import type { TravelOptions } from "./trace-compile.js";
+
+/** A service body as riders see it. */
+export interface CrowdRun {
+  readonly id: string;
+  readonly line: string;
+  readonly index: number;
+  readonly moving: boolean;
+  readonly closed?: boolean;
+  readonly passengers: Set<string>;
+}
+
+/** Riders who travel as counts: they alight from and board standing bodies just before bodies leave. */
+export interface ServiceCrowd {
+  exchange(runs: Iterable<CrowdRun>, free: (run: CrowdRun) => number, tick: number): void;
+}
+
+export interface JourneyWorld {
+  simfile: Simfile;
+  members: CohortMembers;
+  travelOptions: TravelOptions;
+  planners: ReadonlyMap<string, RoutePlanner>;
+  seed: string;
+  secondsPerTick: number;
+  flows: GroupFlows;
+  spacing: number;
+  /** The links a walk between two places takes, and its length. */
+  walkRoute(from: string, to: string): { route: readonly number[]; metres: number } | undefined;
+}
+
+interface Ride { line: string; board: number; alight: number; exit: number }
+type Hop =
+  | { kind: "walk"; to: string; through?: string[] }
+  | { kind: "timed"; to: string; until: number; through?: string[] }
+  | { kind: "access" | "wait"; to: string; from: string; route: string; ride: Ride; until: number }
+  | { kind: "ride"; to: string; ride: Ride; run: string }
+  | { kind: "exit"; to: string; until: number };
+
+interface Journey {
+  id: string;
+  leader: string;
+  members: string[];
+  policy: CompiledGoalSeeker;
+  planner?: RoutePlanner;
+  agenda: ActorAgenda;
+  store: HabitStore;
+  place?: string;
+  /** The tick it next decides at, while it stands at a place. */
+  due: number;
+  hop?: Hop;
+  refused: { input: GoInput; code: GoRefusal }[];
+  splits: number;
+  /** A shared trip out: its members are also in their own group, so it counts only while travelling. */
+  outing: boolean;
+}
+
+const GO = ["affordance:go"] as const;
+/** A group that has waited this long for a body gives the ride up and decides again. */
+const WAIT_GIVE_UP_SECONDS = 1800;
+
+export class FlowJourneys implements ServiceCrowd {
+  private readonly journeys: Journey[] = [];
+  private readonly waiting = new Map<string, Journey[]>();
+  private readonly riding = new Map<string, Journey[]>();
+  private readonly lines = new Map<string, { index: Map<string, number>; travel: number[] }>();
+  private readonly modes: string[];
+  private readonly cohorts = new Set<string>();
+  /** Whether service bodies board these riders. Without them a ride takes its declared ticks. */
+  boarding = false;
+
+  constructor(private readonly world: JourneyWorld, specs: readonly FlowGroupSpec[]) {
+    const { simfile, members } = world;
+    for (const [id, line] of Object.entries(simfile.services ?? {}))
+      this.lines.set(id, { index: new Map(line.stops.map((stop, i) => [stop.id, i])), travel: line.stops.map((stop) => stop.travel_ticks) });
+    this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
+      ...Object.values(simfile.services ?? {}).map((service) => service.mode),
+      ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
+    for (const spec of specs) {
+      const setup = members.setup(spec.leader)!;
+      const policy = simfile.policies![members.cohort(setup.cohort)!.policy]!;
+      if (policy.kind !== "goal_seeker") continue;
+      this.cohorts.add(setup.cohort);
+      const agenda = spec.goals ? new ActorAgenda(spec.goals)
+        : new ActorAgenda(members.goals(setup.cohort), (goal, day) => members.goalOn(setup, goal.index, day), members.agendaLead(setup));
+      this.journeys.push({
+        id: spec.id, leader: spec.leader, members: spec.members, agenda, store: { habit: new Map() }, place: spec.start,
+        policy: compileGoalSeeker(policy, { ...(setup.margin !== undefined && { margin: setup.margin }), ...(setup.learn !== undefined && { learn: setup.learn }) }),
+        ...(policy.planner !== undefined && { planner: world.planners.get(policy.planner) }),
+        due: 0, refused: [], splits: 0, outing: spec.goals !== undefined
+      });
+    }
+  }
+
+  get size(): number { return this.journeys.length; }
+
+  /** Whether a member travels in a group here: its rides are counts, with no trip of its own to withhold. */
+  carries(member: string): boolean { return this.cohorts.has(this.world.members.cohortOf(member) ?? ""); }
+
+  /** Ends timed legs, gives up long waits and decides for groups standing at a place, before walks step. */
+  beforeWalk(tick: number): void {
+    const giveUp = Math.ceil(WAIT_GIVE_UP_SECONDS / this.world.secondsPerTick);
+    for (let i = 0; i < this.journeys.length; i += 1) {
+      const journey = this.journeys[i]!, hop = journey.hop;
+      if (hop && (hop.kind === "timed" || hop.kind === "exit") && tick >= hop.until) this.arrive(journey, hop.to, tick, hop.kind === "timed" ? hop.through : undefined, tick);
+      else if (hop?.kind === "access" && tick >= hop.until) {
+        journey.hop = { ...hop, kind: "wait", until: tick + giveUp };
+        const key = `${hop.ride.line}\u0000${hop.ride.board}`;
+        const queue = this.waiting.get(key);
+        if (queue) queue.push(journey);
+        else this.waiting.set(key, [journey]);
+      } else if (hop?.kind === "wait" && tick >= hop.until) {
+        const key = `${hop.ride.line}\u0000${hop.ride.board}`, queue = this.waiting.get(key)!;
+        queue.splice(queue.indexOf(journey), 1);
+        if (queue.length === 0) this.waiting.delete(key);
+        journey.refused.push({ input: { to: hop.to, route: hop.route }, code: "no_way" });
+        this.arrive(journey, hop.from, tick, undefined, tick);
+      }
+      if (!journey.hop && journey.place !== undefined && tick >= journey.due) this.decide(journey, i, tick);
+    }
+  }
+
+  /** Groups whose walks ended this tick stand at their place and decide from the next tick. */
+  afterWalk(owners: readonly number[], tick: number): void {
+    for (const owner of owners) {
+      const journey = this.journeys[owner]!, hop = journey.hop;
+      if (hop?.kind === "walk") this.arrive(journey, hop.to, tick, hop.through, tick + 1);
+    }
+  }
+
+  /** People standing at each place, and people on their way but not walking a link. */
+  counts(): { at: Record<string, number>; travelling: number } {
+    const at: Record<string, number> = {};
+    let travelling = 0;
+    for (const journey of this.journeys) {
+      const count = journey.members.length;
+      if (journey.hop) { if (journey.hop.kind !== "walk") travelling += count; }
+      else if (journey.place !== undefined && !journey.outing) at[journey.place] = (at[journey.place] ?? 0) + count;
+    }
+    return { at, travelling };
+  }
+
+  exchange(runs: Iterable<CrowdRun>, free: (run: CrowdRun) => number, tick: number): void {
+    for (const run of runs) {
+      if (run.moving) continue;
+      const aboard = this.riding.get(run.id);
+      if (aboard) {
+        const staying = aboard.filter((journey) => {
+          const hop = journey.hop as Extract<Hop, { kind: "ride" }>;
+          if (run.index !== hop.ride.alight && !run.closed) return true;
+          for (const member of journey.members) run.passengers.delete(member);
+          // A body going out of service sets its riders down; they make the rest of the way in the ride's time.
+          journey.hop = { kind: "exit", to: hop.to, until: tick + hop.ride.exit + (run.index === hop.ride.alight ? 0 : this.rideTicks(hop.ride.line, run.index, hop.ride.alight)) };
+          return false;
+        });
+        if (staying.length > 0) this.riding.set(run.id, staying);
+        else this.riding.delete(run.id);
+      }
+      if (run.closed) continue;
+      const key = `${run.line}\u0000${run.index}`, queue = this.waiting.get(key);
+      let seats = queue ? free(run) : 0;
+      while (queue && queue.length > 0 && seats > 0) {
+        const first = queue[0]!, hop = first.hop as Extract<Hop, { from: string }>;
+        const journey = first.members.length > seats ? this.split(first, seats) : queue.shift()!;
+        for (const member of journey.members) run.passengers.add(member);
+        seats -= journey.members.length;
+        journey.hop = { kind: "ride", to: hop.to, ride: hop.ride, run: run.id };
+        const riders = this.riding.get(run.id);
+        if (riders) riders.push(journey);
+        else this.riding.set(run.id, [journey]);
+      }
+      if (queue && queue.length === 0) this.waiting.delete(key);
+    }
+  }
+
+  private rideTicks(line: string, from: number, to: number): number {
+    const travel = this.lines.get(line)!.travel;
+    let ticks = 0;
+    for (let i = from; i !== to; i = (i + 1) % travel.length) ticks += travel[i]!;
+    return ticks;
+  }
+
+  /** The first `seats` members board as a group of their own; the rest keep their place in the queue. */
+  private split(journey: Journey, seats: number): Journey {
+    journey.splits += 1;
+    const part: Journey = {
+      ...journey, id: `${journey.id}/${journey.splits}`, members: journey.members.slice(0, seats), agenda: journey.agenda.clone(),
+      store: { habit: new Map(journey.store.habit) }, refused: [], splits: 0
+    };
+    journey.members = journey.members.slice(seats);
+    this.journeys.push(part);
+    return part;
+  }
+
+  private arrive(journey: Journey, place: string, tick: number, through: string[] | undefined, due: number): void {
+    journey.hop = undefined;
+    journey.place = place;
+    journey.agenda.arrive(place, tick * this.world.secondsPerTick, through);
+    journey.due = due;
+  }
+
+  private decide(journey: Journey, index: number, tick: number): void {
+    const { secondsPerTick: spt, travelOptions, seed } = this.world;
+    const planner = journey.planner;
+    // Its act lands at this tick: it decides as at the end of the last one.
+    if (planner && !planner.currentView()) { journey.due = tick + 1; return; }
+    const decideTick = Math.max(0, tick - 1), simTime = decideTick * spt, place = journey.place!;
+    journey.agenda.advance(simTime, place);
+    const map: PublicMap = { secondsPerTick: spt, options: (from, to, through) => travelOptions([journey.leader], from, to, through).map((entry) => entry.option) };
+    const access: PlannerAccess | undefined = planner && {
+      modes: this.modes, ask: (input) => planner.planForPolicy(journey.leader, place, decideTick, input)?.answer ?? null
+    };
+    const decision = decideGoalSeeker(journey.policy, map, {
+      now: { tick: tick - 1, sim_time: simTime, day: dayOf(simTime) },
+      senses: { "sense:here": { place }, "sense:agenda": journey.agenda.observe() },
+      notices: [], due: true, refused: journey.refused.splice(0), affordances: GO
+    }, journey.store, (key) => drawUnitForKey(`${seed.trim()}:flow:${journey.id}:${key}`), access);
+    const act = decision.acts[0];
+    if (act) { this.start(journey, index, act.input, tick); return; }
+    const change = Math.ceil(journey.agenda.nextChange() / spt - 1e-9);
+    journey.due = Math.max(tick + 1, Math.min(change, decision.next ?? Infinity) + 1);
+  }
+
+  private start(journey: Journey, index: number, input: GoInput, tick: number): void {
+    const from = journey.place!, route = input.route ?? DERIVED_WALK, to = input.to;
+    const travel = this.world.travelOptions([journey.leader], from, to, input.through).find((entry) => entry.option.key === route)?.travel;
+    if (!travel) {
+      journey.refused.push({ input, code: "no_way" });
+      journey.due = tick + 1;
+      return;
+    }
+    journey.place = undefined;
+    const ticks = Math.max(1, travel.ticks);
+    const ride = travel.ride && !("blocked" in travel.ride) ? travel.ride : undefined;
+    if (ride) {
+      const [board, alight, access, exit] = travel.reverse ? [ride.alight, ride.board, ride.exit_ticks, ride.access_ticks] : [ride.board, ride.alight, ride.access_ticks, ride.exit_ticks];
+      const stops = this.lines.get(ride.line)?.index;
+      const boardAt = stops?.get(board), alightAt = stops?.get(alight);
+      journey.hop = this.boarding && boardAt !== undefined && alightAt !== undefined
+        ? { kind: "access", to, from, route, ride: { line: ride.line, board: boardAt, alight: alightAt, exit }, until: tick + access }
+        : { kind: "timed", to, until: tick + ticks };
+      return;
+    }
+    const through = input.through?.map((entry) => typeof entry === "string" ? entry : entry.at);
+    const walk = this.world.walkRoute(from, to);
+    if (walk && walk.route.length >= 2) {
+      this.world.flows.launch(journey.id, journey.members.length, walk.route, walk.metres / ticks, this.world.spacing, index);
+      journey.hop = { kind: "walk", to, ...(through && { through }) };
+    } else journey.hop = { kind: "timed", to, until: tick + ticks, ...(through && { through }) };
+  }
+}
