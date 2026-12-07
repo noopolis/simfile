@@ -285,6 +285,7 @@ export const compileRuntime = (
 
   const { order, specs: derivedExpressions } = parseDerivedSpecs(variables);
   const travelRoutes = new Map<string, TravelRoute>();
+  const optionsByPair = new Map<string, TravelRoute[]>();
   for (const [id, route] of Object.entries(simfile.routes).sort(([left], [right]) => compareIds(left, right))) {
     const index = (from: string, to: string, reverse = false) => {
       const travel: TravelRoute = { id, ticks: route.travel_ticks, mode: route.mode ?? (route.ride && "line" in route.ride ? simfile.services?.[route.ride.line]?.mode : undefined),
@@ -294,6 +295,12 @@ export const compileRuntime = (
       travelRoutes.set(routeKey(from, to, id), travel);
       const byStops = routeKey(from, to);
       if (!travelRoutes.has(byStops)) travelRoutes.set(byStops, travel);
+      if ((travel.walk && "blocked" in travel.walk) || (travel.ride && "blocked" in travel.ride)) return;
+      const options = optionsByPair.get(byStops);
+      if (!options) optionsByPair.set(byStops, [travel]);
+      // A bidirectional route from a place to itself is listed once, with its reverse binding.
+      else if (options.at(-1)?.id === id) options[options.length - 1] = travel;
+      else options.push(travel);
     };
     index(route.from, route.to);
     if (route.direction === "bidirectional") index(route.to, route.from, true);
@@ -322,7 +329,6 @@ export const compileRuntime = (
     const walk = derived(riders, from, to);
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...derivedMeta(riders) };
   };
-  const routeIds = Object.keys(simfile.routes).sort(compareIds);
   const travelOptions: TravelOptions = (riders, from, to, through) => {
     const meta = derivedMeta(riders);
     if (through && through.length > 0) {
@@ -331,12 +337,10 @@ export const compileRuntime = (
         travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : [];
     }
     const excluded = restExcluded(riders, to);
-    const options = excluded !== undefined ? routeIds.flatMap((id) => {
-      const declared = travelRoutes.get(routeKey(from, to, id));
-      if (!declared || (declared.walk && "blocked" in declared.walk) || (declared.ride && "blocked" in declared.ride)) return [];
-      const mode = declared.mode ?? (declared.walk ? "walk" : "route");
-      return [{ option: { key: id, mode, ticks: declared.ticks }, travel: excluded.length > 0 ? { ...declared, excluded } : declared }];
-    }) : [];
+    const options = excluded === undefined ? [] : (optionsByPair.get(routeKey(from, to)) ?? []).map((declared) => ({
+      option: { key: declared.id, mode: declared.mode ?? (declared.walk ? "walk" : "route"), ticks: declared.ticks },
+      travel: excluded.length > 0 ? { ...declared, excluded } : declared
+    }));
     const walk = derived?.(riders, from, to);
     const direct = walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
       travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;

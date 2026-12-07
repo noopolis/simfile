@@ -61,10 +61,14 @@ export class CrowdDetail {
   private readonly activePlaces = new Set<string>();
   private boxes = new Float64Array(64 * 6);
   private boxCount = 0;
+  private readonly columns = new Map<number, number[]>();
+  private readonly columnWidth: number;
+  private hasUnindexedBoxes = false;
 
   constructor(private readonly simfile: Simfile, private readonly members: CohortMembers) {
     const spacing = simfile.navigation?.foot_spacing ?? 0;
     this.radius = Math.max(simfile.navigation?.detail_radius ?? DEFAULT_DETAIL_RADIUS_MULTIPLIER * spacing, MIN_CONTACT_MULTIPLIER * spacing);
+    this.columnWidth = Math.max(1, this.radius * 2);
     this.nodes = simfile.navigation?.nodes ?? [];
 
     const spots = placeSpotNodes(simfile);
@@ -194,6 +198,15 @@ export class CrowdDetail {
     this.boxes[offset + 4] = at[1] + h;
     this.boxes[offset + 5] = at[2] + r;
     this.boxCount += 1;
+    const left = this.column(this.boxes[offset]!), right = this.column(this.boxes[offset + 3]!);
+    if (!Number.isSafeInteger(left) || !Number.isSafeInteger(right) || right - left > 16) {
+      this.hasUnindexedBoxes = true;
+      return;
+    }
+    for (let x = left; x <= right; x++) {
+      const bucket = this.columns.get(x);
+      if (bucket) bucket.push(offset); else this.columns.set(x, [offset]);
+    }
   }
 
   /** Rebuilds the active observer zones for the current tick from run state alone. */
@@ -204,6 +217,8 @@ export class CrowdDetail {
     bodyPoseOf: (bodyId: string) => BodyPose | undefined
   ): void {
     this.boxCount = 0;
+    this.columns.clear();
+    this.hasUnindexedBoxes = false;
     this.activePlaces.clear();
     for (const place of this.watchedPlaces) this.activePlaces.add(place);
     if (this.observeAll) return;
@@ -239,12 +254,27 @@ export class CrowdDetail {
     }
   }
 
-  private overlapsBox(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
+  private column(x: number): number {
+    return Math.floor(x / this.columnWidth);
+  }
+
+  private hitsBox(i: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
     const boxes = this.boxes;
-    const end = this.boxCount * 6;
-    for (let i = 0; i < end; i += 6) {
-      if (maxX >= boxes[i]! && minX <= boxes[i + 3]! && maxZ >= boxes[i + 2]! && minZ <= boxes[i + 5]! && maxY >= boxes[i + 1]! && minY <= boxes[i + 4]!)
-        return true;
+    return maxX >= boxes[i]! && minX <= boxes[i + 3]! && maxZ >= boxes[i + 2]! && minZ <= boxes[i + 5]! &&
+      maxY >= boxes[i + 1]! && minY <= boxes[i + 4]!;
+  }
+
+  private overlapsBox(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
+    const left = this.column(minX), right = this.column(maxX);
+    if (!this.hasUnindexedBoxes && Number.isSafeInteger(left) && Number.isSafeInteger(right) && right - left <= 16) {
+      for (let x = left; x <= right; x++) {
+        const bucket = this.columns.get(x);
+        if (!bucket) continue;
+        for (const i of bucket) if (this.hitsBox(i, minX, minY, minZ, maxX, maxY, maxZ)) return true;
+      }
+    } else {
+      for (let i = 0; i < this.boxCount * 6; i += 6)
+        if (this.hitsBox(i, minX, minY, minZ, maxX, maxY, maxZ)) return true;
     }
     return false;
   }

@@ -47,6 +47,7 @@ export interface GoalOutcome {
 export class ActorAgenda {
   private readonly instances: Instance[] = [];
   private nextDay = 0;
+  private observation?: AgendaObservation;
 
   /**
    * `resolve` gives a goal as the actor holds it on one day (a cohort member's own anchors and
@@ -59,6 +60,7 @@ export class ActorAgenda {
 
   /** Opens and gives up instances at `simTime`; `here` is the place the actor stands at, if any. */
   advance(simTime: number, here: string | undefined, arrivedThrough?: readonly string[]): GoalOutcome[] {
+    this.observation = undefined;
     const today = dayOf(simTime);
     for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
       for (const goal of this.goals) {
@@ -111,8 +113,9 @@ export class ActorAgenda {
     return instance.visited >= instance.required.length || (passed !== undefined && coversInOrder(instance.required, passed));
   }
 
+  /** Share the agenda reading between engine ticks until an exposed field changes. */
   observe(): AgendaObservation {
-    return {
+    return this.observation ??= {
       goals: this.instances.map((instance): AgendaEntry => ({
         goal: instance.goal.index, day: instance.day, at: instance.goal.at,
         ...(instance.opens !== undefined && { opens: instance.opens }),
@@ -149,6 +152,7 @@ export class ActorAgenda {
   }
 
   private close(instance: Instance, state: "met" | "late" | "missed", simTime: number, arrived?: number): GoalOutcome {
+    this.observation = undefined;
     instance.state = state;
     instance.endsAt = state === "missed" ? simTime : simTime + instance.goal.stay;
     const late = state === "late" && instance.by !== undefined ? Math.round((simTime - instance.by) / 60 * 100) / 100 : undefined;

@@ -141,6 +141,8 @@ export interface StepSimfileTickContext {
   fidelityTransition?: { from: FidelityLevel; to: FidelityLevel; reason: "schedule" | "seek" };
   /** Skip building full sample payloads for discarded intermediate `seek()` ticks. */
   skipSample?: boolean;
+  /** For a recorded-only caller, copy and sort only its observable transit rows. */
+  retainTransit?: (actor: string) => boolean;
   /** Seeded co-presence encounter tracker active during `coarse` spans. */
   encounters?: CoarseEncounters;
 }
@@ -376,7 +378,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
       ...(ctx.fidelityTag !== undefined && { fidelity: ctx.fidelityTag }),
       ...(navigation && { closedSections: [...navigation.closed].sort() }),
       occupancy: occupancyFor(ctx.runtime.placeIds, presence),
-      transit: transitFor(tick, transit),
+      transit: transitFor(tick, transit, ctx.retainTransit),
       ...(ctx.runtime.clearance && (ctx.runtime.clearance.hasProfiles || coarse) && { flows: ctx.runtime.clearance.flows(transit) }),
       ...(ctx.runtime.clearance && { bodies: ctx.runtime.clearance.sample() }),
       phase,

@@ -247,13 +247,12 @@ interface LinkMover {
 
 const applyProfileLinkSpacing = (
   world: NavigationWorld,
-  walks: ReadonlyMap<FootJourney, readonly string[]>,
+  walks: readonly (readonly [FootJourney, readonly string[]])[],
   transit: ReadonlyMap<string, TransitState>
 ): void => {
   const nodeCount = world.nodes.length;
   const byLink = new Map<number, { from: number; to: number; length: number; lanes: number; movers: LinkMover[] }>();
   for (const [walk, riders] of walks) {
-    if (walk.done || walk.inFootTraffic || walk.isCoarse) continue;
     const via = walk.trip.navigation?.via;
     if (!via || via.length < 2) continue;
     const curP = walk.trip.progressSteps / walk.trip.totalSteps;
@@ -344,8 +343,11 @@ export const applySharedNodeYielding = (
   if (walks.size + bodies.length < 2) return;
 
   const claims = new Map<number, NodeClaim[]>();
-  for (const [walk, riders] of walks) {
+  const spacing: [FootJourney, readonly string[]][] = [];
+  for (const pair of walks) {
+    const [walk, riders] = pair;
     if (walk.done || walk.isCoarse) continue;
+    if (!walk.inFootTraffic) spacing.push(pair);
     const actor = riders[0] ?? walk.actorId;
     const at = walk.pose.at;
     if (!at) continue;
@@ -378,5 +380,5 @@ export const applySharedNodeYielding = (
       if (claim.trip.yieldStopAt === undefined || stopStep < claim.trip.yieldStopAt) claim.trip.yieldStopAt = stopStep;
     }
   }
-  applyProfileLinkSpacing(world, walks, transit);
+  applyProfileLinkSpacing(world, spacing, transit);
 };

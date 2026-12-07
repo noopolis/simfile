@@ -40,9 +40,11 @@ export interface FootInterval {
   pose: FootPose;
   used: number;
   progressAt(fraction: number): number;
+  linearMotion?: [number, number];
 }
 
-export function footMotion(interval: Pick<FootInterval, "progressAt">): number[] {
+export function footMotion(interval: Pick<FootInterval, "progressAt" | "linearMotion">): number[] {
+  if (interval.linearMotion) return interval.linearMotion;
   const start = interval.progressAt(0), end = interval.progressAt(1);
   if (start === end) return [start, end];
   const values = Array.from({ length: footSlices + 1 }, (_, i) => interval.progressAt(i / footSlices));
@@ -60,6 +62,7 @@ export class FootJourney {
   private account?: FootAccount;
   private stationaryHeld = false;
   private lane?: { source: ClearanceCourse; lane: FootLane };
+  private linkCursor?: { via: NavigationGates; idx: number };
   // `origin` starts the walk where a walker already on its way stands, before its first gate.
   constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release",
     origin?: BodyPose, profile?: ResolvedMovementProfile) {
@@ -107,13 +110,10 @@ export class FootJourney {
     const via = this.trip.navigation?.via;
     if (!via || via.length < 2) return undefined;
     const progress = this.trip.progressSteps / this.trip.totalSteps;
-    let lo = 0, hi = via.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (via[mid]![0] <= progress) lo = mid + 1;
-      else hi = mid;
-    }
-    const idx = Math.min(via.length - 1, Math.max(1, lo));
+    let idx = this.linkCursor?.via === via ? this.linkCursor.idx : 1;
+    if (via[idx - 1]![0] > progress) idx = 1;
+    while (idx < via.length - 1 && via[idx]![0] <= progress) idx += 1;
+    this.linkCursor = { via, idx };
     return [via[idx - 1]![1], via[idx]![1]];
   }
   /** Current network corridor (`section` or `"from>to"`) for flow sampling. */
@@ -175,7 +175,7 @@ export class FootJourney {
   get isCoarse(): boolean {
     const crowd = this.world.crowdDetail;
     if (!crowd || this.account || !crowd.isMember(this.actor)) return false;
-    const at = footPosition(this.trip.path, this.trip.progressSteps / this.trip.totalSteps);
+    const at = poseOnCourse(this.trip.path, this.trip.progressSteps / this.trip.totalSteps);
     return !crowd.isObservedPoint(this.actor, at);
   }
   get remaining(): number { return (this.trip.totalSteps - this.trip.progressSteps) / footSlices; }
@@ -224,7 +224,11 @@ export class FootJourney {
       pose.trail = trail;
       pose.trailTimes = times;
     }
-    return { pose, used, progressAt };
+    // Every sample lies on the same line when this walk spends the whole
+    // slice moving at its own pace on the original course.
+    return end === start + budget && !t.navigation?.report
+      ? { pose, used, progressAt, linearMotion: [progressAt(0), progressAt(1)] }
+      : { pose, used, progressAt };
   }
 
   private physical(knots: FootKnot[], from: number, budget: number): FootInterval {

@@ -20,10 +20,14 @@ export const occupancyFor = (
 
 export const transitFor = (
   tick: number,
-  transit: ReadonlyMap<string, TransitState>
-): TransitSample[] => [...transit.values()]
-  .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-  .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
+  transit: ReadonlyMap<string, TransitState>,
+  retain?: (actor: string) => boolean
+): TransitSample[] => {
+  const rows = [...transit.values()];
+  return (retain ? rows.filter((entry) => retain(entry.agent)) : rows)
+    .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
+    .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
+};
 
 const sortedCounts = (counts: Map<string, number>): Record<string, number> =>
   Object.fromEntries([...counts].filter(([, count]) => count > 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
