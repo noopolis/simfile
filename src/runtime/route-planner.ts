@@ -316,7 +316,12 @@ export class RoutePlanner {
       snapshot.closedKey, snapshot.closed, actor, parsed.from, parsed.to, parsed.mode, parsed.profile.spotsKey,
       parsed.profile.spots, parsed.profile.movement, parsed.profile.speed, timeTick, later) : undefined;
     let legs = directLegs && directLegs.length > 0 ? directLegs : undefined;
-    if (switchLegs && switchLegs.length > 0) {
+    // The car is parked at a lot, not at the shop. A faster-looking direct drive from the
+    // shop cannot start. Walk back to that lot and drive, unless the query asked for another mode.
+    const parkedMode = switchLegs?.find((leg) => leg.mode !== parsed.profile.movement.id && this.restTracker?.parkedAt(actor, leg.mode) !== undefined)?.mode;
+    const reclaim = parkedMode !== undefined && (parsed.mode === undefined || parsed.mode === parkedMode);
+    if (switchLegs && switchLegs.length > 0 && reclaim) legs = switchLegs;
+    else if (switchLegs && switchLegs.length > 0) {
       const better = !legs || (later ? switchLegs[0]!.depart > legs[0]!.depart : switchLegs.at(-1)!.arrive < legs.at(-1)!.arrive);
       if (better) legs = switchLegs;
     }
