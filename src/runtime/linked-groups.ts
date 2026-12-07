@@ -222,10 +222,12 @@ export class LinkedGroups {
               this.splitMembers(state.spec.id, lagging, "cohesion", tick, max.to);
             }
           } else {
+            // Those ahead wait for the last; one still beside the last walks on, or it would
+            // stand in the last one's way and neither could move again.
             for (const item of walking) {
               if (item.id === min.id) continue;
               const dist = Math.hypot(item.at[0] - min.at[0], item.at[2] - min.at[2]);
-              if (dist > state.spec.cohesion * 0.9 || item.progress > min.progress + 1e-6) {
+              if (dist > state.spec.cohesion * 0.9) {
                 item.walk.trip.cohesionStopAt = item.walk.trip.progressSteps;
               }
             }
