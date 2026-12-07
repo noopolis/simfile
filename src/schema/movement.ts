@@ -83,6 +83,8 @@ export const navigationSchema = z.object({
   foot_detail: z.enum(["adaptive", "full"]).optional(),
   foot_interest: finite.nonnegative().optional(),
   detail_radius: finite.nonnegative().optional(),
+  // Unsensed cohort members move as link counts. Spacing runs only near in-world observers.
+  flow_groups: z.boolean().optional(),
   // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,
   // "everyone" writes them. It never changes what happens in the run.
   trip_detail: z.enum(["crowd", "everyone"]).optional(),
