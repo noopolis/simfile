@@ -61,6 +61,29 @@ cohorts:
   recorded crowd counts for drawing only, without touching the run state or
   ledger.
 
+### Group flows and declared outings
+
+- `navigation.flow_groups: true` moves cohort members who take no private
+  vehicle as counts on the links: members holding the same places and leaving
+  within ten minutes travel as one group, with full spacing only near in-world
+  observers.
+- `navigation.outings` (requires `flow_groups`) declares the world's daily
+  rhythm beyond each cohort's own goals: a list of `{ id, share, at,
+  spread_minutes, stay_minutes, from }`. Each sends `share` of every
+  start-and-away pair of places out, arriving around wall-clock `at` give or
+  take `spread_minutes`, staying `stay_minutes`, then back. `from` is `start`
+  (default, the place members start the day at) or `away`. Without outings,
+  nobody goes out beyond their own goals; the runtime keeps no rhythm of its
+  own.
+
+```yaml
+navigation:
+  flow_groups: true
+  outings:
+    - { id: lunch, share: 0.22, at: "12:10", spread_minutes: 55, stay_minutes: 25, from: away }
+    - { id: night-carts, share: 0.04, at: "02:30", spread_minutes: 60, stay_minutes: 40 }
+```
+
 ### Movement profiles, timed openings, and linked groups
 
 - Added top-level `movement_profiles` (`speed` up to 1000 m/s, optional `size`,

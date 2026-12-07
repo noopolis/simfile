@@ -1,9 +1,11 @@
 // Gathers cohort members into travelling groups. Members who hold the same places for the day and
 // leave within the same few minutes travel as one count, led by one of them. Cohorts that would use
-// a private vehicle stay per person.
+// a private vehicle stay per person. The world's declared outings send a share of each start-and-away
+// pair out and back as further groups.
 
 import { memberId } from "../schema/cohorts.js";
 import type { Simfile } from "../schema/model.js";
+import type { NavigationOuting } from "../schema/movement.js";
 import type { CohortMembers } from "./cohort-members.js";
 import type { CompiledGoal } from "./goal-time.js";
 
@@ -43,7 +45,7 @@ const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupSpec[] => {
   const out: FlowGroupSpec[] = [];
   const clockStart = Math.round(simfile.variables.local_minute?.initial ?? 0);
-  const shares = [...DAY_TRIPS, ...nightTrips((simfile.name ?? "").toLowerCase())];
+  const shares = (simfile.navigation?.outings ?? []).map(outingTrip);
   for (const cohort of members.cohortIds) {
     if (!travelsAsGroups(simfile, cohort)) continue;
     const goals = members.goals(cohort);
@@ -93,63 +95,10 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
 
 interface ShareTrip { id: string; share: number; mid: number; spread: number; stay: number; reverse?: boolean }
 
-// Shares of each pair of places that go out at midday and in the evening: lunch and the school
-// pickup start from work, a short shop and an evening out from home.
-const DAY_TRIPS: readonly ShareTrip[] = [
-  { id: "lunch", share: 0.22, mid: 12 * 60 + 10, spread: 55, stay: 25, reverse: true },
-  { id: "shop", share: 0.12, mid: 12 * 60 + 40, spread: 50, stay: 25 },
-  { id: "pickup", share: 0.1, mid: 15 * 60 + 20, spread: 35, stay: 25, reverse: true },
-  { id: "evening", share: 0.28, mid: 18 * 60 + 50, spread: 70, stay: 25 }
-];
-
-// Shares that are out during the night. Windows are wall-clock minutes. Sized from each city's late
-// service: Amsterdam night buses, Berlin clubs, Paris Noctilien, Tokyo's last and first trains,
-// Florence's quiet nights, Pompeii's taverns and bakers.
-const NIGHT: Record<string, readonly ShareTrip[]> = {
-  amsterdam: [
-    { id: "late-evening", share: 0.12, mid: 21 * 60 + 20, spread: 40, stay: 40 },
-    { id: "nightlife", share: 0.14, mid: 23 * 60 + 20, spread: 70, stay: 60 },
-    { id: "night-bus", share: 0.08, mid: 1 * 60 + 10, spread: 50, stay: 25 },
-    { id: "late-night", share: 0.05, mid: 2 * 60 + 40, spread: 40, stay: 30 },
-    { id: "late-shift", share: 0.04, mid: 21 * 60 + 50, spread: 25, stay: 420 },
-    { id: "early", share: 0.07, mid: 5 * 60 + 5, spread: 35, stay: 20 },
-  ],
-  berlin: [
-    { id: "nightlife", share: 0.16, mid: 22 * 60 + 30, spread: 70, stay: 80 },
-    { id: "clubs", share: 0.12, mid: 1 * 60 + 10, spread: 80, stay: 90 },
-    { id: "night-bus", share: 0.07, mid: 3 * 60, spread: 40, stay: 25 },
-    { id: "late-shift", share: 0.04, mid: 22 * 60, spread: 25, stay: 420 },
-    { id: "early", share: 0.06, mid: 5 * 60, spread: 30, stay: 20 },
-  ],
-  paris: [
-    { id: "nightlife", share: 0.13, mid: 22 * 60 + 20, spread: 55, stay: 55 },
-    { id: "noctilien", share: 0.1, mid: 0 * 60 + 50, spread: 55, stay: 30 },
-    { id: "late-night", share: 0.05, mid: 2 * 60 + 40, spread: 35, stay: 30 },
-    { id: "late-shift", share: 0.04, mid: 21 * 60 + 40, spread: 25, stay: 430 },
-    { id: "bakers", share: 0.07, mid: 4 * 60 + 40, spread: 30, stay: 20 },
-  ],
-  tokyo: [
-    { id: "last-train", share: 0.2, mid: 23 * 60 + 35, spread: 30, stay: 12 },
-    { id: "after-last", share: 0.05, mid: 1 * 60, spread: 30, stay: 25 },
-    { id: "night-bus", share: 0.04, mid: 2 * 60 + 30, spread: 30, stay: 25 },
-    { id: "late-shift", share: 0.05, mid: 22 * 60, spread: 20, stay: 400 },
-    { id: "first-train", share: 0.1, mid: 5 * 60, spread: 25, stay: 15 },
-  ],
-  florence: [
-    { id: "passeggiata", share: 0.09, mid: 21 * 60 + 15, spread: 35, stay: 40 },
-    { id: "late", share: 0.05, mid: 23 * 60 + 10, spread: 35, stay: 45 },
-    { id: "night", share: 0.03, mid: 1 * 60 + 40, spread: 40, stay: 35 },
-    { id: "market", share: 0.06, mid: 4 * 60 + 45, spread: 30, stay: 20 },
-  ],
-  pompeii: [
-    { id: "taverns", share: 0.1, mid: 21 * 60, spread: 40, stay: 50 },
-    { id: "watch", share: 0.04, mid: 0 * 60 + 40, spread: 50, stay: 30 },
-    { id: "bakers", share: 0.08, mid: 4 * 60 + 15, spread: 30, stay: 15 },
-  ],
-};
-
-const nightTrips = (city: string): readonly ShareTrip[] => {
-  if (NIGHT[city]) return NIGHT[city];
-  const key = Object.keys(NIGHT).find((name) => city.includes(name));
-  return NIGHT[key ?? "amsterdam"] ?? [];
+const outingTrip = (outing: NavigationOuting): ShareTrip => {
+  const [hours, minutes] = outing.at.split(":").map(Number) as [number, number];
+  return {
+    id: outing.id, share: outing.share, mid: hours * 60 + minutes, spread: outing.spread_minutes,
+    stay: outing.stay_minutes, reverse: outing.from === "away"
+  };
 };

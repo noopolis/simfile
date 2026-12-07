@@ -68,6 +68,19 @@ export const navigationOpeningSchema = z.object({
     context.addIssue({ code: "custom", message: "open_ticks must be less than cycle_ticks", path: ["open_ticks"] });
   }
 });
+const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+// A share of each start-and-away pair of places that steps out for a while each day, as flow groups.
+const outingSchema = z.object({
+  id: key,
+  share: z.number().positive().max(1),
+  // Wall-clock time the outing's arrivals centre on, spread this many minutes either side.
+  at: clockTime,
+  spread_minutes: finite.nonnegative(),
+  stay_minutes: finite.positive(),
+  // Where the outing sets out from: the place members start the day at (default) or the one they go to.
+  from: z.enum(["start", "away"]).optional()
+}).strict();
+export type NavigationOuting = z.infer<typeof outingSchema>;
 export const navigationSchema = z.object({
   nodes: z.array(bodyPoseSchema).min(2),
   links: z.array(navigationLink).min(1),
@@ -85,12 +98,23 @@ export const navigationSchema = z.object({
   detail_radius: finite.nonnegative().optional(),
   // Unsensed cohort members move as link counts. Spacing runs only near in-world observers.
   flow_groups: z.boolean().optional(),
+  // The world's daily rhythm beyond each cohort's own goals: lunches, evenings out, night shifts.
+  outings: z.array(outingSchema).optional(),
   // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,
   // "everyone" writes them. It never changes what happens in the run.
   trip_detail: z.enum(["crowd", "everyone"]).optional(),
   changes: z.array(navigationChangeSchema).optional(),
   openings: z.array(navigationOpeningSchema).optional()
-}).strict();
+}).strict().superRefine((navigation, context) => {
+  if (navigation.outings && navigation.flow_groups !== true) {
+    context.addIssue({ code: "custom", message: "outings need flow_groups: true", path: ["outings"] });
+  }
+  const seen = new Set<string>();
+  navigation.outings?.forEach((outing, index) => {
+    if (seen.has(outing.id)) context.addIssue({ code: "custom", message: `outing ${outing.id} is named twice`, path: ["outings", index, "id"] });
+    seen.add(outing.id);
+  });
+});
 export type NavigationSpec = z.infer<typeof navigationSchema>;
 export type NavigationChange = z.infer<typeof navigationChangeSchema>;
 export type NavigationOpening = z.infer<typeof navigationOpeningSchema>;
@@ -101,7 +125,6 @@ const unavailable = z.object({ blocked: z.literal(true) }).strict();
 export type WalkingCourse = z.infer<typeof walkingCourse>;
 const ticks = z.number().int().positive();
 const stopKey = z.string().min(1);
-const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 export const simfileServiceSchema = z.object({
   mode: z.string().trim().min(1),
   terminal: stopKey.optional(),
