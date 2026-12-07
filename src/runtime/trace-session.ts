@@ -10,6 +10,7 @@ import type { HandoffVerification } from "./fidelity-handoff.js";
 import { FidelityController, type SeekOptions } from "./fidelity-session.js";
 import { clampAndRound } from "./numeric.js";
 import { GoalEngine, type ObserveResult } from "./goal-engine.js";
+import { groupFlowsFromSimfile, type GroupFlows } from "./group-flows.js";
 import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick, WORLD_ACTOR } from "./step-tick.js";
@@ -215,6 +216,8 @@ export const createSimfileTraceSession = (
     if (runtime.clearance.services) runtime.clearance.services.groups = groups;
   }
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups, restTracker, profileOf, speedOf);
+  const groupFlows: GroupFlows | undefined = groupFlowsFromSimfile(simfile);
+  let groupTick: { travelling: number; loads: Readonly<Record<string, number>> } | undefined;
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
@@ -252,11 +255,21 @@ export const createSimfileTraceSession = (
     ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID : undefined;
   const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
+    const counted = engine.crowdCounts();
     const crowd = {
-      ...engine.crowdCounts(),
+      ...counted,
+      ...(groupTick && { travelling: counted.travelling + groupTick.travelling }),
       ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
-    const fullSample = { ...sample, crowd };
+    const flowLoads = groupTick && Object.keys(groupTick.loads).length > 0 ? {
+      byProfile: { walk: groupTick.travelling },
+      byCorridor: { ...sample.flows?.byCorridor },
+      byLink: Object.fromEntries(Object.entries(groupTick.loads).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([link, load]) => {
+        const [from, to] = link.split(">").map(Number);
+        return [link, { link, corridor: link, from, to, load, capacity: load, byProfile: { walk: load } }];
+      }))
+    } : undefined;
+    const fullSample = { ...sample, crowd, ...(flowLoads && { flows: { ...sample.flows, ...flowLoads, byProfile: { ...sample.flows?.byProfile, ...flowLoads.byProfile } } }) };
     if (!recordedTrip) return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     return { sample: fullSample, events, recorded: {
       sample: { ...fullSample, transit: filteredTransit ? fullSample.transit : fullSample.transit.filter((entry) => recordedTrip(entry.agent)),
@@ -266,6 +279,7 @@ export const createSimfileTraceSession = (
   };
 
   const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters, retainTransit?: (actor: string) => boolean) => {
+    groupTick = groupFlows?.step();
     const activeEnc = level === "coarse" ? enc : undefined;
     const { transition } = fidelityCtrl.transitionTo(level, reason, tick, activeEnc);
     const fidelityTag = fidelityCtrl.schedule.isActive || level !== "full" ? level : undefined;
