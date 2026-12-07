@@ -67,6 +67,7 @@ export const scheduledTripPackets = (
     if (here === undefined) continue;
     const metresPerSecond = typeof cohort.params.walk_speed === "number" ? cohort.params.walk_speed : 1.2;
     let leg = 0;
+    let outRoute: number[] | undefined;
     for (const goal of cohort.goals) {
       const next = placeNode(resolvePlaceId(goal.at, cohort.anchors));
       const arrival = clockMinutes(goal.by);
@@ -77,6 +78,7 @@ export const scheduledTripPackets = (
       here = next;
       leg += 1;
       if (!route || route.length < 2) continue;
+      outRoute ??= route;
       const length = routeMetres(route, nodes);
       const believed = takesMinutes(goal.takes);
       const early = typeof goal.early === "string" ? parseDurationSeconds(goal.early) / 60 : 0;
@@ -101,8 +103,58 @@ export const scheduledTripPackets = (
         });
       }
     }
+    if (outRoute && outRoute.length >= 2) {
+      const back = [...outRoute].reverse();
+      const clock = simfile.variables.local_minute?.initial ?? 0;
+      // Lunch, a short shop, school pickup, and an evening trip out. Counts are shares of the cohort.
+      pushShare(packets, `${id}.lunch`, cohort.count, 0.22, back, outRoute, 12 * 60 + 10, 55, 12, clock, minutesPerTick, spacing, secondsPerTick, nodes);
+      pushShare(packets, `${id}.shop`, cohort.count, 0.12, outRoute, back, 12 * 60 + 40, 50, 14, clock, minutesPerTick, spacing, secondsPerTick, nodes);
+      pushShare(packets, `${id}.pickup`, cohort.count, 0.1, back, outRoute, 15 * 60 + 20, 35, 12, clock, minutesPerTick, spacing, secondsPerTick, nodes);
+      pushShare(packets, `${id}.evening`, cohort.count, 0.28, outRoute, back, 18 * 60 + 50, 70, 15, clock, minutesPerTick, spacing, secondsPerTick, nodes);
+    }
   }
   return packets;
+};
+
+const pushShare = (
+  packets: TripPacket[],
+  id: string,
+  cohortCount: number,
+  share: number,
+  go: number[],
+  back: number[],
+  wallMid: number,
+  spread: number,
+  travelMinutes: number,
+  clockStart: number,
+  minutesPerTick: number,
+  spacing: number,
+  secondsPerTick: number,
+  nodes: readonly { x: number; z: number }[],
+): void => {
+  const count = Math.round(cohortCount * share);
+  if (count <= 0 || minutesPerTick <= 0) return;
+  const mid = ((wallMid - Math.round(clockStart)) % 1440 + 1440) % 1440;
+  const base = Math.floor(count / SLICES);
+  let left = count;
+  for (let slice = 0; slice < SLICES; slice += 1) {
+    const sliceCount = slice === SLICES - 1 ? left : Math.min(left, base);
+    left -= sliceCount;
+    if (sliceCount <= 0) continue;
+    const shift = ((slice + 0.5) / SLICES - 0.5) * 2 * spread;
+    const departMinute = mid + shift - travelMinutes;
+    for (const [suffix, route, later] of [["out", go, 0], ["back", back, travelMinutes + 25]] as const) {
+      const length = routeMetres(route, nodes);
+      const legSpeed = length / Math.max(1, travelMinutes * 60) * secondsPerTick;
+      const travelTicks = length / Math.max(0.05, legSpeed);
+      const departTick = (departMinute + later) / minutesPerTick;
+      if (departTick + travelTicks <= 0) continue;
+      packets.push({
+        id: `${id}.${suffix}.${slice}`, count: sliceCount, route, speed: legSpeed, spacing, loop: false,
+        departTick: Math.max(0, departTick), startedMetres: departTick < 0 ? Math.min(length, -departTick * legSpeed) : 0,
+      });
+    }
+  }
 };
 
 const takesMinutes = (raw: unknown): number | undefined => {
