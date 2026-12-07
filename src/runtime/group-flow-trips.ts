@@ -106,14 +106,73 @@ export const scheduledTripPackets = (
     if (outRoute && outRoute.length >= 2) {
       const back = [...outRoute].reverse();
       const clock = simfile.variables.local_minute?.initial ?? 0;
+      const args = [clock, minutesPerTick, spacing, secondsPerTick, nodes] as const;
       // Lunch, a short shop, school pickup, and an evening trip out. Counts are shares of the cohort.
-      pushShare(packets, `${id}.lunch`, cohort.count, 0.22, back, outRoute, 12 * 60 + 10, 55, 12, clock, minutesPerTick, spacing, secondsPerTick, nodes);
-      pushShare(packets, `${id}.shop`, cohort.count, 0.12, outRoute, back, 12 * 60 + 40, 50, 14, clock, minutesPerTick, spacing, secondsPerTick, nodes);
-      pushShare(packets, `${id}.pickup`, cohort.count, 0.1, back, outRoute, 15 * 60 + 20, 35, 12, clock, minutesPerTick, spacing, secondsPerTick, nodes);
-      pushShare(packets, `${id}.evening`, cohort.count, 0.28, outRoute, back, 18 * 60 + 50, 70, 15, clock, minutesPerTick, spacing, secondsPerTick, nodes);
+      pushShare(packets, `${id}.lunch`, cohort.count, 0.22, back, outRoute, 12 * 60 + 10, 55, 12, 25, ...args);
+      pushShare(packets, `${id}.shop`, cohort.count, 0.12, outRoute, back, 12 * 60 + 40, 50, 14, 25, ...args);
+      pushShare(packets, `${id}.pickup`, cohort.count, 0.1, back, outRoute, 15 * 60 + 20, 35, 12, 25, ...args);
+      pushShare(packets, `${id}.evening`, cohort.count, 0.28, outRoute, back, 18 * 60 + 50, 70, 15, 25, ...args);
+      const city = (simfile.name ?? "").toLowerCase();
+      for (const trip of nightTrips(city)) {
+        pushShare(packets, `${id}.${trip.id}`, cohort.count, trip.share, outRoute, back, trip.mid, trip.spread, trip.travel, trip.stay, ...args);
+      }
     }
   }
   return packets;
+};
+
+interface NightTrip { id: string; share: number; mid: number; spread: number; travel: number; stay: number }
+
+// Shares of each cohort that are out during the night. Windows are wall-clock minutes.
+// Sized from each city's late service: Amsterdam night buses, Berlin clubs, Paris Noctilien,
+// Tokyo's last and first trains, Florence's quiet nights, Pompeii's taverns and bakers.
+const NIGHT: Record<string, readonly NightTrip[]> = {
+  amsterdam: [
+    { id: "late-evening", share: 0.12, mid: 21 * 60 + 20, spread: 40, travel: 12, stay: 40 },
+    { id: "nightlife", share: 0.14, mid: 23 * 60 + 20, spread: 70, travel: 14, stay: 60 },
+    { id: "night-bus", share: 0.08, mid: 1 * 60 + 10, spread: 50, travel: 16, stay: 25 },
+    { id: "late-night", share: 0.05, mid: 2 * 60 + 40, spread: 40, travel: 14, stay: 30 },
+    { id: "late-shift", share: 0.04, mid: 21 * 60 + 50, spread: 25, travel: 18, stay: 420 },
+    { id: "early", share: 0.07, mid: 5 * 60 + 5, spread: 35, travel: 14, stay: 20 },
+  ],
+  berlin: [
+    { id: "nightlife", share: 0.16, mid: 22 * 60 + 30, spread: 70, travel: 14, stay: 80 },
+    { id: "clubs", share: 0.12, mid: 1 * 60 + 10, spread: 80, travel: 14, stay: 90 },
+    { id: "night-bus", share: 0.07, mid: 3 * 60, spread: 40, travel: 16, stay: 25 },
+    { id: "late-shift", share: 0.04, mid: 22 * 60, spread: 25, travel: 18, stay: 420 },
+    { id: "early", share: 0.06, mid: 5 * 60, spread: 30, travel: 14, stay: 20 },
+  ],
+  paris: [
+    { id: "nightlife", share: 0.13, mid: 22 * 60 + 20, spread: 55, travel: 14, stay: 55 },
+    { id: "noctilien", share: 0.1, mid: 0 * 60 + 50, spread: 55, travel: 18, stay: 30 },
+    { id: "late-night", share: 0.05, mid: 2 * 60 + 40, spread: 35, travel: 14, stay: 30 },
+    { id: "late-shift", share: 0.04, mid: 21 * 60 + 40, spread: 25, travel: 16, stay: 430 },
+    { id: "bakers", share: 0.07, mid: 4 * 60 + 40, spread: 30, travel: 12, stay: 20 },
+  ],
+  tokyo: [
+    { id: "last-train", share: 0.2, mid: 23 * 60 + 35, spread: 30, travel: 16, stay: 12 },
+    { id: "after-last", share: 0.05, mid: 1 * 60, spread: 30, travel: 14, stay: 25 },
+    { id: "night-bus", share: 0.04, mid: 2 * 60 + 30, spread: 30, travel: 16, stay: 25 },
+    { id: "late-shift", share: 0.05, mid: 22 * 60, spread: 20, travel: 18, stay: 400 },
+    { id: "first-train", share: 0.1, mid: 5 * 60, spread: 25, travel: 16, stay: 15 },
+  ],
+  florence: [
+    { id: "passeggiata", share: 0.09, mid: 21 * 60 + 15, spread: 35, travel: 12, stay: 40 },
+    { id: "late", share: 0.05, mid: 23 * 60 + 10, spread: 35, travel: 12, stay: 45 },
+    { id: "night", share: 0.03, mid: 1 * 60 + 40, spread: 40, travel: 12, stay: 35 },
+    { id: "market", share: 0.06, mid: 4 * 60 + 45, spread: 30, travel: 12, stay: 20 },
+  ],
+  pompeii: [
+    { id: "taverns", share: 0.1, mid: 21 * 60, spread: 40, travel: 8, stay: 50 },
+    { id: "watch", share: 0.04, mid: 0 * 60 + 40, spread: 50, travel: 8, stay: 30 },
+    { id: "bakers", share: 0.08, mid: 4 * 60 + 15, spread: 30, travel: 8, stay: 15 },
+  ],
+};
+
+const nightTrips = (city: string): readonly NightTrip[] => {
+  if (NIGHT[city]) return NIGHT[city];
+  const key = Object.keys(NIGHT).find((name) => city.includes(name));
+  return NIGHT[key ?? "amsterdam"] ?? [];
 };
 
 const pushShare = (
@@ -126,6 +185,7 @@ const pushShare = (
   wallMid: number,
   spread: number,
   travelMinutes: number,
+  stayMinutes: number,
   clockStart: number,
   minutesPerTick: number,
   spacing: number,
@@ -143,7 +203,7 @@ const pushShare = (
     if (sliceCount <= 0) continue;
     const shift = ((slice + 0.5) / SLICES - 0.5) * 2 * spread;
     const departMinute = mid + shift - travelMinutes;
-    for (const [suffix, route, later] of [["out", go, 0], ["back", back, travelMinutes + 25]] as const) {
+    for (const [suffix, route, later] of [["out", go, 0], ["back", back, travelMinutes + stayMinutes]] as const) {
       const length = routeMetres(route, nodes);
       const legSpeed = length / Math.max(1, travelMinutes * 60) * secondsPerTick;
       const travelTicks = length / Math.max(0.05, legSpeed);
