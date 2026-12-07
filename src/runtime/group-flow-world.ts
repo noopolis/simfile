@@ -6,6 +6,7 @@ import { FlowJourneys } from "./group-flow-journeys.js";
 import { flowGroups } from "./group-flow-trips.js";
 import { GroupFlows, linkBetween, usesGroupFlows, type FlowLink, type FlowNode, type FlowObserver, type FlowTick } from "./group-flows.js";
 import type { RoutePlanner } from "./route-planner.js";
+import type { ScheduledServices } from "./scheduled-services.js";
 import type { TravelOptions } from "./trace-compile.js";
 
 export interface GroupFlowDeps {
@@ -14,6 +15,8 @@ export interface GroupFlowDeps {
   planners: ReadonlyMap<string, RoutePlanner>;
   seed: string;
   secondsPerTick: number;
+  /** The service world whose bodies the groups board, when there is one. */
+  services?: ScheduledServices;
 }
 
 export interface GroupFlowWorld {
@@ -67,6 +70,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     return walk;
   };
   const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute }, specs);
+  if (deps.services) { deps.services.crowd = journeys; journeys.boarding = true; }
   return {
     journeys,
     step(tick) {

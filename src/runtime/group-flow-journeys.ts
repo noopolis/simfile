@@ -79,6 +79,7 @@ export class FlowJourneys implements ServiceCrowd {
   private readonly riding = new Map<string, Journey[]>();
   private readonly lines = new Map<string, { index: Map<string, number>; travel: number[] }>();
   private readonly modes: string[];
+  private readonly cohorts = new Set<string>();
   /** Whether service bodies board these riders. Without them a ride takes its declared ticks. */
   boarding = false;
 
@@ -93,6 +94,7 @@ export class FlowJourneys implements ServiceCrowd {
       const setup = members.setup(spec.leader)!;
       const policy = simfile.policies![members.cohort(setup.cohort)!.policy]!;
       if (policy.kind !== "goal_seeker") continue;
+      this.cohorts.add(setup.cohort);
       const agenda = spec.goals ? new ActorAgenda(spec.goals)
         : new ActorAgenda(members.goals(setup.cohort), (goal, day) => members.goalOn(setup, goal.index, day), members.agendaLead(setup));
       this.journeys.push({
@@ -105,6 +107,9 @@ export class FlowJourneys implements ServiceCrowd {
   }
 
   get size(): number { return this.journeys.length; }
+
+  /** Whether a member travels in a group here: its rides are counts, with no trip of its own to withhold. */
+  carries(member: string): boolean { return this.cohorts.has(this.world.members.cohortOf(member) ?? ""); }
 
   /** Ends timed legs, gives up long waits and decides for groups standing at a place, before walks step. */
   beforeWalk(tick: number): void {

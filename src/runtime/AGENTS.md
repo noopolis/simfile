@@ -108,6 +108,17 @@ the equivalence and opt-in scaling tests.
   keeps; `run-streams.ts` declares written and withheld streams in the manifest
   with a recompute recipe, and verifies a recompute. `tick-sample.ts` builds a
   sample's occupancy and transit.
+- Flow groups (`navigation.flow_groups`): `group-flow-trips.ts` gathers the
+  members of cohorts that would take no private vehicle into travelling groups
+  (same day's places, leaving within ten minutes, one leader) plus shared trips
+  out; vehicle cohorts stay per person (`perPersonMembers`).
+  `group-flow-journeys.ts` runs each group on its leader's agenda with the
+  person's own `decideGoalSeeker`, walks it on the links (`group-flows.ts`),
+  queues it at the stop and, through `ScheduledServices.crowd`, alights it and
+  boards it up to a body's free seats just before bodies leave, splitting a
+  group that does not fit. Riders appear in `passengers` under their member
+  ids. `group-flow-world.ts` builds the links, observers and journeys. Nothing
+  there reads a camera.
 - `replan.ts` is the go of an actor already on foot: it leaves its way where
   it stands, walks on from there (`derived-walk.ts` `fromHere`) and records
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints

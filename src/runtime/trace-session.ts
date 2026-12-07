@@ -216,8 +216,7 @@ export const createSimfileTraceSession = (
     if (runtime.clearance.services) runtime.clearance.services.groups = groups;
   }
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups, restTracker, profileOf, speedOf);
-  const groupFlows = groupFlowsFromSimfile(simfile, { members, travelOptions: runtime.travelOptions, planners, seed: options.seed, secondsPerTick: clock.simPerTickSeconds });
-  if (groupFlows && runtime.clearance?.services) { runtime.clearance.services.crowd = groupFlows.journeys; groupFlows.journeys.boarding = true; }
+  const groupFlows = groupFlowsFromSimfile(simfile, { members, travelOptions: runtime.travelOptions, planners, seed: options.seed, secondsPerTick: clock.simPerTickSeconds, services: runtime.clearance?.services });
   let groupTick: { travelling: number; at: Readonly<Record<string, number>>; loads: Readonly<Record<string, number>> } | undefined;
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
@@ -253,7 +252,7 @@ export const createSimfileTraceSession = (
   const countEvent = (): void => { if (++eventCount > options.ticks * EVENT_FUSE_LIMIT) throw new Error(`event fuse tripped at ${eventCount} events`); };
 
   const recordedTrip = streams && tripDetail !== "everyone"
-    ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID : undefined;
+    ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID || !!groupFlows?.journeys.carries(agent) : undefined;
   const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
     const counted = engine.crowdCounts();
