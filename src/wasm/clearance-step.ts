@@ -20,9 +20,13 @@ export interface WasmSteppableBody extends WasmClearanceBody {
 
 const EMPTY_WAITERS: ReadonlyMap<string, Set<string>> = new Map();
 
+const cloneDeadlock = (dl: RoadDeadlockState | undefined): RoadDeadlockState | undefined =>
+  dl ? { role: dl.role, until: dl.until, partners: new Set(dl.partners), squeeze: dl.squeeze } : undefined;
+
 /**
  * Runs deadlock resolution and the 48-slice body sweep through `WasmClearanceBridge`,
- * matching `ClearanceWorld.advanceBodies` semantics with zero per-tick JS geometry allocations.
+ * keeping all JS body/trip mutations atomic so any Wasm failure leaves JS state untouched
+ * for an exact deterministic JS fallback.
  */
 export const advanceBodiesViaWasm = (
   bridge: WasmClearanceBridge,
@@ -36,15 +40,18 @@ export const advanceBodiesViaWasm = (
     if (!body.journey) stationary.push(body);
   }
 
-  active.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
+  const ordered = [...active].sort(
+    (a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1)
+  );
 
-  const toEntry = (b: WasmSteppableBody): WasmActiveBodyEntry => {
+  const toEntry = (b: WasmSteppableBody, deadlock: RoadDeadlockState | undefined): WasmActiveBodyEntry => {
     const trip = b.journey!;
     const stop = effectiveStopAt(trip);
     const canDrive = stop === undefined || trip.progressSteps < stop;
     return {
       body: b,
       canDrive,
+      deadlock,
       trip: {
         path: trip.path,
         get progressSteps() { return trip.progressSteps; },
@@ -58,14 +65,14 @@ export const advanceBodiesViaWasm = (
     };
   };
 
-  const entries = active.map(toEntry);
-  const deadlockNodes: RoadBodyNode[] = entries.map((entry, idx) => {
-    const b = active[idx]!;
+  const initialEntries = ordered.map((b) => toEntry(b, b.deadlock));
+  const deadlockNodes: RoadBodyNode[] = initialEntries.map((entry, idx) => {
+    const b = ordered[idx]!;
     return {
       id: b.id,
       footprint: b.footprint,
       stalledTicks: b.stalledTicks,
-      deadlock: b.deadlock,
+      deadlock: cloneDeadlock(b.deadlock),
       canDrive: entry.canDrive
     };
   });
@@ -75,20 +82,30 @@ export const advanceBodiesViaWasm = (
     && deadlockNodes.some((node) => node.canDrive && (node.stalledTicks ?? 0) >= roadStallTicks);
 
   if (needsDeadlockEdges) {
-    const { waiters, nextOverlaps } = bridge.computeDeadlockEdges(entries, stationary, slicesPerTick);
+    const { waiters, nextOverlaps } = bridge.computeDeadlockEdges(initialEntries, stationary, slicesPerTick);
     resolveRoadDeadlocks(deadlockNodes, waiters, tick, nextOverlaps);
   } else {
     resolveRoadDeadlocks(deadlockNodes, EMPTY_WAITERS, tick);
   }
 
-  for (let i = 0; i < active.length; i += 1) {
-    active[i]!.deadlock = deadlockNodes[i]!.deadlock;
-    delete active[i]!.journey!.forecast;
+  const resolvedDeadlocks = new Map<WasmSteppableBody, RoadDeadlockState | undefined>();
+  for (let i = 0; i < ordered.length; i += 1) {
+    resolvedDeadlocks.set(ordered[i]!, deadlockNodes[i]!.deadlock);
   }
 
-  const rank = (b: WasmSteppableBody): number =>
-    b.deadlock?.role === "winner" ? 0 : b.deadlock?.role === "loser" ? 2 : 1;
-  active.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
+  const rank = (b: WasmSteppableBody): number => {
+    const role = resolvedDeadlocks.get(b)?.role;
+    return role === "winner" ? 0 : role === "loser" ? 2 : 1;
+  };
+  ordered.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
 
-  bridge.stepBodies(active.map(toEntry), stationary, slicesPerTick);
+  // Runs Wasm completely before committing any JS deadlock/body mutations.
+  bridge.stepBodies(ordered.map((b) => toEntry(b, resolvedDeadlocks.get(b))), stationary, slicesPerTick);
+
+  for (let i = 0; i < ordered.length; i += 1) {
+    const b = ordered[i]!;
+    b.deadlock = resolvedDeadlocks.get(b);
+    delete b.journey!.forecast;
+    active[i] = b;
+  }
 };

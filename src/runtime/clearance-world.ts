@@ -10,11 +10,12 @@ import { profileFilterKey, type ResolvedMovementProfile, type SimfileMovementPro
 import { ScheduledServices } from "./scheduled-services.js";
 import type { LinkedGroups } from "./linked-groups.js";
 import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, NavigationSpec, WalkingCourse } from "../schema/movement.js";
-import { courseSweep, overlaps, overlapsAny, poseOnCourse, samePose, sweptEnvelope, sweptEnvelopes, type Envelope } from "./clearance-geometry.js";
-import { resolveRoadDeadlocks, stepRoadBackOff, type RoadBodyNode, type RoadDeadlockState } from "./clearance-deadlock.js";
+import { overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
+import type { RoadDeadlockState } from "./clearance-deadlock.js";
+import { advanceBodiesJs } from "./clearance-step-js.js";
 import {
-  applySharedNodeYielding, approachingBody, fromStallCourse,
-  yieldingBodies, type Forecast, type YieldBodyView
+  applySharedNodeYielding, fromStallCourse,
+  type Forecast, type YieldBodyView
 } from "./profile-yield.js";
 import { computeCrowdFlows, computeFlowSample } from "./tick-sample.js";
 import type { BodySample, FlowSample, TransitState } from "./types.js";
@@ -49,6 +50,7 @@ export class ClearanceWorld {
   groups?: LinkedGroups;
   coarseMovement?: CoarseMovement;
   private wasmBridge?: WasmClearanceBridge;
+  private wasmFallbackReasonValue?: string;
   private footprintsDirty = false;
 
   constructor(specs: Record<string, BodySpec>, lines?: Record<string, ServiceSpec>, navigation?: NavigationSpec,
@@ -56,7 +58,11 @@ export class ClearanceWorld {
     wasmCore = false) {
     this.hasProfiles = profiles !== undefined && Object.keys(profiles).length > 0;
     this.profileOf = profileOf;
-    if (wasmCore && Object.keys(specs).length > 0) this.wasmBridge = WasmClearanceBridge.create(slicesPerTick);
+    if (wasmCore && Object.keys(specs).length > 0) {
+      const created = WasmClearanceBridge.createDetailed(slicesPerTick);
+      if (created.bridge) this.wasmBridge = created.bridge;
+      else this.recordWasmFallback(created.fallbackReason ?? "Wasm core unavailable");
+    }
     const maxDiam = Object.values(profiles ?? {}).reduce((max, p) => {
       const d = p.size ? Math.max(p.size[0], p.size[1]) : 0;
       return navigation?.foot_spacing && d <= navigation.foot_spacing * 2.5 ? Math.max(max, d) : max;
@@ -166,7 +172,25 @@ export class ClearanceWorld {
       park: (id: string) => this.park(id, tick)
     };
   }
+  get wasmCoreActive(): boolean { return this.wasmBridge !== undefined; }
+  get wasmFallbackReason(): string | undefined { return this.wasmFallbackReasonValue; }
+
+  private recordWasmFallback(reason: string): void {
+    if (this.wasmFallbackReasonValue !== undefined) return;
+    this.wasmFallbackReasonValue = reason;
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+      console.warn(`[simfile] wasmCore fell back to JS: ${reason}`);
+    }
+  }
+
+  private syncFootprints(): void {
+    if (!this.footprintsDirty) return;
+    for (const body of this.bodies.values()) body.footprint = sweptEnvelope(body.size, [body.at]);
+    this.footprintsDirty = false;
+  }
+
   enterCoarse(tick: number, transit: Map<string, TransitState>): void {
+    this.syncFootprints();
     this.coarseMovement = enterCoarseClearance(this.navigation, this.coarseMovement, this.walks, this.bodies as Map<string, CoarseBodyView>, this.exiting as Set<CoarseJourneyView>, this.services, tick, transit, (w) => this.unregisterWalk(w));
   }
   advanceCoarse(tick: number, transit: Map<string, TransitState>, simTime?: number): void {
@@ -176,8 +200,15 @@ export class ClearanceWorld {
     const h = this.serviceHooks(tick);
     this.services.advanceCoarse(tick, transit, (id) => { const j = this.bodies.get(id)?.journey; return j ? j.progressSteps / Math.max(1, j.totalSteps) : 1; }, h.depart, h.skipped, h.stalled, simTime, h.park);
   }
-  syncCoarse(tick: number, transit: Map<string, TransitState>): void { this.coarseMovement?.syncProgress(tick, transit); syncCoarseBodyPoses(this.bodies as Map<string, CoarseBodyView>); }
-  bodiesForHandoff(): { bodies: ReadonlyMap<string, CoarseBodyView>; exiting: ReadonlySet<CoarseJourneyView> } { return { bodies: this.bodies as Map<string, CoarseBodyView>, exiting: this.exiting as Set<CoarseJourneyView> }; }
+  syncCoarse(tick: number, transit: Map<string, TransitState>): void {
+    this.syncFootprints();
+    this.coarseMovement?.syncProgress(tick, transit);
+    syncCoarseBodyPoses(this.bodies as Map<string, CoarseBodyView>);
+  }
+  bodiesForHandoff(): { bodies: ReadonlyMap<string, CoarseBodyView>; exiting: ReadonlySet<CoarseJourneyView> } {
+    this.syncFootprints();
+    return { bodies: this.bodies as Map<string, CoarseBodyView>, exiting: this.exiting as Set<CoarseJourneyView> };
+  }
 
   startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
     const out = new Map<string, FootJourney>();
@@ -287,84 +318,21 @@ export class ClearanceWorld {
     }
     if (!active.length) return;
     const startSteps = new Map(active.map(b => [b.id, b.journey!.progressSteps]));
+    let ranWasm = false;
     if (this.wasmBridge && active.every(b => !b.journey!.foot)) {
-      advanceBodiesViaWasm(this.wasmBridge, this.bodies.values(), active, tick, slicesPerTick);
-      this.footprintsDirty = true;
-    } else {
-      if (this.footprintsDirty) {
-        for (const body of this.bodies.values()) body.footprint = sweptEnvelope(body.size, [body.at]);
-        this.footprintsDirty = false;
+      try {
+        advanceBodiesViaWasm(this.wasmBridge, this.bodies.values(), active, tick, slicesPerTick);
+        this.footprintsDirty = true;
+        ranWasm = true;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.wasmBridge = undefined;
+        this.recordWasmFallback(`Wasm clearance step failed at tick ${tick} (${detail}); fell back to JS`);
       }
-      active.sort((a, b) => a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
-      const deadlockNodes: RoadBodyNode[] = active.map(b => {
-        const trip = b.journey!, stop = effectiveStopAt(trip);
-        const canDrive = !trip.foot?.approaching && !trip.foot?.docked && (stop === undefined || trip.progressSteps < stop);
-        return { id: b.id, footprint: b.footprint, stalledTicks: b.stalledTicks, deadlock: b.deadlock, canDrive, nextSwept: canDrive ? approachingBody(b).next : undefined };
-      });
-      resolveRoadDeadlocks(deadlockNodes, yieldingBodies(active, 0).waiters, tick);
-      for (let i = 0; i < active.length; i++) active[i].deadlock = deadlockNodes[i].deadlock;
-      const rank = (b: Body) => b.deadlock?.role === "winner" ? 0 : b.deadlock?.role === "loser" ? 2 : 1;
-      active.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
-      const occupied = new Map<string, readonly Envelope[]>();
-      for (let slice = 0; slice < slicesPerTick; slice++) {
-        for (const body of this.bodies.values()) occupied.set(body.id, [body.footprint]);
-        const { held: yieldToTraffic } = yieldingBodies(active, slice);
-        for (const body of active) {
-          const trip = body.journey!;
-          const budget = trip.foot?.drivingBudget(slice) ?? 1;
-          if (budget <= 0) {
-            trip.motion.push(trip.foot!.progress(trip, (slice + 1) / slicesPerTick));
-            body.trail!.push(body.at);
-            continue;
-          }
-          const before = trip.progressSteps;
-          if (body.deadlock?.role === "loser") {
-            body.waiting = true;
-            const backed = stepRoadBackOff(body.id, body.size, body.at, trip.path, before, trip.totalSteps, budget, occupied);
-            if (backed) {
-              body.at = backed.at; body.footprint = backed.footprint; trip.progressSteps = backed.progressSteps; delete trip.forecast;
-            }
-            trip.motion.push(trip.foot?.progress(trip, (slice + 1) / slicesPerTick) ?? reported(trip));
-            body.trail!.push(body.at);
-            continue;
-          }
-          const progress = before / trip.totalSteps;
-          const limit = trip.foot?.drivingLimit(trip) ?? trip.totalSteps;
-          const stop = effectiveStopAt(trip);
-          const boundary = Math.min(stop ?? trip.totalSteps, limit);
-          const step = trip.foot && before + budget >= boundary - 1e-10 ? boundary : Math.min(boundary, before + budget);
-          const next = step / trip.totalSteps;
-          // The exact dock pose survives fractional timestamps and becomes the next departure.
-          const docking = !!trip.foot && step === limit;
-          const to = docking ? fromStation(trip.path.at(-1)!) : poseOnCourse(trip.path, next);
-          const poses = courseSweep(trip.path, progress, next, body.at, to);
-          body.waiting = yieldToTraffic.has(body) || (stop !== undefined && step <= trip.progressSteps);
-          const exactDock = docking && to.some((value, axis) => value !== body.at[axis]);
-          if (!body.waiting && (poses.length > 2 || exactDock || !samePose(body.at, to))) {
-            const swept = sweptEnvelopes(body.size, poses);
-            const squeezePartners = body.deadlock?.role === "winner" && body.deadlock.squeeze ? body.deadlock.partners : undefined;
-            for (const [other, space] of occupied) {
-              if (other === body.id || squeezePartners?.has(other) || !overlapsAny(swept, space)) continue;
-              const otherBody = this.bodies.get(other);
-              if (otherBody && overlapsAny([body.footprint], space) &&
-                Math.hypot(to[0] - otherBody.at[0], to[2] - otherBody.at[2]) > Math.hypot(body.at[0] - otherBody.at[0], body.at[2] - otherBody.at[2]) + 1e-6) continue;
-              body.waiting = true; break;
-            }
-            if (!body.waiting) {
-              delete body.place;
-              body.at = to;
-              body.footprint = sweptEnvelope(body.size, [to]);
-              occupied.set(body.id, swept);
-            }
-          }
-          if (!body.waiting) {
-            trip.progressSteps = step;
-            trip.foot?.dock(trip, slice, step - before);
-          }
-          trip.motion.push(trip.foot?.progress(trip, (slice + 1) / slicesPerTick) ?? reported(trip));
-          body.trail!.push(body.at);
-        }
-      }
+    }
+    if (!ranWasm) {
+      this.syncFootprints();
+      advanceBodiesJs(this.bodies, active, tick, slicesPerTick);
     }
     for (const body of active) {
       const trip = body.journey!, remaining = trip.totalSteps - trip.progressSteps;

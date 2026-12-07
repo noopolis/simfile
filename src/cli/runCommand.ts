@@ -63,6 +63,9 @@ export const runSimfileCommand = async (
       ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
       ...((options.wasmCore || process.env.SIMFILE_WASM_CORE === "1") && { wasmCore: true }),
     });
+    if (run.diagnostics && run.diagnostics.length > 0) {
+      printDiagnostics(run.diagnostics.map((message) => ({ level: "warn" as const, message })));
+    }
     process.stdout.write(`wrote run ${runId} to ${run.outDir}\n`);
     return 0;
   } catch (error) {

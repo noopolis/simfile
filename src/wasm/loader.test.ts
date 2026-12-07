@@ -12,9 +12,11 @@ import {
   WASM_CORE_ABI_VERSION,
   createWasmCoreInstance,
   getEmbeddedWasmBytes,
+  getWasmCoreFallbackReason,
   initWasmCore,
+  isWasmCoreExports,
   resetWasmCoreCache
-} from "./loader.js";
+} from "./index.js";
 
 const packageRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 
@@ -54,22 +56,35 @@ describe("Wasm core loader and packaging invariants", () => {
     assert.notEqual(a.memory, b.memory, "sessions must not share linear memory");
   });
 
-  it("returns false cleanly when given invalid wasm bytes", async () => {
+  it("returns false cleanly when given invalid wasm bytes and records fallback reason", async () => {
     assert.equal(await initWasmCore(new Uint8Array([0, 1, 2, 3])), false);
+    assert.match(getWasmCoreFallbackReason() ?? "", /Wasm initialization failed/);
   });
 
-  it("matches JS angle and hypot2 bit-for-bit, and hypot3/cos/sin within 2 ULP", () => {
+  it("rejects modules missing any required export in isWasmCoreExports", () => {
+    const inst = createWasmCoreInstance();
+    assert.ok(inst);
+    assert.equal(isWasmCoreExports(inst as unknown as WebAssembly.Exports), true);
+    // Partial exports with core entrypoints present but missing a required pointer getter must fail.
+    const partial: Record<string, unknown> = { ...inst };
+    delete partial.getPosXPtr;
+    assert.equal(isWasmCoreExports(partial as WebAssembly.Exports), false);
+    const wrongAbi: Record<string, unknown> = { ...inst, abiVersion: () => 999 };
+    assert.equal(isWasmCoreExports(wrongAbi as WebAssembly.Exports), false);
+  });
+
+  it("matches JS angle, hypot2, hypot3, cos, and sin bit-for-bit", () => {
     const inst = createWasmCoreInstance();
     assert.ok(inst);
     const samples = [-10, -Math.PI, -1.23456789, -0.0001, 0, 0.0001, 0.7853981633974483, Math.PI, 4.71238898, 12.345];
     for (const a of samples) {
       for (const b of samples) {
-        assert.equal(inst.probeAngle(a, b), angle(a, b));
-        assert.equal(inst.probeHypot2(a, b), Math.hypot(a, b));
-        assert.ok(Math.abs(inst.probeHypot3(a, b, a - b) - Math.hypot(a, b, a - b)) <= 1e-14);
+        assert.equal(Object.is(inst.probeAngle(a, b), angle(a, b)), true);
+        assert.equal(Object.is(inst.probeHypot2(a, b), Math.hypot(a, b)), true);
+        assert.equal(Object.is(inst.probeHypot3(a, b, a - b), Math.hypot(a, b, a - b)), true);
       }
-      assert.ok(Math.abs(inst.probeCos(a) - Math.cos(a)) <= 1e-15);
-      assert.ok(Math.abs(inst.probeSin(a) - Math.sin(a)) <= 1e-15);
+      assert.equal(Object.is(inst.probeCos(a), Math.cos(a)), true);
+      assert.equal(Object.is(inst.probeSin(a), Math.sin(a)), true);
     }
   });
 

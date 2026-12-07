@@ -2,46 +2,16 @@
 // geometry matching src/runtime/profile-yield.ts.
 
 import { courseHorizon, courseSweep, poseOnCourse } from "./course";
-import { envelopesOverlap, envelopesOverlapAny, writeSweptEnvelope, writeSweptEnvelopes } from "./geometry";
+import { aabbOverlaps, envelopesOverlap, envelopesOverlapAny, satOverlaps, writeSweptEnvelope, writeSweptEnvelopes } from "./geometry";
 import { cosF64, hypot3, sinF64 } from "./math";
 import {
-  allocForecastBytes,
-  allocSliceBytes,
-  bodyFootprintPolyPtr,
-  bodyFootprintPtr,
-  canDrivePtr,
-  capWaitPairs,
-  deadlockRolePtr,
-  ENV_BYTES,
-  forecastNextCountPtr,
-  forecastNextPtr,
-  forecastSegCountPtr,
-  forecastSegPtr,
-  forecastStepPtr,
-  headingPtr,
-  heldPtr,
-  outNextOverlapPairsPtr,
-  outWaitPairsPtr,
-  partnerCountPtr,
-  partnerIdsPtr,
-  partnerOffsetPtr,
-  PASSAGE_BYTES,
-  pathArenaBase,
-  pathLenPtr,
-  pathOffsetPtr,
-  posXPtr,
-  posYPtr,
-  posZPtr,
-  progressStepsPtr,
-  resetTickScratch,
-  sizeHPtr,
-  sizeLPtr,
-  sizeWPtr,
-  sliceMark,
-  sliceRewind,
-  stopAtPtr,
-  totalStepsPtr,
-  yieldPriorityPtr
+  allocForecastBytes64, allocTempBytes, allocTempBytes64, bodyFootprintPolyPtr, bodyFootprintPtr,
+  canDrivePtr, capWaitPairs, deadlockRolePtr, ENV_BYTES, forecastNextCountPtr, forecastNextPtr,
+  forecastSegCountPtr, forecastSegPtr, forecastStepPtr, hasMemoryError, headingPtr, heldPtr,
+  outNextOverlapPairsPtr, outWaitPairsPtr, partnerCountPtr, partnerIdsPtr, partnerOffsetPtr,
+  PASSAGE_BYTES, pathArenaBase, pathLenPtr, pathOffsetPtr, posXPtr, posYPtr, posZPtr,
+  progressStepsPtr, resetTickScratch, sizeHPtr, sizeLPtr, sizeWPtr, stopAtPtr,
+  tempMark, tempRewind, totalStepsPtr, yieldPriorityPtr
 } from "./memory";
 
 let lastYieldWaitCount: i32 = 0;
@@ -70,14 +40,18 @@ export function pathPtrOf(idx: i32): i32 {
   return pathArenaBase + load<i32>(pathOffsetPtr + idx * 4) * 8;
 }
 
-export function initFootprint(idx: i32): void {
-  const mark: i32 = sliceMark();
-  const posePtr: i32 = allocSliceBytes(32);
+export function initFootprint(idx: i32): bool {
+  const mark: i64 = tempMark();
+  const posePtr: i32 = allocTempBytes(32);
+  if (posePtr < 0) {
+    tempRewind(mark);
+    return false;
+  }
   store<f64>(posePtr, load<f64>(posXPtr + idx * 8));
   store<f64>(posePtr + 8, load<f64>(posYPtr + idx * 8));
   store<f64>(posePtr + 16, load<f64>(posZPtr + idx * 8));
   store<f64>(posePtr + 24, load<f64>(headingPtr + idx * 8));
-  writeSweptEnvelope(
+  const ok: bool = writeSweptEnvelope(
     load<f64>(sizeLPtr + idx * 8),
     load<f64>(sizeWPtr + idx * 8),
     load<f64>(sizeHPtr + idx * 8),
@@ -87,7 +61,8 @@ export function initFootprint(idx: i32): void {
     bodyFootprintPolyAt(idx),
     false
   );
-  sliceRewind(mark);
+  tempRewind(mark);
+  return ok;
 }
 
 export function hasPartner(bodyIdx: i32, targetIdx: i32): bool {
@@ -100,9 +75,9 @@ export function hasPartner(bodyIdx: i32, targetIdx: i32): bool {
   return false;
 }
 
-export function computeApproachingBody(idx: i32): void {
+export function computeApproachingBody(idx: i32): bool {
   const progressSteps: f64 = load<f64>(progressStepsPtr + idx * 8);
-  if (load<f64>(forecastStepPtr + idx * 8) === progressSteps) return;
+  if (load<f64>(forecastStepPtr + idx * 8) === progressSteps) return true;
 
   const totalSteps: f64 = load<f64>(totalStepsPtr + idx * 8);
   const stopRaw: f64 = load<f64>(stopAtPtr + idx * 8);
@@ -126,13 +101,18 @@ export function computeApproachingBody(idx: i32): void {
   const countRaw: i32 = <i32>Math.ceil(ahead);
   const count: i32 = countRaw > 32 ? 32 : countRaw;
 
-  const segPtr: i32 = count > 0 ? allocForecastBytes(count * PASSAGE_BYTES) : 0;
+  const segPtr: i32 = count > 0 ? allocForecastBytes64(<u64>count * <u64>PASSAGE_BYTES) : 0;
+  if (segPtr < 0) return false;
   let segCount: i32 = 0;
 
-  const mark: i32 = sliceMark();
-  const sweepBufPtr: i32 = allocSliceBytes((pathLen + 4) * 32);
-  const posesBufPtr: i32 = allocSliceBytes((pathLen + 40) * 32);
-  const endPosePtr: i32 = allocSliceBytes(32);
+  const mark: i64 = tempMark();
+  const sweepBufPtr: i32 = allocTempBytes64((<u64>pathLen + 4) * 32);
+  const posesBufPtr: i32 = allocTempBytes64((<u64>pathLen + 40) * 32);
+  const endPosePtr: i32 = allocTempBytes(32);
+  if (sweepBufPtr < 0 || posesBufPtr < 0 || endPosePtr < 0) {
+    tempRewind(mark);
+    return false;
+  }
 
   let prevX: f64 = atX;
   let prevY: f64 = atY;
@@ -170,7 +150,10 @@ export function computeApproachingBody(idx: i32): void {
     section += hypot3(endX - prevX, endY - prevY, endZ - prevZ);
     if (section >= span / 2.0 || i === count) {
       const pDst: i32 = segPtr + segCount * PASSAGE_BYTES;
-      writeSweptEnvelope(sizeL, sizeW, sizeH, posesBufPtr, posesLen, pDst, 0, true);
+      if (!writeSweptEnvelope(sizeL, sizeW, sizeH, posesBufPtr, posesLen, pDst, 0, true)) {
+        tempRewind(mark);
+        return false;
+      }
       store<f64>(pDst + ENV_BYTES, endH);
       segCount += 1;
       store<f64>(posesBufPtr, endX);
@@ -201,16 +184,21 @@ export function computeApproachingBody(idx: i32): void {
       sweepBufPtr
     );
     nextPtr = writeSweptEnvelopes(sizeL, sizeW, sizeH, sweepBufPtr, nSweep, true);
+    if (nextPtr < 0) {
+      tempRewind(mark);
+      return false;
+    }
     nextCount = nSweep <= 2 ? 1 : nSweep - 1;
   }
 
-  sliceRewind(mark);
+  tempRewind(mark);
 
   store<f64>(forecastStepPtr + idx * 8, progressSteps);
   store<i32>(forecastSegPtr + idx * 4, segPtr);
   store<i32>(forecastSegCountPtr + idx * 4, segCount);
   store<i32>(forecastNextPtr + idx * 4, nextPtr);
   store<i32>(forecastNextCountPtr + idx * 4, nextCount);
+  return true;
 }
 
 @inline
@@ -254,13 +242,13 @@ function passagesOverlapEnvs(segsPtr: i32, segCount: i32, envsPtr: i32, envCount
   return false;
 }
 
-export function runYieldingBodies(activeCount: i32, recordWaiters: bool): void {
+export function runYieldingBodies(activeCount: i32, recordWaiters: bool): bool {
   if (recordWaiters) lastYieldWaitCount = 0;
   for (let i: i32 = 0; i < activeCount; i++) store<u8>(heldPtr + i, 0);
-  if (activeCount < 2) return;
+  if (activeCount < 2) return true;
   for (let i: i32 = 0; i < activeCount; i++) {
     if (load<i32>(deadlockRolePtr + i * 4) === 2) store<u8>(heldPtr + i, 1);
-    computeApproachingBody(i);
+    if (!computeApproachingBody(i)) return false;
   }
   for (let i: i32 = 0; i < activeCount; i++) {
     if (load<u8>(heldPtr + i) !== 0) continue;
@@ -283,7 +271,8 @@ export function runYieldingBodies(activeCount: i32, recordWaiters: bool): void {
         const pH: f64 = load<f64>(pPtr + ENV_BYTES);
         for (let qi: i32 = 0; qi < bCount; qi++) {
           const qPtr: i32 = bSegs + qi * PASSAGE_BYTES;
-          if (cosF64(pH - load<f64>(qPtr + ENV_BYTES)) < 0.92 && envelopesOverlap(pPtr, qPtr)) {
+          // Pure boolean conjunction: AABB pre-check avoids ~95% of cos calls identically.
+          if (aabbOverlaps(pPtr, qPtr) && cosF64(pH - load<f64>(qPtr + ENV_BYTES)) < 0.92 && satOverlaps(pPtr, qPtr)) {
             crossing = true;
             break;
           }
@@ -345,6 +334,7 @@ export function runYieldingBodies(activeCount: i32, recordWaiters: bool): void {
       }
     }
   }
+  return !hasMemoryError();
 }
 
 export function computeDeadlockEdges(totalCount: i32, activeCount: i32): i32 {
@@ -352,14 +342,16 @@ export function computeDeadlockEdges(totalCount: i32, activeCount: i32): i32 {
   lastYieldWaitCount = 0;
   lastNextOverlapCount = 0;
 
-  for (let b: i32 = 0; b < totalCount; b++) initFootprint(b);
+  for (let b: i32 = 0; b < totalCount; b++) {
+    if (!initFootprint(b)) return -1;
+  }
   for (let i: i32 = 0; i < activeCount; i++) store<f64>(forecastStepPtr + i * 8, -1.0);
 
-  runYieldingBodies(activeCount, true);
+  if (!runYieldingBodies(activeCount, true)) return -1;
 
   for (let u: i32 = 0; u < activeCount; u++) {
     if (load<i32>(canDrivePtr + u * 4) === 0) continue;
-    computeApproachingBody(u);
+    if (!computeApproachingBody(u)) return -1;
     const uNextPtr: i32 = load<i32>(forecastNextPtr + u * 4);
     const uNextCount: i32 = load<i32>(forecastNextCountPtr + u * 4);
     if (uNextCount === 0) continue;
@@ -375,5 +367,5 @@ export function computeDeadlockEdges(totalCount: i32, activeCount: i32): i32 {
       }
     }
   }
-  return lastYieldWaitCount + lastNextOverlapCount;
+  return hasMemoryError() ? -1 : lastYieldWaitCount + lastNextOverlapCount;
 }

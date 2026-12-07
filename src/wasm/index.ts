@@ -1,13 +1,19 @@
 export {
-  WASM_CORE_ABI_VERSION,
   EMBEDDED_WASM_BYTES,
   EMBEDDED_WASM_SHA256,
-  createWasmCoreInstance,
-  decodeBase64Bytes,
   getEmbeddedWasmBytes,
+} from "./register-embedded.js";
+export {
+  WASM_CORE_ABI_VERSION,
+  createWasmCoreInstance,
+  createWasmCoreInstanceDetailed,
+  decodeBase64Bytes,
+  getWasmCoreFallbackReason,
   initWasmCore,
+  isWasmCoreExports,
   resetWasmCoreCache,
   type WasmCoreExports,
+  type WasmCoreInstanceResult,
   type WasmCoreSource,
 } from "./loader.js";
 export {

@@ -3,6 +3,11 @@ export {
   BROWSER_WORLD_MAX_TICKS,
   createBrowserWorld,
 } from "./browserWorld.js";
+export {
+  getWasmCoreFallbackReason,
+  initWasmCore,
+  type WasmCoreSource,
+} from "../wasm/loader.js";
 export type {
   BrowserWorldOptions,
   BrowserWorldSeek,

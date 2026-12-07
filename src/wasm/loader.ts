@@ -1,5 +1,3 @@
-import { EMBEDDED_WASM_BASE64, EMBEDDED_WASM_BYTES, EMBEDDED_WASM_SHA256 } from "./embedded-binary.js";
-
 /** Binary ABI version expected between `src/wasm/` and `dist/wasm/simfile-core.wasm`. */
 export const WASM_CORE_ABI_VERSION = 1;
 
@@ -15,6 +13,9 @@ export interface WasmCoreExports {
   ): number;
   resetPaths(): void;
   allocPath(stationCount: number): number;
+  memoryErrorCode(): number;
+  setMemoryLimit(limitBytes: number): void;
+  poolHighWaterBytes(): number;
   getPosXPtr(): number;
   getPosYPtr(): number;
   getPosZPtr(): number;
@@ -59,6 +60,29 @@ export interface WasmCoreExports {
 
 export type WasmCoreSource = Uint8Array | ArrayBuffer | WebAssembly.Module | Response;
 
+const REQUIRED_WASM_FUNCTIONS: readonly Exclude<keyof WasmCoreExports, "memory">[] = [
+  "abiVersion", "configure", "resetPaths", "allocPath",
+  "memoryErrorCode", "setMemoryLimit", "poolHighWaterBytes",
+  "getPosXPtr", "getPosYPtr", "getPosZPtr", "getHeadingPtr",
+  "getSizeLPtr", "getSizeWPtr", "getSizeHPtr",
+  "getProgressStepsPtr", "getTotalStepsPtr", "getStopAtPtr", "getYieldPriorityPtr",
+  "getDeadlockRolePtr", "getDeadlockSqueezePtr", "getCanDrivePtr",
+  "getPathOffsetPtr", "getPathLenPtr",
+  "getPartnerOffsetPtr", "getPartnerCountPtr", "getPartnerIdsPtr", "getPathArenaPtr",
+  "getOutPosXPtr", "getOutPosYPtr", "getOutPosZPtr", "getOutHeadingPtr",
+  "getOutProgressStepsPtr", "getOutWaitingPtr", "getOutMovedPtr",
+  "getOutTrailPtr", "getOutSliceStepsPtr", "getOutWaitPairsPtr", "getOutNextOverlapPairsPtr",
+  "computeDeadlockWaitGraph", "getYieldWaitCount", "getNextOverlapCount", "stepClearanceBodies",
+  "probeAngle", "probeCos", "probeSin", "probeHypot2", "probeHypot3"
+];
+
+const WASM_IMPORTS: WebAssembly.Imports = {
+  math: {
+    cos: Math.cos,
+    sin: Math.sin
+  }
+};
+
 const BASE64_TABLE = (() => {
   const table = new Int16Array(128).fill(-1);
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -89,31 +113,59 @@ export const decodeBase64Bytes = (base64: string): Uint8Array => {
   return out;
 };
 
-let cachedEmbeddedBytes: Uint8Array | undefined;
+let embeddedBytesProvider: (() => Uint8Array) | undefined;
 let cachedModule: WebAssembly.Module | undefined;
+let cachedReadyInstance: WebAssembly.Instance | undefined;
+let lastFallbackReason: string | undefined;
 
-export const getEmbeddedWasmBytes = (): Uint8Array => {
-  if (!cachedEmbeddedBytes) {
-    cachedEmbeddedBytes = decodeBase64Bytes(EMBEDDED_WASM_BASE64);
-  }
-  return cachedEmbeddedBytes;
+/** Registers a lazy embedded `.wasm` byte provider (used by Node and `simfile/wasm`, omitted from `simfile/browser`). */
+export const registerEmbeddedWasmProvider = (provider: () => Uint8Array): void => {
+  embeddedBytesProvider = provider;
 };
 
-const isWasmCoreExports = (raw: WebAssembly.Exports): raw is WebAssembly.Exports & WasmCoreExports =>
-  raw.memory instanceof WebAssembly.Memory
-  && typeof raw.abiVersion === "function"
-  && typeof raw.configure === "function"
-  && typeof raw.stepClearanceBodies === "function"
-  && typeof raw.computeDeadlockWaitGraph === "function"
-  && (raw.abiVersion as () => number)() === WASM_CORE_ABI_VERSION;
+/** Returns the most recent reason Wasm core loading or instantiation fell back to JS, if any. */
+export const getWasmCoreFallbackReason = (): string | undefined => lastFallbackReason;
 
-const toBufferSource = (bytes: Uint8Array): ArrayBuffer =>
-  bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-    ? bytes.buffer
-    : bytes.slice().buffer;
+const errorDetail = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const validateWasmCoreExports = (
+  raw: WebAssembly.Exports
+): { ok: true; exports: WebAssembly.Exports & WasmCoreExports } | { ok: false; reason: string } => {
+  if (!(raw.memory instanceof WebAssembly.Memory)) {
+    return { ok: false, reason: "Wasm module missing exported WebAssembly.Memory" };
+  }
+  for (const name of REQUIRED_WASM_FUNCTIONS) {
+    if (typeof raw[name] !== "function") {
+      return { ok: false, reason: `Wasm module missing required export "${name}"` };
+    }
+  }
+  const abi = (raw.abiVersion as () => number)();
+  if (abi !== WASM_CORE_ABI_VERSION) {
+    return { ok: false, reason: `Wasm ABI version mismatch: got ${abi}, expected ${WASM_CORE_ABI_VERSION}` };
+  }
+  return { ok: true, exports: raw as WebAssembly.Exports & WasmCoreExports };
+};
+
+export const isWasmCoreExports = (raw: WebAssembly.Exports): raw is WebAssembly.Exports & WasmCoreExports =>
+  validateWasmCoreExports(raw).ok;
+
+const isArrayBufferLike = (value: unknown): value is ArrayBuffer =>
+  value instanceof ArrayBuffer || Object.prototype.toString.call(value) === "[object ArrayBuffer]";
+
+const isWasmModuleLike = (value: unknown): value is WebAssembly.Module =>
+  value instanceof WebAssembly.Module || Object.prototype.toString.call(value) === "[object WebAssembly.Module]";
+
+const toBufferSource = (bytes: Uint8Array): ArrayBuffer => {
+  if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+};
 
 const compileModuleAsync = async (source?: WasmCoreSource): Promise<WebAssembly.Module> => {
-  if (source instanceof WebAssembly.Module) return source;
+  if (isWasmModuleLike(source)) return source;
   if (typeof Response !== "undefined" && source instanceof Response) {
     if (typeof WebAssembly.compileStreaming === "function") {
       try {
@@ -124,50 +176,111 @@ const compileModuleAsync = async (source?: WasmCoreSource): Promise<WebAssembly.
     }
     return WebAssembly.compile(await source.arrayBuffer());
   }
-  if (source instanceof ArrayBuffer) return WebAssembly.compile(source);
-  if (source instanceof Uint8Array) return WebAssembly.compile(toBufferSource(source));
-  return WebAssembly.compile(toBufferSource(getEmbeddedWasmBytes()));
+  if (isArrayBufferLike(source)) return WebAssembly.compile(source);
+  if (ArrayBuffer.isView(source)) {
+    const view = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+    return WebAssembly.compile(toBufferSource(view));
+  }
+  if (!embeddedBytesProvider) {
+    throw new Error("initWasmCore requires a Wasm source (Response, ArrayBuffer, Uint8Array, or WebAssembly.Module)");
+  }
+  return WebAssembly.compile(toBufferSource(embeddedBytesProvider()));
 };
 
 /**
- * Compiles and caches the Wasm core module asynchronously (for streaming fetch in
- * browsers or file loading in Node). Returns `true` when ready, `false` on fallback.
+ * Compiles and pre-instantiates the Wasm core asynchronously.
+ * Required on browser main threads (where synchronous compile/instantiate > 4 KB may be rejected)
+ * and recommended with `fetch(wasmUrl)` in browsers and Web Workers.
+ * Returns `true` when ready, or `false` on fallback (reason via `getWasmCoreFallbackReason()`).
  */
 export const initWasmCore = async (source?: WasmCoreSource): Promise<boolean> => {
-  if (typeof WebAssembly === "undefined") return false;
+  if (typeof WebAssembly === "undefined") {
+    lastFallbackReason = "WebAssembly is unavailable in this runtime";
+    return false;
+  }
   try {
     const mod = await compileModuleAsync(source);
-    const instance = await WebAssembly.instantiate(mod);
-    if (!isWasmCoreExports(instance.exports)) return false;
+    const instance = await WebAssembly.instantiate(mod, WASM_IMPORTS);
+    const check = validateWasmCoreExports(instance.exports);
+    if (!check.ok) {
+      lastFallbackReason = check.reason;
+      return false;
+    }
     cachedModule = mod;
+    cachedReadyInstance = instance;
+    lastFallbackReason = undefined;
     return true;
-  } catch {
+  } catch (error) {
+    lastFallbackReason = `Wasm initialization failed: ${errorDetail(error)}`;
     return false;
+  }
+};
+
+export interface WasmCoreInstanceResult {
+  readonly exports?: WasmCoreExports;
+  readonly fallbackReason?: string;
+}
+
+/**
+ * Instantiates a fresh isolated Wasm core instance synchronously, returning an explicit
+ * `fallbackReason` when WebAssembly is unavailable, uninitialized, or blocked.
+ */
+export const createWasmCoreInstanceDetailed = (): WasmCoreInstanceResult => {
+  if (typeof WebAssembly === "undefined") {
+    lastFallbackReason = "WebAssembly is unavailable in this runtime";
+    return { fallbackReason: lastFallbackReason };
+  }
+  if (cachedReadyInstance) {
+    const instance = cachedReadyInstance;
+    cachedReadyInstance = undefined;
+    const check = validateWasmCoreExports(instance.exports);
+    if (check.ok) {
+      lastFallbackReason = undefined;
+      return { exports: check.exports };
+    }
+    lastFallbackReason = check.reason;
+    return { fallbackReason: check.reason };
+  }
+  if (!cachedModule) {
+    if (!embeddedBytesProvider) {
+      lastFallbackReason =
+        "Wasm core is not initialized; call await initWasmCore(source) before enabling wasmCore";
+      return { fallbackReason: lastFallbackReason };
+    }
+    try {
+      cachedModule = new WebAssembly.Module(toBufferSource(embeddedBytesProvider()));
+    } catch (error) {
+      lastFallbackReason =
+        `synchronous WebAssembly.Module compilation failed (call await initWasmCore(source) on browser main thread): ${errorDetail(error)}`;
+      return { fallbackReason: lastFallbackReason };
+    }
+  }
+  try {
+    const instance = new WebAssembly.Instance(cachedModule, WASM_IMPORTS);
+    const check = validateWasmCoreExports(instance.exports);
+    if (!check.ok) {
+      lastFallbackReason = check.reason;
+      return { fallbackReason: check.reason };
+    }
+    lastFallbackReason = undefined;
+    return { exports: check.exports };
+  } catch (error) {
+    lastFallbackReason =
+      `synchronous WebAssembly.Instance creation failed (call await initWasmCore(source) or run in a Web Worker): ${errorDetail(error)}`;
+    return { fallbackReason: lastFallbackReason };
   }
 };
 
 /**
  * Instantiates a fresh isolated Wasm core instance synchronously.
- * Uses the pre-compiled module from `initWasmCore` when present, else compiles
- * the verified embedded bytes. Returns `undefined` if WebAssembly is unavailable
- * or blocked so callers can fall back to the JS path cleanly.
+ * Returns `undefined` on fallback; inspect `getWasmCoreFallbackReason()` for the cause.
  */
-export const createWasmCoreInstance = (): WasmCoreExports | undefined => {
-  if (typeof WebAssembly === "undefined") return undefined;
-  try {
-    if (!cachedModule) {
-      cachedModule = new WebAssembly.Module(toBufferSource(getEmbeddedWasmBytes()));
-    }
-    const instance = new WebAssembly.Instance(cachedModule);
-    return isWasmCoreExports(instance.exports) ? instance.exports : undefined;
-  } catch {
-    return undefined;
-  }
-};
+export const createWasmCoreInstance = (): WasmCoreExports | undefined =>
+  createWasmCoreInstanceDetailed().exports;
 
-/** Clears the cached compiled module (primarily for tests verifying external `.wasm` loads and fallback). */
+/** Clears the cached compiled module and fallback state (for tests verifying external `.wasm` loads and fallback). */
 export const resetWasmCoreCache = (): void => {
   cachedModule = undefined;
+  cachedReadyInstance = undefined;
+  lastFallbackReason = undefined;
 };
-
-export { EMBEDDED_WASM_BYTES, EMBEDDED_WASM_SHA256 };

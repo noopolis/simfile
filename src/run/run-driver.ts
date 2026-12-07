@@ -31,6 +31,7 @@ export interface SimfileRunDriverOptions {
 }
 
 export interface SimfileRunDriverResult {
+  diagnostics?: readonly string[];
   driver: "trace" | "dynamics";
   outDir: string;
   runId: string;
@@ -109,7 +110,12 @@ export const executeSimfileRun = async (
       viewerExtensionsBytes: recordedViewerExtensions,
       worldActs
     });
-    return { driver: "trace", outDir: record.outDir, runId: options.runId };
+    return {
+      ...(record.trace.diagnostics.length > 0 && { diagnostics: record.trace.diagnostics }),
+      driver: "trace",
+      outDir: record.outDir,
+      runId: options.runId
+    };
   }
 
   assertDynamicsSimfileHasNoTraceDeclarations(options.simfile);

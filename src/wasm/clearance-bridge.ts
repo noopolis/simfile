@@ -1,6 +1,6 @@
 import type { BodyPose, BodySpec, ClearanceCourse } from "../schema/movement.js";
 import type { RoadDeadlockState } from "../runtime/clearance-deadlock.js";
-import { createWasmCoreInstance, type WasmCoreExports } from "./loader.js";
+import { createWasmCoreInstanceDetailed, type WasmCoreExports } from "./loader.js";
 
 /** Minimal body shape required by the Wasm clearance sweep bridge. */
 export interface WasmClearanceBody {
@@ -29,6 +29,7 @@ export interface WasmActiveBodyEntry {
   readonly body: WasmClearanceBody;
   readonly trip: WasmClearanceTrip;
   readonly canDrive: boolean;
+  readonly deadlock?: RoadDeadlockState;
 }
 
 interface PathHandle {
@@ -75,10 +76,28 @@ const DEFAULT_MAX_BODIES = 64;
 const DEFAULT_MAX_PARTNERS = 256;
 const DEFAULT_MAX_WAIT_PAIRS = 1024;
 const DEFAULT_PATH_FLOATS = 32768;
+// Fits safely inside Wasm's 2 GiB linear memory cap (pathFloats * 8 <= ~1 GiB).
+const MAX_PATH_FLOATS = 134_217_728;
+
+const freezeCourse = (path: ClearanceCourse): void => {
+  if (Object.isFrozen(path)) return;
+  for (let i = 0; i < path.length; i += 1) {
+    const station = path[i];
+    if (station && !Object.isFrozen(station)) Object.freeze(station);
+  }
+  Object.freeze(path);
+};
+
+const nextCapacity = (current: number, needed: number, maxCap: number): number => {
+  let cap = Math.max(1, current);
+  while (cap < needed && cap < maxCap) cap *= 2;
+  return cap >= needed ? cap : needed;
+};
 
 /**
  * Isolated per-world Wasm SoA host bridge for the 48-slice `ClearanceWorld` body sweep.
- * Reuses linear-memory typed-array views across ticks and caches registered paths via WeakMap.
+ * Treats cached `ClearanceCourse` arrays as immutable, compacts dead paths before growing,
+ * and grows capacities directly in one step with zero retry loops.
  */
 export class WasmClearanceBridge {
   private readonly exports: WasmCoreExports;
@@ -87,6 +106,7 @@ export class WasmClearanceBridge {
   private capPartners = 0;
   private capWaitPairs = 0;
   private capPathFloats = 0;
+  private pathArenaUsedFloats = 0;
   private views?: MappedViews;
   private pathCache = new WeakMap<ClearanceCourse, PathHandle>();
 
@@ -95,16 +115,26 @@ export class WasmClearanceBridge {
     this.reconfigure(DEFAULT_MAX_BODIES, slicesPerTick, DEFAULT_MAX_PARTNERS, DEFAULT_MAX_WAIT_PAIRS, DEFAULT_PATH_FLOATS);
   }
 
-  /** Creates a bridge if the Wasm core instantiates cleanly, else returns `undefined` for JS fallback. */
-  static create(slicesPerTick: number): WasmClearanceBridge | undefined {
-    const exports = createWasmCoreInstance();
-    if (!exports) return undefined;
+  /** Creates a bridge or returns an explicit `fallbackReason` for JS fallback. */
+  static createDetailed(slicesPerTick: number): { bridge?: WasmClearanceBridge; fallbackReason?: string } {
+    const result = createWasmCoreInstanceDetailed();
+    if (!result.exports) return { fallbackReason: result.fallbackReason };
     try {
-      return new WasmClearanceBridge(exports, slicesPerTick);
-    } catch {
-      return undefined;
+      return { bridge: new WasmClearanceBridge(result.exports, slicesPerTick) };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return { fallbackReason: `Wasm bridge initialization failed: ${detail}` };
     }
   }
+
+  /** Creates a bridge if the Wasm core instantiates cleanly, else returns `undefined` for JS fallback. */
+  static create(slicesPerTick: number): WasmClearanceBridge | undefined {
+    return WasmClearanceBridge.createDetailed(slicesPerTick).bridge;
+  }
+
+  get pathArenaCapacityFloats(): number { return this.capPathFloats; }
+  get memoryByteLength(): number { return this.exports.memory.buffer.byteLength; }
+  get poolHighWaterBytes(): number { return this.exports.poolHighWaterBytes(); }
 
   private reconfigure(
     maxBodies: number,
@@ -114,12 +144,13 @@ export class WasmClearanceBridge {
     pathFloatsCap: number
   ): void {
     const gen = this.exports.configure(maxBodies, slicesPerTick, maxPartners, maxWaitPairs, pathFloatsCap);
-    if (gen < 0) throw new Error("failed to configure Wasm linear memory layout");
+    if (gen < 0) throw new Error("Wasm linear memory layout allocation failed");
     this.capBodies = maxBodies;
     this.capSlices = slicesPerTick;
     this.capPartners = maxPartners;
     this.capWaitPairs = maxWaitPairs;
     this.capPathFloats = pathFloatsCap;
+    this.pathArenaUsedFloats = 0;
     this.pathCache = new WeakMap();
     this.views = undefined;
     this.syncViews();
@@ -168,35 +199,10 @@ export class WasmClearanceBridge {
     return this.views;
   }
 
-  private ensureCapacity(totalBodies: number, slicesPerTick: number, neededPartners: number, neededPairs: number): void {
-    if (
-      totalBodies <= this.capBodies
-      && slicesPerTick <= this.capSlices
-      && neededPartners <= this.capPartners
-      && neededPairs <= this.capWaitPairs
-    ) {
-      return;
-    }
-    let nextBodies = this.capBodies;
-    while (nextBodies < totalBodies) nextBodies *= 2;
-    let nextPartners = this.capPartners;
-    while (nextPartners < neededPartners) nextPartners *= 2;
-    let nextPairs = this.capWaitPairs;
-    while (nextPairs < neededPairs) nextPairs *= 2;
-    this.reconfigure(nextBodies, Math.max(this.capSlices, slicesPerTick), nextPartners, nextPairs, this.capPathFloats);
-  }
-
-  private registerPath(path: ClearanceCourse): PathHandle {
-    const cached = this.pathCache.get(path);
-    if (cached) return cached;
-    let offset = this.exports.allocPath(path.length);
-    if (offset < 0) {
-      let nextCap = this.capPathFloats * 2;
-      while (nextCap < path.length * 5) nextCap *= 2;
-      this.reconfigure(this.capBodies, this.capSlices, this.capPartners, this.capWaitPairs, nextCap);
-      offset = this.exports.allocPath(path.length);
-      if (offset < 0) throw new Error("Wasm path arena allocation failed");
-    }
+  private writePathIntoArena(path: ClearanceCourse): PathHandle {
+    const offset = this.exports.allocPath(path.length);
+    if (offset < 0) throw new Error("Wasm path arena allocation failed");
+    this.pathArenaUsedFloats += path.length * 5;
     const arena = this.syncViews().pathArena;
     let cursor = offset;
     for (let i = 0; i < path.length; i += 1) {
@@ -212,6 +218,67 @@ export class WasmClearanceBridge {
     return handle;
   }
 
+  private ensureCapacityAndPaths(
+    active: readonly WasmActiveBodyEntry[],
+    totalBodies: number,
+    slicesPerTick: number,
+    neededPartners: number,
+    neededPairs: number
+  ): PathHandle[] {
+    const activeCount = active.length;
+    const seen = new Set<ClearanceCourse>();
+    const uniquePaths: ClearanceCourse[] = [];
+    let activeTotalFloats = 0;
+    let missingFloats = 0;
+
+    for (let i = 0; i < activeCount; i += 1) {
+      const path = active[i]!.trip.path;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      freezeCourse(path);
+      uniquePaths.push(path);
+      const floats = path.length * 5;
+      activeTotalFloats += floats;
+      if (!this.pathCache.has(path)) missingFloats += floats;
+    }
+
+    const needLayoutGrow =
+      totalBodies > this.capBodies
+      || slicesPerTick > this.capSlices
+      || neededPartners > this.capPartners
+      || neededPairs > this.capWaitPairs
+      || activeTotalFloats > this.capPathFloats;
+
+    if (needLayoutGrow) {
+      if (activeTotalFloats > MAX_PATH_FLOATS) {
+        throw new Error(`Wasm path arena requirement (${activeTotalFloats} floats) exceeds limit`);
+      }
+      const nextBodies = totalBodies > this.capBodies ? nextCapacity(this.capBodies, totalBodies, 1_048_576) : this.capBodies;
+      const nextPartners = neededPartners > this.capPartners ? nextCapacity(this.capPartners, neededPartners, 4_194_304) : this.capPartners;
+      const nextPairs = neededPairs > this.capWaitPairs ? nextCapacity(this.capWaitPairs, neededPairs, 16_777_216) : this.capWaitPairs;
+      const nextPathCap = activeTotalFloats > this.capPathFloats
+        ? nextCapacity(this.capPathFloats, activeTotalFloats, MAX_PATH_FLOATS)
+        : this.capPathFloats;
+      this.reconfigure(nextBodies, Math.max(this.capSlices, slicesPerTick), nextPartners, nextPairs, nextPathCap);
+    } else if (this.pathArenaUsedFloats + missingFloats > this.capPathFloats) {
+      // Compact dead paths from completed journeys/detours without ratcheting capPathFloats.
+      this.exports.resetPaths();
+      this.pathArenaUsedFloats = 0;
+      this.pathCache = new WeakMap();
+    }
+
+    for (let i = 0; i < uniquePaths.length; i += 1) {
+      const path = uniquePaths[i]!;
+      if (!this.pathCache.has(path)) this.writePathIntoArena(path);
+    }
+
+    const handles: PathHandle[] = new Array(activeCount);
+    for (let i = 0; i < activeCount; i += 1) {
+      handles[i] = this.pathCache.get(active[i]!.trip.path)!;
+    }
+    return handles;
+  }
+
   private packBodies(
     active: readonly WasmActiveBodyEntry[],
     stationary: readonly WasmClearanceBody[],
@@ -222,28 +289,11 @@ export class WasmClearanceBridge {
     const totalCount = activeCount + stationary.length;
     let totalPartners = 0;
     for (let i = 0; i < activeCount; i += 1) {
-      totalPartners += active[i]!.body.deadlock?.partners.size ?? 0;
+      const dl = active[i]!.deadlock;
+      totalPartners += dl?.partners.size ?? 0;
     }
     const neededPairs = includeWaitPairs ? Math.max(16, activeCount * activeCount) : this.capWaitPairs;
-    this.ensureCapacity(totalCount, slicesPerTick, Math.max(16, totalPartners), neededPairs);
-
-    // Register all active paths first (may trigger a layout growth that invalidates the WeakMap).
-    const handles: PathHandle[] = new Array(activeCount);
-    let attempts = 0;
-    while (true) {
-      let grew = false;
-      const beforeCap = this.capPathFloats;
-      for (let i = 0; i < activeCount; i += 1) {
-        handles[i] = this.registerPath(active[i]!.trip.path);
-        if (this.capPathFloats !== beforeCap) {
-          grew = true;
-          break;
-        }
-      }
-      if (!grew) break;
-      attempts += 1;
-      if (attempts > 4) throw new Error("Wasm path arena growth loop exceeded limit");
-    }
+    const handles = this.ensureCapacityAndPaths(active, totalCount, slicesPerTick, Math.max(16, totalPartners), neededPairs);
 
     const views = this.syncViews();
     const indexById = totalPartners > 0 ? new Map<string, number>() : undefined;
@@ -256,6 +306,7 @@ export class WasmClearanceBridge {
     for (let i = 0; i < activeCount; i += 1) {
       const entry = active[i]!;
       const { body, trip } = entry;
+      const dl = entry.deadlock;
       views.posX[i] = body.at[0];
       views.posY[i] = body.at[1];
       views.posZ[i] = body.at[2];
@@ -267,7 +318,6 @@ export class WasmClearanceBridge {
       views.totalSteps[i] = trip.totalSteps;
       views.stopAt[i] = trip.stopAt ?? -1;
       views.yieldPriority[i] = body.yieldPriority;
-      const dl = body.deadlock;
       views.deadlockRole[i] = dl ? (dl.role === "winner" ? 1 : 2) : 0;
       views.deadlockSqueeze[i] = dl?.squeeze ? 1 : 0;
       views.canDrive[i] = entry.canDrive ? 1 : 0;
@@ -313,7 +363,10 @@ export class WasmClearanceBridge {
     slicesPerTick: number
   ): { waiters: Map<string, Set<string>>; nextOverlaps: Map<string, Set<string>> } {
     const totalCount = this.packBodies(active, stationary, slicesPerTick, true);
-    this.exports.computeDeadlockWaitGraph(totalCount, active.length);
+    const rc = this.exports.computeDeadlockWaitGraph(totalCount, active.length);
+    if (rc < 0 || this.exports.memoryErrorCode() !== 0) {
+      throw new Error("Wasm deadlock edge computation failed (memory allocation error)");
+    }
     const views = this.syncViews();
     const waiters = new Map<string, Set<string>>();
     const yieldCount = this.exports.getYieldWaitCount();
@@ -343,7 +396,10 @@ export class WasmClearanceBridge {
     slicesPerTick: number
   ): void {
     const totalCount = this.packBodies(active, stationary, slicesPerTick, false);
-    this.exports.stepClearanceBodies(totalCount, active.length, slicesPerTick);
+    const rc = this.exports.stepClearanceBodies(totalCount, active.length, slicesPerTick);
+    if (rc < 0 || this.exports.memoryErrorCode() !== 0) {
+      throw new Error("Wasm clearance sweep failed (memory allocation error)");
+    }
     const views = this.syncViews();
 
     for (let i = 0; i < active.length; i += 1) {
@@ -353,13 +409,12 @@ export class WasmClearanceBridge {
       trip.progressSteps = views.outProgressSteps[i]!;
 
       const stepBase = i * slicesPerTick;
+      const total = trip.totalSteps;
       if (trip.hasReportMap) {
-        const total = trip.totalSteps;
         for (let s = 0; s < slicesPerTick; s += 1) {
           trip.motion.push(trip.reportProgress(views.outSliceSteps[stepBase + s]! / total));
         }
       } else {
-        const total = trip.totalSteps;
         for (let s = 0; s < slicesPerTick; s += 1) {
           trip.motion.push(views.outSliceSteps[stepBase + s]! / total);
         }

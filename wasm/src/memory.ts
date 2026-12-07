@@ -1,11 +1,36 @@
-// Linear-memory Struct-of-Arrays (SoA) layout and bump arenas for the Wasm core.
-// Zero Wasm GC / allocator overhead: every pointer is 8-byte aligned and grown on demand.
+// Linear-memory Struct-of-Arrays (SoA) layout for the Wasm core.
+// Every pointer is 8-byte aligned and validated in u64 before committing layout changes.
+
+import {
+  align8_u64,
+  ARENA_COUNT,
+  ensureMemoryBytes64,
+  initArenaTables,
+  MAX_MEMORY_BYTES,
+  MAX_SLABS,
+  MIN_SLAB_BYTES,
+  setMemoryError
+} from "./arena";
+
+export {
+  allocForecastBytes64,
+  allocSliceBytes,
+  allocSliceBytes64,
+  allocTempBytes,
+  allocTempBytes64,
+  getMemoryError,
+  getPoolHighWaterBytes,
+  hasMemoryError,
+  resetSliceScratch,
+  resetTickScratch,
+  setMemoryLimitBytes,
+  tempMark,
+  tempRewind
+} from "./arena";
 
 export const ABI_VERSION: i32 = 1;
 export const ENV_BYTES: i32 = 64;
 export const PASSAGE_BYTES: i32 = 72; // 64-byte Envelope + 8-byte f64 heading
-
-const PAGE_BYTES: i32 = 65536;
 
 export let capBodies: i32 = 0;
 export let capSlices: i32 = 0;
@@ -64,34 +89,18 @@ export let forecastNextCountPtr: i32 = 0;
 export let pathArenaBase: i32 = 0;
 export let pathArenaUsedFloats: i32 = 0;
 
-// Two-zone per-tick scratch memory:
-// - sliceArena resets every slice (48x per tick)
-// - forecastArena resets every tick and grows linear memory dynamically if needed
-let sliceArenaBase: i32 = 0;
-let sliceArenaEnd: i32 = 0;
-let sliceArenaCursor: i32 = 0;
-let forecastArenaBase: i32 = 0;
-let forecastArenaCursor: i32 = 0;
+let layoutCursor64: u64 = 0;
+let layoutOverflow: bool = false;
 
-@inline
-function align8(n: i32): i32 {
-  return (n + 7) & ~7;
-}
-
-export function ensureMemoryBytes(requiredEnd: i32): bool {
-  const currentBytes: i32 = memory.size() * PAGE_BYTES;
-  if (requiredEnd <= currentBytes) return true;
-  const neededBytes: i32 = requiredEnd - currentBytes;
-  const pages: i32 = (neededBytes + PAGE_BYTES - 1) / PAGE_BYTES;
-  return memory.grow(pages) >= 0;
-}
-
-let layoutCursor: i32 = 0;
-
-@inline
-function allocRegion(bytes: i32): i32 {
-  const ptr: i32 = layoutCursor;
-  layoutCursor = align8(layoutCursor + bytes);
+function allocRegion64(bytes: u64): i32 {
+  if (layoutOverflow) return 0;
+  const aligned: u64 = align8_u64(bytes);
+  if (aligned < bytes || layoutCursor64 > MAX_MEMORY_BYTES - aligned) {
+    layoutOverflow = true;
+    return 0;
+  }
+  const ptr: i32 = <i32>layoutCursor64;
+  layoutCursor64 += aligned;
   return ptr;
 }
 
@@ -102,72 +111,138 @@ export function configureLayout(
   maxWaitPairs: i32,
   pathFloatsCap: i32
 ): i32 {
+  if (
+    maxBodies <= 0 ||
+    slicesPerTick <= 0 ||
+    maxPartners <= 0 ||
+    maxWaitPairs <= 0 ||
+    pathFloatsCap <= 0
+  ) {
+    setMemoryError();
+    return -1;
+  }
+
+  layoutOverflow = false;
+  layoutCursor64 = align8_u64(<u64>(<u32>__heap_base));
+
+  const m64: u64 = <u64>maxBodies;
+  const s64: u64 = <u64>slicesPerTick;
+  const b8: u64 = m64 * 8;
+  const b4: u64 = m64 * 4;
+
+  const nextPosX = allocRegion64(b8);
+  const nextPosY = allocRegion64(b8);
+  const nextPosZ = allocRegion64(b8);
+  const nextHeading = allocRegion64(b8);
+  const nextSizeL = allocRegion64(b8);
+  const nextSizeW = allocRegion64(b8);
+  const nextSizeH = allocRegion64(b8);
+  const nextProgressSteps = allocRegion64(b8);
+  const nextTotalSteps = allocRegion64(b8);
+  const nextStopAt = allocRegion64(b8);
+  const nextYieldPriority = allocRegion64(b8);
+  const nextDeadlockRole = allocRegion64(b4);
+  const nextDeadlockSqueeze = allocRegion64(b4);
+  const nextCanDrive = allocRegion64(b4);
+  const nextPathOffset = allocRegion64(b4);
+  const nextPathLen = allocRegion64(b4);
+  const nextPartnerOffset = allocRegion64(b4);
+  const nextPartnerCount = allocRegion64(b4);
+  const nextPartnerIds = allocRegion64(<u64>maxPartners * 4);
+
+  const nextOutPosX = allocRegion64(b8);
+  const nextOutPosY = allocRegion64(b8);
+  const nextOutPosZ = allocRegion64(b8);
+  const nextOutHeading = allocRegion64(b8);
+  const nextOutProgressSteps = allocRegion64(b8);
+  const nextOutWaiting = allocRegion64(b4);
+  const nextOutMoved = allocRegion64(b4);
+  const nextOutTrail = allocRegion64(m64 * s64 * 32);
+  const nextOutSliceSteps = allocRegion64(m64 * s64 * 8);
+  const nextOutWaitPairs = allocRegion64(<u64>maxWaitPairs * 8);
+  const nextOutNextOverlapPairs = allocRegion64(<u64>maxWaitPairs * 8);
+
+  const nextBodyFootprint = allocRegion64(m64 * <u64>ENV_BYTES);
+  const nextBodyFootprintPoly = allocRegion64(m64 * 64);
+  const nextOccEnv = allocRegion64(b4);
+  const nextOccEnvCount = allocRegion64(b4);
+  const nextHeld = allocRegion64(m64);
+  const nextForecastStep = allocRegion64(b8);
+  const nextForecastSeg = allocRegion64(b4);
+  const nextForecastSegCount = allocRegion64(b4);
+  const nextForecastNext = allocRegion64(b4);
+  const nextForecastNextCount = allocRegion64(b4);
+
+  const slabTableBytes: u64 = <u64>(ARENA_COUNT * MAX_SLABS) * 4;
+  const nextSlabPtrs = allocRegion64(slabTableBytes);
+  const nextSlabCaps = allocRegion64(slabTableBytes);
+  const nextArenaMeta = allocRegion64(<u64>ARENA_COUNT * 24);
+
+  const nextPathArenaBase = allocRegion64(<u64>pathFloatsCap * 8);
+  const nextPoolBase64: u64 = layoutCursor64;
+
+  if (layoutOverflow || nextPoolBase64 > MAX_MEMORY_BYTES - MIN_SLAB_BYTES) {
+    setMemoryError();
+    return -1;
+  }
+  if (!ensureMemoryBytes64(nextPoolBase64 + MIN_SLAB_BYTES)) {
+    setMemoryError();
+    return -1;
+  }
+
   capBodies = maxBodies;
   capSlices = slicesPerTick;
   capPartners = maxPartners;
   capWaitPairs = maxWaitPairs;
   capPathFloats = pathFloatsCap;
 
-  layoutCursor = align8(<i32>__heap_base);
+  posXPtr = nextPosX;
+  posYPtr = nextPosY;
+  posZPtr = nextPosZ;
+  headingPtr = nextHeading;
+  sizeLPtr = nextSizeL;
+  sizeWPtr = nextSizeW;
+  sizeHPtr = nextSizeH;
+  progressStepsPtr = nextProgressSteps;
+  totalStepsPtr = nextTotalSteps;
+  stopAtPtr = nextStopAt;
+  yieldPriorityPtr = nextYieldPriority;
+  deadlockRolePtr = nextDeadlockRole;
+  deadlockSqueezePtr = nextDeadlockSqueeze;
+  canDrivePtr = nextCanDrive;
+  pathOffsetPtr = nextPathOffset;
+  pathLenPtr = nextPathLen;
+  partnerOffsetPtr = nextPartnerOffset;
+  partnerCountPtr = nextPartnerCount;
+  partnerIdsPtr = nextPartnerIds;
 
-  const b8: i32 = maxBodies * 8;
-  const b4: i32 = maxBodies * 4;
+  outPosXPtr = nextOutPosX;
+  outPosYPtr = nextOutPosY;
+  outPosZPtr = nextOutPosZ;
+  outHeadingPtr = nextOutHeading;
+  outProgressStepsPtr = nextOutProgressSteps;
+  outWaitingPtr = nextOutWaiting;
+  outMovedPtr = nextOutMoved;
+  outTrailPtr = nextOutTrail;
+  outSliceStepsPtr = nextOutSliceSteps;
+  outWaitPairsPtr = nextOutWaitPairs;
+  outNextOverlapPairsPtr = nextOutNextOverlapPairs;
 
-  posXPtr = allocRegion(b8);
-  posYPtr = allocRegion(b8);
-  posZPtr = allocRegion(b8);
-  headingPtr = allocRegion(b8);
-  sizeLPtr = allocRegion(b8);
-  sizeWPtr = allocRegion(b8);
-  sizeHPtr = allocRegion(b8);
-  progressStepsPtr = allocRegion(b8);
-  totalStepsPtr = allocRegion(b8);
-  stopAtPtr = allocRegion(b8);
-  yieldPriorityPtr = allocRegion(b8);
-  deadlockRolePtr = allocRegion(b4);
-  deadlockSqueezePtr = allocRegion(b4);
-  canDrivePtr = allocRegion(b4);
-  pathOffsetPtr = allocRegion(b4);
-  pathLenPtr = allocRegion(b4);
-  partnerOffsetPtr = allocRegion(b4);
-  partnerCountPtr = allocRegion(b4);
-  partnerIdsPtr = allocRegion(maxPartners * 4);
+  bodyFootprintPtr = nextBodyFootprint;
+  bodyFootprintPolyPtr = nextBodyFootprintPoly;
+  occEnvPtr = nextOccEnv;
+  occEnvCountPtr = nextOccEnvCount;
+  heldPtr = nextHeld;
+  forecastStepPtr = nextForecastStep;
+  forecastSegPtr = nextForecastSeg;
+  forecastSegCountPtr = nextForecastSegCount;
+  forecastNextPtr = nextForecastNext;
+  forecastNextCountPtr = nextForecastNextCount;
 
-  outPosXPtr = allocRegion(b8);
-  outPosYPtr = allocRegion(b8);
-  outPosZPtr = allocRegion(b8);
-  outHeadingPtr = allocRegion(b8);
-  outProgressStepsPtr = allocRegion(b8);
-  outWaitingPtr = allocRegion(b4);
-  outMovedPtr = allocRegion(b4);
-  outTrailPtr = allocRegion(maxBodies * slicesPerTick * 4 * 8);
-  outSliceStepsPtr = allocRegion(maxBodies * slicesPerTick * 8);
-  outWaitPairsPtr = allocRegion(maxWaitPairs * 2 * 4);
-  outNextOverlapPairsPtr = allocRegion(maxWaitPairs * 2 * 4);
-
-  bodyFootprintPtr = allocRegion(maxBodies * ENV_BYTES);
-  bodyFootprintPolyPtr = allocRegion(maxBodies * 4 * 16);
-  occEnvPtr = allocRegion(b4);
-  occEnvCountPtr = allocRegion(b4);
-  heldPtr = allocRegion(maxBodies);
-  forecastStepPtr = allocRegion(b8);
-  forecastSegPtr = allocRegion(b4);
-  forecastSegCountPtr = allocRegion(b4);
-  forecastNextPtr = allocRegion(b4);
-  forecastNextCountPtr = allocRegion(b4);
-
-  pathArenaBase = allocRegion(pathFloatsCap * 8);
+  pathArenaBase = nextPathArenaBase;
   pathArenaUsedFloats = 0;
+  initArenaTables(nextSlabPtrs, nextSlabCaps, nextArenaMeta, nextPoolBase64);
 
-  const sliceBytes: i32 = maxBodies * 4096 > 1048576 ? maxBodies * 4096 : 1048576;
-  sliceArenaBase = allocRegion(sliceBytes);
-  sliceArenaEnd = layoutCursor;
-  sliceArenaCursor = sliceArenaBase;
-
-  forecastArenaBase = layoutCursor;
-  forecastArenaCursor = forecastArenaBase;
-
-  if (!ensureMemoryBytes(forecastArenaBase + 1048576)) return -1;
   layoutGeneration += 1;
   return layoutGeneration;
 }
@@ -177,50 +252,11 @@ export function resetPathArena(): void {
 }
 
 export function allocPathStations(stationCount: i32): i32 {
-  const floats: i32 = stationCount * 5;
-  if (pathArenaUsedFloats + floats > capPathFloats) return -1;
+  if (stationCount <= 0) return -1;
+  const floats64: u64 = <u64>stationCount * 5;
+  const used64: u64 = <u64>pathArenaUsedFloats;
+  if (used64 + floats64 > <u64>capPathFloats) return -1;
   const offset: i32 = pathArenaUsedFloats;
-  pathArenaUsedFloats += floats;
+  pathArenaUsedFloats = <i32>(used64 + floats64);
   return offset;
-}
-
-@inline
-export function resetTickScratch(): void {
-  sliceArenaCursor = sliceArenaBase;
-  forecastArenaCursor = forecastArenaBase;
-}
-
-@inline
-export function resetSliceScratch(): void {
-  sliceArenaCursor = sliceArenaBase;
-}
-
-@inline
-export function sliceMark(): i32 {
-  return sliceArenaCursor;
-}
-
-@inline
-export function sliceRewind(mark: i32): void {
-  sliceArenaCursor = mark;
-}
-
-@inline
-export function allocForecastBytes(bytes: i32): i32 {
-  const ptr: i32 = forecastArenaCursor;
-  const next: i32 = align8(ptr + bytes);
-  if (!ensureMemoryBytes(next)) unreachable();
-  forecastArenaCursor = next;
-  return ptr;
-}
-
-@inline
-export function allocSliceBytes(bytes: i32): i32 {
-  const ptr: i32 = sliceArenaCursor;
-  const next: i32 = align8(ptr + bytes);
-  if (next <= sliceArenaEnd) {
-    sliceArenaCursor = next;
-    return ptr;
-  }
-  return allocForecastBytes(bytes);
 }

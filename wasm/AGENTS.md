@@ -6,18 +6,23 @@ AssemblyScript (`asc`) into `dist/wasm/simfile-core.wasm`.
 ## Files
 
 - `tsconfig.json` configures AssemblyScript typechecking for `src/*.ts`.
-- `src/memory.ts` defines the linear-memory Struct-of-Arrays (SoA) layout,
-  persistent path arena, per-tick forecast arena, and per-slice scratch arena.
-- `src/math.ts` provides deterministic IEEE 754 `f64` angle wrapping and scaled
-  2D/3D `hypot` helpers matching JS `Number` behavior.
-- `src/geometry.ts` implements `poseOnCourse`, `courseSweep`, `courseHorizon`,
-  `samePose`, monotone-chain convex `hull`, `sweptEnvelope`, `sweptEnvelopes`,
-  and separating-axis `overlaps` / `overlapsAny` over linear memory.
+- `src/arena.ts` implements three disjoint slab arenas (`forecast`, `slice`,
+  `temp`) over one `u64`-bounds-checked linear-memory pool that returns `-1`
+  and sets `memoryError` on overflow or OOM instead of trapping.
+- `src/memory.ts` defines the linear-memory Struct-of-Arrays (SoA) layout and
+  persistent path arena.
+- `src/math.ts` implements bit-identical `angleDiff`, V8's exact max-scaled
+  compensated `hypot2`/`hypot3`, and scalar `math.sin`/`math.cos` host imports.
+- `src/course.ts` implements `upperBound`, `poseOnCourse`, `samePoseVals`,
+  `courseHorizon`, and `courseSweep`.
+- `src/geometry.ts` implements monotone-chain convex `hull`, `sweptEnvelope`,
+  `sweptEnvelopes`, AABB pre-checks, and separating-axis `overlaps`.
+- `src/forecast.ts` implements `approachingBody` lookahead caching,
+  `yieldingBodies`, and slice-0 deadlock edge computation.
 - `src/clearance.ts` implements the 48-slice `ClearanceWorld.advanceBodies`
-  sweep, `approachingBody` lookahead caching, `yieldingBodies`, `stepRoadBackOff`,
-  and slice-0 deadlock edge computation.
+  sweep and `stepRoadBackOff`.
 - `src/index.ts` exports the language-agnostic scalar C-style ABI consumed by
-  `src/wasm/`.
+  `src/wasm/` (compatible with a later Rust swap).
 
 ## Rules
 
@@ -25,5 +30,5 @@ AssemblyScript (`asc`) into `dist/wasm/simfile-core.wasm`.
   zero generated JS glue.
 - Keep all source files under 400 lines.
 - Preserve strict IEEE 754 `f64` operation order matching the JS reference path.
-- Never import Node APIs or external JS helpers; all state passes through
-  exported linear memory.
+- Only import scalar `math.sin` / `math.cos`; all simulation state passes
+  through exported linear memory.

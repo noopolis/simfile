@@ -32,7 +32,7 @@ export interface BrowserWorldOptions {
   tripDetail?: "crowd" | "everyone";
   /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
-  /** Opt-in WebAssembly clearance body sweep core (default `false`; falls back to JS if unavailable). */
+  /** Opt-in WebAssembly clearance body sweep core (default `false`). Call `await initWasmCore(source)` first in browsers. */
   wasmCore?: boolean;
 }
 
@@ -82,6 +82,10 @@ export interface BrowserWorldSession {
   readonly fidelity: FidelityLevel;
   /** Executed fidelity schedule, or `undefined` when untouched full stepping ran. */
   fidelitySchedule(): FidelityTickSpan[] | undefined;
+  /** True when the Wasm clearance core is actively executing body sweeps for this session. */
+  readonly wasmCoreActive: boolean;
+  /** Reason `wasmCore: true` fell back to the JS engine, or `undefined` when unused/active. */
+  readonly wasmCoreFallbackReason: string | undefined;
   /** One granted sense of an actor with goals, read as a policy reads it; an agent's agenda carries its notices after `since`, a planner sense given a query `input` its answer. */
   observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
@@ -245,6 +249,12 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
       return session.fidelity;
     },
     fidelitySchedule: () => session.fidelitySchedule(),
+    get wasmCoreActive() {
+      return session.wasmCoreActive;
+    },
+    get wasmCoreFallbackReason() {
+      return session.wasmCoreFallbackReason;
+    },
     warnings: Object.freeze([...warnings]),
     step,
     seek,

@@ -2,7 +2,8 @@
 
 This folder contains deterministic Simfile runtime helpers.
 
-Movement with a clearance binding advances in 48 equal slices per tick.
+Movement with a clearance binding advances in 48 equal slices per tick
+(`clearance-world.ts`, with the JS body-sweep kernel in `clearance-step-js.ts`).
 An occupied swept footprint holds a body and its entire travelling party.
 Positions, sub-tick progress and physical arrivals come from the same tick
 in native runs and browser sessions. Parked bodies continue to occupy space.

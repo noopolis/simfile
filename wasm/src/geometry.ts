@@ -2,7 +2,15 @@
 // src/runtime/clearance-geometry.ts in strict IEEE 754 f64 order.
 
 import { angleDiff, cosF64, hypot2, sinF64 } from "./math";
-import { allocForecastBytes, allocSliceBytes, ENV_BYTES, sliceMark, sliceRewind } from "./memory";
+import {
+  allocForecastBytes64,
+  allocSliceBytes64,
+  allocTempBytes64,
+  ENV_BYTES,
+  hasMemoryError,
+  tempMark,
+  tempRewind
+} from "./memory";
 
 // Envelope binary layout (64 bytes):
 // +0  polyPtr (i32)
@@ -134,16 +142,22 @@ export function writeSweptEnvelope(
   envPtr: i32,
   fixedPolyPtr: i32,
   persistent: bool
-): void {
+): bool {
   const radius: f64 = hypot2(sizeL, sizeW) / 2.0;
   const halfL: f64 = sizeL / 2.0;
   const halfW: f64 = sizeW / 2.0;
+  const ptBytes64: u64 = <u64>poseCount * 64;
   const ptCount: i32 = poseCount * 4;
 
-  const mark: i32 = sliceMark();
-  const ptsPtr: i32 = allocSliceBytes(ptCount * 16);
-  const lowerPtr: i32 = allocSliceBytes(ptCount * 16);
-  const upperPtr: i32 = allocSliceBytes(ptCount * 16);
+  const mark: i64 = tempMark();
+  const ptsPtr: i32 = allocTempBytes64(ptBytes64);
+  const lowerPtr: i32 = allocTempBytes64(ptBytes64);
+  const upperPtr: i32 = allocTempBytes64(ptBytes64);
+  const polyScratch: i32 = allocTempBytes64(ptBytes64);
+  if (ptsPtr < 0 || lowerPtr < 0 || upperPtr < 0 || polyScratch < 0) {
+    tempRewind(mark);
+    return false;
+  }
 
   let minX: f64 = Infinity;
   let minY: f64 = Infinity;
@@ -156,6 +170,8 @@ export function writeSweptEnvelope(
   const lastDir: f64 = load<f64>(posesPtr + (poseCount - 1) * 32 + 24);
   let turn: f64 = Math.abs(angleDiff(firstDir, lastDir));
   let prevDir: f64 = firstDir;
+  let dx: f64 = 0.0;
+  let dz: f64 = 0.0;
   let pOut: i32 = 0;
 
   for (let i: i32 = 0; i < poseCount; i++) {
@@ -164,8 +180,10 @@ export function writeSweptEnvelope(
     const y: f64 = load<f64>(pPtr + 8);
     const z: f64 = load<f64>(pPtr + 16);
     const dir: f64 = load<f64>(pPtr + 24);
-    const dx: f64 = cosF64(dir);
-    const dz: f64 = sinF64(dir);
+    if (i === 0 || dir !== prevDir) {
+      dx = cosF64(dir);
+      dz = sinF64(dir);
+    }
     if (i > 0) {
       const stepTurn: f64 = Math.abs(angleDiff(prevDir, dir));
       if (stepTurn > turn) turn = stepTurn;
@@ -193,23 +211,19 @@ export function writeSweptEnvelope(
   }
 
   const padding: f64 = radius * (1.0 - cosF64(turn / 2.0)) + 0.001;
-  const polyScratch: i32 = allocSliceBytes(ptCount * 16);
   const polyLen: i32 = buildHull(ptsPtr, ptCount, lowerPtr, upperPtr, polyScratch);
+  const polyBytes64: u64 = <u64>polyLen * 16;
 
   let finalPolyPtr: i32 = fixedPolyPtr;
   if (finalPolyPtr === 0) {
-    finalPolyPtr = persistent ? allocForecastBytes(polyLen * 16) : 0;
-  }
-  if (finalPolyPtr !== 0) {
-    memory.copy(finalPolyPtr, polyScratch, polyLen * 16);
-    sliceRewind(mark);
-  } else {
-    sliceRewind(mark);
-    finalPolyPtr = allocSliceBytes(polyLen * 16);
-    if (finalPolyPtr !== polyScratch) {
-      memory.copy(finalPolyPtr, polyScratch, polyLen * 16);
+    finalPolyPtr = persistent ? allocForecastBytes64(polyBytes64) : allocSliceBytes64(polyBytes64);
+    if (finalPolyPtr < 0) {
+      tempRewind(mark);
+      return false;
     }
   }
+  memory.copy(finalPolyPtr, polyScratch, <usize>polyBytes64);
+  tempRewind(mark);
 
   store<i32>(envPtr, finalPolyPtr);
   store<i32>(envPtr + 4, polyLen);
@@ -220,6 +234,7 @@ export function writeSweptEnvelope(
   store<f64>(envPtr + 40, maxY);
   store<f64>(envPtr + 48, minZ - padding);
   store<f64>(envPtr + 56, maxZ + padding);
+  return true;
 }
 
 export function writeSweptEnvelopes(
@@ -231,14 +246,24 @@ export function writeSweptEnvelopes(
   persistent: bool
 ): i32 {
   if (poseCount <= 2) {
-    const envsPtr: i32 = persistent ? allocForecastBytes(ENV_BYTES) : allocSliceBytes(ENV_BYTES);
-    writeSweptEnvelope(sizeL, sizeW, sizeH, posesPtr, poseCount, envsPtr, 0, persistent);
+    const envsPtr: i32 = persistent
+      ? allocForecastBytes64(<u64>ENV_BYTES)
+      : allocSliceBytes64(<u64>ENV_BYTES);
+    if (envsPtr < 0) return -1;
+    if (!writeSweptEnvelope(sizeL, sizeW, sizeH, posesPtr, poseCount, envsPtr, 0, persistent)) {
+      return -1;
+    }
     return envsPtr;
   }
   const segCount: i32 = poseCount - 1;
-  const envsPtr: i32 = persistent ? allocForecastBytes(segCount * ENV_BYTES) : allocSliceBytes(segCount * ENV_BYTES);
+  const envsBytes64: u64 = <u64>segCount * <u64>ENV_BYTES;
+  const envsPtr: i32 = persistent ? allocForecastBytes64(envsBytes64) : allocSliceBytes64(envsBytes64);
+  if (envsPtr < 0) return -1;
   for (let i: i32 = 1; i < poseCount; i++) {
-    writeSweptEnvelope(sizeL, sizeW, sizeH, posesPtr + (i - 1) * 32, 2, envsPtr + (i - 1) * ENV_BYTES, 0, persistent);
+    if (!writeSweptEnvelope(sizeL, sizeW, sizeH, posesPtr + (i - 1) * 32, 2, envsPtr + (i - 1) * ENV_BYTES, 0, persistent)) {
+      return -1;
+    }
+    if (hasMemoryError()) return -1;
   }
   return envsPtr;
 }
@@ -273,18 +298,26 @@ function separatingEdge(firstPtr: i32, secondPtr: i32): bool {
 }
 
 @inline
-export function envelopesOverlap(aPtr: i32, bPtr: i32): bool {
-  if (
+export function aabbOverlaps(aPtr: i32, bPtr: i32): bool {
+  return !(
     load<f64>(aPtr + 24) <= load<f64>(bPtr + 16) ||
     load<f64>(bPtr + 24) <= load<f64>(aPtr + 16) ||
     load<f64>(aPtr + 56) <= load<f64>(bPtr + 48) ||
     load<f64>(bPtr + 56) <= load<f64>(aPtr + 48) ||
     load<f64>(aPtr + 40) <= load<f64>(bPtr + 32) ||
     load<f64>(bPtr + 40) <= load<f64>(aPtr + 32)
-  ) {
-    return false;
-  }
+  );
+}
+
+@inline
+export function satOverlaps(aPtr: i32, bPtr: i32): bool {
   return !separatingEdge(aPtr, bPtr) && !separatingEdge(bPtr, aPtr);
+}
+
+@inline
+export function envelopesOverlap(aPtr: i32, bPtr: i32): bool {
+  if (!aabbOverlaps(aPtr, bPtr)) return false;
+  return satOverlaps(aPtr, bPtr);
 }
 
 export function envelopesOverlapAny(aPtr: i32, countA: i32, bPtr: i32, countB: i32): bool {

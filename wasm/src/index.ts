@@ -10,6 +10,8 @@ import {
   configureLayout,
   deadlockRolePtr,
   deadlockSqueezePtr,
+  getMemoryError,
+  getPoolHighWaterBytes,
   headingPtr,
   outHeadingPtr,
   outMovedPtr,
@@ -33,6 +35,7 @@ import {
   posZPtr,
   progressStepsPtr,
   resetPathArena,
+  setMemoryLimitBytes,
   sizeHPtr,
   sizeLPtr,
   sizeWPtr,
@@ -55,6 +58,9 @@ export function configure(
 
 export function resetPaths(): void { resetPathArena(); }
 export function allocPath(stationCount: i32): i32 { return allocPathStations(stationCount); }
+export function memoryErrorCode(): i32 { return getMemoryError(); }
+export function setMemoryLimit(limitBytes: i32): void { setMemoryLimitBytes(limitBytes); }
+export function poolHighWaterBytes(): i32 { return getPoolHighWaterBytes(); }
 
 // Input buffer byte offsets
 export function getPosXPtr(): i32 { return posXPtr; }
