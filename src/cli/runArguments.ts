@@ -19,6 +19,7 @@ export interface ParsedRunOptions {
   readonly ticks?: number;
   readonly tripDetail?: "crowd" | "everyone";
   readonly view: boolean;
+  readonly wasmCore?: boolean;
 }
 
 type MutableRunOptions = {
@@ -74,8 +75,8 @@ export const parseRunArguments = (argv: readonly string[]): ParsedRunOptions => 
   const options: MutableRunOptions = {};
   for (let index = 0; index < argv.length;) {
     const arg = argv[index]!;
-    if (arg === "--local" || arg === "--view") {
-      const key = arg === "--local" ? "local" : "view";
+    if (arg === "--local" || arg === "--view" || arg === "--wasm-core") {
+      const key = arg === "--local" ? "local" : arg === "--view" ? "view" : "wasmCore";
       if (options[key]) throw new TypeError(`Duplicate flag ${arg}`);
       options[key] = true;
       index += 1;

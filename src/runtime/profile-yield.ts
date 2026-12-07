@@ -9,7 +9,7 @@ import type { NavigationWorld } from "./navigation-world.js";
 import type { TransitState } from "./types.js";
 
 export interface Passage { space: Envelope; heading: number }
-export interface Forecast { step: number; segments: Passage[]; next?: Envelope[] }
+export interface Forecast { step: number; stop: number; segments: Passage[]; next?: Envelope[] }
 
 export interface ClearanceYieldBody {
   id: string;
@@ -26,10 +26,10 @@ export interface ClearanceYieldBody {
 
 export function approachingBody(body: ClearanceYieldBody): Forecast {
   const trip = body.journey!;
-  if (trip.foot?.approaching || trip.foot?.docked) return { step: trip.progressSteps, segments: [] };
-  if (trip.forecast?.step === trip.progressSteps) return trip.forecast;
-  const segments: Passage[] = [];
   const stopLimit = effectiveStopAt(trip) ?? trip.totalSteps;
+  if (trip.foot?.approaching || trip.foot?.docked) return { step: trip.progressSteps, stop: stopLimit, segments: [] };
+  if (trip.forecast?.step === trip.progressSteps && trip.forecast.stop === stopLimit) return trip.forecast;
+  const segments: Passage[] = [];
   const span = Math.max(body.size[0], body.size[1]), start = trip.progressSteps / trip.totalSteps;
   const horizon = Math.min(stopLimit / trip.totalSteps, courseHorizon(trip.path, start, body.at, 2 * span));
   const ahead = horizon > start ? Math.ceil(horizon * trip.totalSteps) - trip.progressSteps : 0;
@@ -51,7 +51,7 @@ export function approachingBody(body: ClearanceYieldBody): Forecast {
   }
   const end = Math.min(stopLimit, trip.progressSteps + 1) / trip.totalSteps;
   const next = segments.length ? sweptEnvelopes(body.size, courseSweep(trip.path, start, end, body.at, poseOnCourse(trip.path, end))) : undefined;
-  trip.forecast = { step: trip.progressSteps, segments, next };
+  trip.forecast = { step: trip.progressSteps, stop: stopLimit, segments, next };
   return trip.forecast;
 }
 

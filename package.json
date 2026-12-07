@@ -38,6 +38,11 @@
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
     },
+    "./wasm": {
+      "types": "./dist/wasm/index.d.ts",
+      "import": "./dist/wasm/index.js"
+    },
+    "./wasm/simfile-core.wasm": "./dist/wasm/simfile-core.wasm",
     "./compose": {
       "types": "./dist/compose/index.d.ts",
       "import": "./dist/compose/index.js"
@@ -102,7 +107,8 @@
     "url": "git+ssh://git@github.com/noopolis/simfile.git"
   },
   "scripts": {
-    "build": "rm -rf dist web/dist && tsc --project tsconfig.build.json && npm run build:scripts && npm run build:web && chmod +x dist/cli/index.js",
+    "build": "rm -rf dist web/dist && npm run build:wasm && tsc --project tsconfig.build.json && npm run build:scripts && npm run build:web && chmod +x dist/cli/index.js",
+    "build:wasm": "node --experimental-strip-types scripts/build-wasm.ts",
     "build:scripts": "tsc --project tsconfig.scripts.build.json",
     "build:web": "vite build --config web/vite.config.ts",
     "build:website": "npm --prefix website run build",
@@ -139,6 +145,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.4",
+    "assemblyscript": "0.28.21",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tsx": "^4.21.0",

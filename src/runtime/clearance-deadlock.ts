@@ -66,7 +66,8 @@ function findCycles(nodes: readonly RoadBodyNode[], edges: Map<string, Set<strin
 export function resolveRoadDeadlocks(
   nodes: readonly RoadBodyNode[],
   yieldWaiters: ReadonlyMap<string, Set<string>>,
-  tick: number
+  tick: number,
+  precomputedNextOverlaps?: ReadonlyMap<string, Set<string>>
 ): void {
   const activeIds = new Set(nodes.map(n => n.id));
   for (const node of nodes) {
@@ -83,7 +84,14 @@ export function resolveRoadDeadlocks(
   const edges = new Map<string, Set<string>>();
   for (const u of driving) {
     const wait = new Set<string>();
-    if (u.nextSwept) {
+    if (precomputedNextOverlaps) {
+      const overlapsForU = precomputedNextOverlaps.get(u.id);
+      if (overlapsForU) {
+        for (const targetId of overlapsForU) {
+          if (targetId !== u.id) wait.add(targetId);
+        }
+      }
+    } else if (u.nextSwept) {
       for (const v of driving) {
         if (v.id !== u.id && u.nextSwept.some(s => overlaps(s, v.footprint))) wait.add(v.id);
       }

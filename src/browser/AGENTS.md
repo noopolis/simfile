@@ -8,8 +8,12 @@ step a Simfile one tick at a time over the native trace engine.
 - `browserWorld.ts` validates the caller's source and options, parses with the
   native schema, and wraps one `createSimfileTraceSession`
   (`../runtime/trace-session.ts`). It adds no mechanics of its own.
-- `index.ts` is the public barrel: `createBrowserWorld`, its limits, and the
-  session, act, sample, and event types a browser caller needs.
+- `index.ts` is the public barrel: `createBrowserWorld`, `initWasmCore`,
+  `getWasmCoreFallbackReason`, its limits, and the session, act, sample, and
+  event types a browser caller needs. Call `await initWasmCore(source)` before
+  passing `{ wasmCore: true }` on browser main threads (sync compile > 4 KB
+  is disallowed); `simfile/browser` intentionally excludes the embedded base64
+  `.wasm` payload.
 - `browserWorld.test.ts` proves stepped output equals `runSimfileTrace`.
 - `browserWorldActs.test.ts` covers act application, refusal, and cross-tick
   idempotency through the native world.act rules.

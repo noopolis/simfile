@@ -32,6 +32,8 @@ export interface BrowserWorldOptions {
   tripDetail?: "crowd" | "everyone";
   /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
+  /** Opt-in WebAssembly clearance body sweep core (default `false`). Call `await initWasmCore(source)` first in browsers. */
+  wasmCore?: boolean;
 }
 
 export interface BrowserWorldSeek {
@@ -80,13 +82,17 @@ export interface BrowserWorldSession {
   readonly fidelity: FidelityLevel;
   /** Executed fidelity schedule, or `undefined` when untouched full stepping ran. */
   fidelitySchedule(): FidelityTickSpan[] | undefined;
+  /** True when the Wasm clearance core is actively executing body sweeps for this session. */
+  readonly wasmCoreActive: boolean;
+  /** Reason `wasmCore: true` fell back to the JS engine, or `undefined` when unused/active. */
+  readonly wasmCoreFallbackReason: string | undefined;
   /** One granted sense of an actor with goals, read as a policy reads it; an agent's agenda carries its notices after `since`, a planner sense given a query `input` its answer. */
   observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
   finish(): RuntimeTraceEvent[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -116,7 +122,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks, files, tripDetail, fidelitySchedule } = options;
+  const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = options;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -134,7 +140,15 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
   }
   const validatedSchedule = validateFidelitySchedule(fidelitySchedule);
-  return { runId, seed, ticks, files, ...(tripDetail && { tripDetail }), ...(validatedSchedule && { fidelitySchedule: validatedSchedule }) };
+  if (wasmCore !== undefined && typeof wasmCore !== "boolean") {
+    throw new TypeError("createBrowserWorld wasmCore must be a boolean when provided");
+  }
+  return {
+    runId, seed, ticks, files,
+    ...(tripDetail && { tripDetail }),
+    ...(validatedSchedule && { fidelitySchedule: validatedSchedule }),
+    ...(wasmCore !== undefined && { wasmCore })
+  };
 };
 
 const readSource = (source: string): string => {
@@ -158,11 +172,14 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
-    runId, seed, ticks, ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule })
+    runId, seed, ticks,
+    ...(tripDetail && { tripDetail }),
+    ...(fidelitySchedule && { fidelitySchedule }),
+    ...(wasmCore && { wasmCore })
   }, RUNTIME_NAME);
   let faulted = false;
 
@@ -232,6 +249,12 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
       return session.fidelity;
     },
     fidelitySchedule: () => session.fidelitySchedule(),
+    get wasmCoreActive() {
+      return session.wasmCoreActive;
+    },
+    get wasmCoreFallbackReason() {
+      return session.wasmCoreFallbackReason;
+    },
     warnings: Object.freeze([...warnings]),
     step,
     seek,

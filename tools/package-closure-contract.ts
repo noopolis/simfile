@@ -173,6 +173,8 @@ export const assertDevelopmentAssets = (entries: readonly string[]): void => {
     "dist/tools/package-closure-contract.js",
     "dist/tools/package-closure-install.js",
     "dist/tools/verify-package-closure.js",
+    "dist/wasm/simfile-core.wasm",
+    "dist/wasm/index.js",
   ];
   for (const entry of required) {
     if (!entries.includes(entry)) fail(`packed tarball omitted required development asset ${entry}`);

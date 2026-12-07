@@ -26,9 +26,12 @@ export interface SimfileRunDriverOptions {
   tripDetail?: "crowd" | "everyone";
   /** `--fidelity`: overrides temporal fidelity spans for this run. */
   fidelitySchedule?: readonly FidelityTickSpan[];
+  /** `--wasm-core` / `SIMFILE_WASM_CORE=1`: opt-in WebAssembly spatial core (default `false`). */
+  wasmCore?: boolean;
 }
 
 export interface SimfileRunDriverResult {
+  diagnostics?: readonly string[];
   driver: "trace" | "dynamics";
   outDir: string;
   runId: string;
@@ -103,10 +106,16 @@ export const executeSimfileRun = async (
       ticks: options.ticks,
       ...(options.tripDetail && { tripDetail: options.tripDetail }),
       ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
+      ...(options.wasmCore && { wasmCore: options.wasmCore }),
       viewerExtensionsBytes: recordedViewerExtensions,
       worldActs
     });
-    return { driver: "trace", outDir: record.outDir, runId: options.runId };
+    return {
+      ...(record.trace.diagnostics.length > 0 && { diagnostics: record.trace.diagnostics }),
+      driver: "trace",
+      outDir: record.outDir,
+      runId: options.runId
+    };
   }
 
   assertDynamicsSimfileHasNoTraceDeclarations(options.simfile);

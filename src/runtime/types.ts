@@ -74,6 +74,8 @@ export interface RuntimeOptions {
   fidelitySchedule?: readonly FidelityTickSpan[];
   /** Diagnostics that must never change a run: `wakeEveryMember` reads every cohort member every tick. */
   diagnostics?: { wakeEveryMember?: boolean };
+  /** Opt-in WebAssembly spatial core for clearance body sweeps (default `false`; falls back to JS if unavailable). */
+  wasmCore?: boolean;
 }
 
 /** What a run with cohorts records under its `trip_detail`: the streams it writes and those it withholds. */

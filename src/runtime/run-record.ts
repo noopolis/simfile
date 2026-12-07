@@ -44,6 +44,8 @@ export interface RunRecordOptions {
   tripDetail?: "crowd" | "everyone";
   /** Runtime `--fidelity` span overrides (`from_tick..to_tick=full|coarse`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
+  /** Opt-in WebAssembly clearance body sweep core (default `false`). */
+  wasmCore?: boolean;
   worldActs?: readonly QueuedWorldAct[];
   viewerExtensionsBytes?: Uint8Array;
 }
@@ -260,7 +262,8 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
     ticks: options.ticks,
     worldActs: options.worldActs,
     ...(options.tripDetail && { tripDetail: options.tripDetail }),
-    ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule })
+    ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
+    ...(options.wasmCore && { wasmCore: options.wasmCore })
   });
   // Rules and probes saw every event; the ledger, telemetry and viewer hold what trip_detail records.
   const written: RuntimeTrace = trace.recorded ? { ...trace, events: trace.recorded.events, samples: trace.recorded.samples } : trace;

@@ -1,4 +1,5 @@
 import type { Simfile } from "../schema/model.js";
+import "../wasm/register-embedded.js";
 import { createSimfileTraceSession } from "./trace-session.js";
 import type { RuntimeOptions, RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample } from "./types.js";
 
@@ -32,6 +33,7 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
   recorded.events.push(...markers);
 
   const fidelitySchedule = session.fidelitySchedule();
+  const diagnostics = session.wasmCoreFallbackReason ? [session.wasmCoreFallbackReason] : [];
   return {
     runId: options.runId,
     seed: options.seed,
@@ -39,7 +41,7 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
     variables: session.variables,
     events,
     samples,
-    diagnostics: [],
+    diagnostics,
     actResults: session.actResults,
     ...(fidelitySchedule && { fidelitySchedule }),
     ...(crowd && { recorded: { tripDetail: session.tripDetail, ...recorded, streams: session.streams() } })

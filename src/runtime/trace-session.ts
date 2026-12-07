@@ -105,6 +105,8 @@ export interface SimfileTraceSession {
   streams(): { stream: string; seq: number; withheld: boolean }[];
   /** Foot traffic detail census (full vs coarse walker-ticks and spacing checks), when `foot_spacing` is active. */
   footCensus(): { full: number; coarse: number; replayed: number; spacingChecks: number; byCohort: Record<string, CohortFootCensus> } | undefined;
+  readonly wasmCoreActive: boolean;
+  readonly wasmCoreFallbackReason: string | undefined;
 }
 
 /** Compiles a parsed Simfile into a fresh, fully reset stepping session. */
@@ -175,7 +177,7 @@ export const createSimfileTraceSession = (
     }
     return profileOf(id).speed ?? actorWalkSpeed(simfile, id);
   };
-  const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker);
+  const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker, options.wasmCore === true);
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
@@ -362,9 +364,7 @@ export const createSimfileTraceSession = (
 
   return {
     ticks: options.ticks,
-    get nextTick() {
-      return nextTick;
-    },
+    get nextTick() { return nextTick; },
     actResults: worldActs.results,
     variables: state,
     scheduleNavigation(changes) {
@@ -384,16 +384,15 @@ export const createSimfileTraceSession = (
     fidelitySchedule: () => fidelityCtrl.schedule.executedSchedule(),
     finish,
     tripDetail,
+    get wasmCoreActive() { return runtime.clearance?.wasmCoreActive ?? false; },
+    get wasmCoreFallbackReason() { return runtime.clearance?.wasmFallbackReason; },
     streams: () => [{ stream: DEFAULT_EMITTER_STREAM_ID, seq: seq - 1, withheld: false },
       ...(streams?.finals() ?? []).map((entry) => ({ ...entry, withheld: tripDetail === "crowd" }))],
     footCensus: () => {
       const feet = runtime.clearance?.navigation?.feet;
       if (!feet) return undefined;
-      return {
-        ...feet.census,
-        spacingChecks: feet.spacingChecks,
-        byCohort: Object.fromEntries([...feet.cohortCensus].map(([cohort, counts]) => [cohort, { ...counts }]))
-      };
+      return { ...feet.census, spacingChecks: feet.spacingChecks,
+        byCohort: Object.fromEntries([...feet.cohortCensus].map(([cohort, counts]) => [cohort, { ...counts }])) };
     }
   };
 };

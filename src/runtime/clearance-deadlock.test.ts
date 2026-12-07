@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserWorld } from "../browser/index.js";
+import { stableStringify } from "../ledger/stable.js";
+import "../wasm/register-embedded.js";
 import type { BodySpec } from "../schema/movement.js";
 
 type Path = [number, number, number, number, number][];
@@ -16,7 +18,8 @@ function runScenario(
   paths: Record<string, Path>,
   sizes: Record<string, BodySpec["size"]>,
   durations: Record<string, number>,
-  ticks: number
+  ticks: number,
+  wasmCore = false
 ) {
   const specs = Object.entries(paths);
   const source = {
@@ -46,8 +49,21 @@ function runScenario(
       }
     ]))
   };
-  const world = createBrowserWorld(JSON.stringify(source), { runId: "deadlock-stress", ticks });
+  const world = createBrowserWorld(JSON.stringify(source), { runId: "deadlock-stress", ticks, wasmCore });
+  if (wasmCore && specs.length > 0) assert.equal(world.wasmCoreActive, true);
   return Array.from({ length: ticks }, () => world.step());
+}
+
+function runScenarioBoth(
+  paths: Record<string, Path>,
+  sizes: Record<string, BodySpec["size"]>,
+  durations: Record<string, number>,
+  ticks: number
+) {
+  const js = runScenario(paths, sizes, durations, ticks, false);
+  const wasm = runScenario(paths, sizes, durations, ticks, true);
+  assert.deepEqual(wasm.map(stableStringify), js.map(stableStringify));
+  return js;
 }
 
 const arrival = (steps: ReturnType<typeof runScenario>, id: string): number | undefined =>
@@ -67,13 +83,13 @@ test("4-way car and bicycle intersection gridlock resolves deterministically wit
     "south-bike": bikeSize
   };
   const durations = { "east-car": 4, "west-bike": 4, "north-car": 4, "south-bike": 4 };
-  const steps = runScenario(paths, sizes, durations, 30);
+  const steps = runScenarioBoth(paths, sizes, durations, 30);
   for (const id of Object.keys(paths)) {
     const tick = arrival(steps, id);
     assert.ok(tick !== undefined, `${id} should clear the 4-way junction without hanging`);
   }
   // Seeded deadlock resolution must remain bit-for-bit deterministic.
-  const replay = runScenario(paths, sizes, durations, 30);
+  const replay = runScenario(paths, sizes, durations, 30, true);
   assert.deepEqual(replay.map(s => s.sample), steps.map(s => s.sample));
 });
 
@@ -83,7 +99,7 @@ test("head-on car and bicycle standoff on a shared narrow lane unblocks cleanly"
     bike: straight(6, 0, -6, 0)
   };
   const sizes: Record<string, BodySpec["size"]> = { car: carSize, bike: bikeSize };
-  const steps = runScenario(paths, sizes, { car: 4, bike: 4 }, 25);
+  const steps = runScenarioBoth(paths, sizes, { car: 4, bike: 4 }, 25);
   assert.ok(arrival(steps, "car") !== undefined, "car should clear head-on standoff");
   assert.ok(arrival(steps, "bike") !== undefined, "bicycle should clear head-on standoff");
 });
@@ -128,8 +144,13 @@ test("multi-pose L-turn slice out of and into a tight multi-bike rack clears par
       "go-arrive": { fire: "once", when: { variable: "open", above: 0 }, do: [{ action: "move", agent: "wisp-101", route: "arrive", to: "d" }] }
     }
   };
-  const world = createBrowserWorld(JSON.stringify(source), { runId: "rack-clearance", ticks: 6 });
-  const steps = Array.from({ length: 6 }, () => world.step());
+  const serialized = JSON.stringify(source);
+  const jsWorld = createBrowserWorld(serialized, { runId: "rack-clearance", ticks: 6, wasmCore: false });
+  const wasmWorld = createBrowserWorld(serialized, { runId: "rack-clearance", ticks: 6, wasmCore: true });
+  assert.equal(wasmWorld.wasmCoreActive, true);
+  const steps = Array.from({ length: 6 }, () => jsWorld.step());
+  const wasmSteps = Array.from({ length: 6 }, () => wasmWorld.step());
+  assert.deepEqual(wasmSteps.map(stableStringify), steps.map(stableStringify));
   assert.ok(steps.some(s => s.events.some(e => e.kind === "presence.arrived" && e.actor === "wisp-047")), "wisp-047 should exit tight rack cleanly");
   assert.ok(steps.some(s => s.events.some(e => e.kind === "presence.arrived" && e.actor === "wisp-101")), "wisp-101 should enter tight rack cleanly");
 });
