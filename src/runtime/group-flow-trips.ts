@@ -12,6 +12,8 @@ import type { CompiledGoal } from "./goal-time.js";
 /** Members leaving this close together travel as one group. */
 const BUCKET_SECONDS = 600;
 const SHARE_SLICE = 25, MAX_SLICES = 16, SHARE_GIVE_UP = 3600;
+/** Minutes either side of an outing's window a member keeps free for the way there and back. */
+const OUTING_MARGIN = 60;
 
 export interface FlowGroupSpec {
   id: string;
@@ -65,14 +67,24 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
       list.sort((a, b) => a.at - b.at);
       out.push({ id: `${cohort}~${n++}`, leader: list[Math.floor((list.length - 1) / 2)]!.id, members: list.map((entry) => entry.id), start: list[0]!.start });
     }
+    const busy = new Map<string, Window[]>();
     for (const [pair, list] of pairs) {
       const [home, away] = pair.split("\u0000") as [string, string];
       shares.forEach((trip, t) => {
-        const count = Math.round(list.length * trip.share);
-        if (count <= 0) return;
-        const slices = Math.min(MAX_SLICES, Math.max(1, Math.ceil(count / SHARE_SLICE)));
+        const wanted = Math.round(list.length * trip.share);
+        if (wanted <= 0) return;
         const offset = (t * 7919) % list.length;
-        const chosen = Array.from({ length: count }, (_, i) => list[(offset + i) % list.length]!);
+        // Nobody is out on two outings at once: members already out around this window are passed over.
+        const window = { start: trip.mid - trip.spread - OUTING_MARGIN, minutes: 2 * (trip.spread + OUTING_MARGIN) + trip.stay };
+        const chosen: string[] = [];
+        for (let i = 0; i < list.length && chosen.length < wanted; i += 1) {
+          const member = list[(offset + i) % list.length]!;
+          if ((busy.get(member) ?? []).some((other) => overlaps(other, window))) continue;
+          chosen.push(member);
+          push(busy, member, window);
+        }
+        const count = chosen.length;
+        const slices = Math.min(MAX_SLICES, Math.max(1, Math.ceil(count / SHARE_SLICE)));
         const [from, to] = trip.reverse ? [away, home] : [home, away];
         const mid = ((trip.mid - clockStart) % 1440 + 1440) % 1440;
         for (let slice = 0; slice < slices; slice += 1) {
@@ -91,6 +103,14 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
     }
   }
   return out;
+};
+
+interface Window { start: number; minutes: number }
+
+/** Whether two windows of the day, each shorter than a day, share a minute (they may wrap past midnight). */
+const overlaps = (a: Window, b: Window): boolean => {
+  const gap = (((b.start - a.start) % 1440) + 1440) % 1440;
+  return gap <= a.minutes || 1440 - gap <= b.minutes;
 };
 
 interface ShareTrip { id: string; share: number; mid: number; spread: number; stay: number; reverse?: boolean }

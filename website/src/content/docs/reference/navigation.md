@@ -526,7 +526,9 @@ together. `navigation.outings` adds the world's daily rhythm beyond each
 cohort's goals: each `{ id, share, at, spread_minutes, stay_minutes, from }`
 sends `share` of every start-and-away pair of places out (from `start`, the
 default, or `away`), arriving around wall-clock `at`, and back after
-`stay_minutes`. A world without outings has none.
+`stay_minutes`. A world without outings has none. Nobody is out on two
+outings at once, and `sample.crowd` counts each person once: out with an
+outing or home with their own group.
 
 ## Walking samples
 

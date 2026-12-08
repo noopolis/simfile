@@ -81,3 +81,19 @@ describe("declared outings", () => {
 `).replace("flow_groups: true", "flow_groups: false")), /need flow_groups/u);
   });
 });
+
+describe("declared outings that overlap", () => {
+  it("never send one person on two outings at once", () => {
+    const both = town("town", "  outings:\n    - { id: errand, share: 0.6, at: \"10:30\", spread_minutes: 30, stay_minutes: 30 }\n    - { id: coffee, share: 0.6, at: \"10:45\", spread_minutes: 30, stay_minutes: 20 }\n    - { id: evening, share: 0.6, at: \"19:00\", spread_minutes: 30, stay_minutes: 60 }\n");
+    const { simfile } = parseSimfileSource(both);
+    const out = new Map<string, string[]>();
+    for (const group of flowGroups(simfile, new CohortMembers(simfile, "seed"))) {
+      const outing = /\.([a-z]+)$/u.exec(group.id)?.[1];
+      if (outing) for (const member of group.members) out.set(member, [...(out.get(member) ?? []), outing]);
+    }
+    const morning = [...out.values()].filter((outings) => outings.includes("errand") && outings.includes("coffee"));
+    assert.deepEqual(morning, [], "nobody is on the errand and the coffee at once");
+    assert.ok([...out.values()].some((outings) => outings.includes("errand") && outings.includes("evening")), "an evening out still follows a morning errand");
+    assert.equal([...out.values()].filter((outings) => outings.includes("coffee")).length, 16, "the coffee takes the 16 not on the errand");
+  });
+});

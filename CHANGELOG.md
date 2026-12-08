@@ -79,6 +79,9 @@ cohorts:
   the outing's place or travel with it, not also with their own group, and a
   group that arrives this tick stands at its place without also counting as
   travelling.
+- Nobody is out on two outings at once: an outing passes over members already
+  out within an hour of its window, so overlapping outings may send fewer than
+  their share.
 
 ```yaml
 navigation:

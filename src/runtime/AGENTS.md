@@ -112,7 +112,8 @@ the equivalence and opt-in scaling tests.
   members of cohorts that would take no private vehicle into travelling groups
   (same day's places, leaving within ten minutes, one leader) plus the world's
   declared `navigation.outings` (a share of each start-and-away pair out and
-  back around a wall-clock time; nothing by default, no rhythm by world name);
+  back around a wall-clock time, nobody on two at once; nothing by default, no
+  rhythm by world name);
   vehicle cohorts stay per person (`perPersonMembers`).
   `group-flow-journeys.ts` runs each group on its leader's agenda with the
   person's own `decideGoalSeeker`, walks it on the links (`group-flows.ts`),
