@@ -51,7 +51,7 @@ const capabilities = (overrides: Record<string, unknown> = {}) => ({
       snapshot_version: "spawnfile.target-public-artifact-snapshot.v1",
     },
   },
-  implementation: { cli: "spawnfile", package: "spawnfile", version: "0.1.17" },
+  implementation: { cli: "spawnfile", package: "spawnfile", version: "0.1.55" },
   version: "spawnfile.capabilities.v1",
   ...overrides,
 });
@@ -117,7 +117,7 @@ test("capabilities JSON success uses no help inference", async () => {
     identity: { path: "/isolated/spawnfile", sha256: `sha256:${"a".repeat(64)}` },
     run: async (args) => {
       calls.push(args.join(" "));
-      if (args[0] === "--version") return { stdout: "0.1.17\n" };
+      if (args[0] === "--version") return { stdout: "0.1.55\n" };
       return { stdout: JSON.stringify(capabilities()) };
     },
   }), /command contract drifted/u);

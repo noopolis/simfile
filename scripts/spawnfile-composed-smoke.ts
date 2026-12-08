@@ -158,8 +158,8 @@ export const runComposedDevelopmentSmoke = async (argv: readonly string[]): Prom
       + `mode ${invocation.mode}, planned output ${invocation.out}`,
     );
   }
-  if (state.implementation.package_version !== "0.1.17") {
-    return fail("Composed development requires the exact installed Spawnfile 0.1.17 package");
+  if (state.implementation.package_version !== "0.1.55") {
+    return fail("Composed development requires the exact installed Spawnfile 0.1.55 package");
   }
   const environment = {
     ...process.env,

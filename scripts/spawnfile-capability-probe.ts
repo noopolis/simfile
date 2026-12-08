@@ -4,7 +4,7 @@ export const PROBE_VERSION = "simfile.spawnfile-public-capability-probe.v1";
 export const CAPABILITIES_VERSION = "spawnfile.capabilities.v1";
 export const COMPOSED_LIFECYCLE_CONTRACT_SET_VERSION =
   "spawnfile.composed-lifecycle-contract-set.v1";
-const ADMITTED_PACKAGE_VERSION = "0.1.17";
+const ADMITTED_PACKAGE_VERSION = "0.1.55";
 const ADMITTED_ROWS_SHA256 = "095db48660b286add81b00bdb084edc457f57b29c1c5b8a59c312e02560c4146";
 
 type JsonObject = Record<string, unknown>;

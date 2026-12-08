@@ -5,7 +5,7 @@ import { digestComposedJson } from "../compose/json.js";
 export const SPAWNFILE_CAPABILITIES_VERSION = "spawnfile.capabilities.v1" as const;
 export const SPAWNFILE_COMPOSED_LIFECYCLE_CONTRACT_SET_VERSION =
   "spawnfile.composed-lifecycle-contract-set.v1" as const;
-export const SPAWNFILE_ADMITTED_PACKAGE_VERSION = "0.1.17" as const;
+export const SPAWNFILE_ADMITTED_PACKAGE_VERSION = "0.1.55" as const;
 const commandRowsDigest = "sha256:095db48660b286add81b00bdb084edc457f57b29c1c5b8a59c312e02560c4146";
 
 const versioned = z.string().regex(/^[a-z][a-z0-9.-]{0,127}\.v[1-9][0-9]*$/u);
@@ -56,7 +56,7 @@ const rows = (raw: unknown): readonly SpawnfileCapabilityCommandRow[] => {
     stdin_versions: Object.freeze([...value.stdin_versions]), stdout: value.stdout })));
 };
 
-/** Independently pins the exact published 0.1.17 public CLI contract. */
+/** Independently pins the exact published 0.1.55 public CLI contract. */
 export const parseSpawnfileCapabilitiesReceipt = (raw: unknown): SpawnfileCapabilitiesReceipt => {
   const root = z.object({ capabilities: auxiliary.extend({ composed_lifecycle: z.object({
     command_set_version: z.literal(SPAWNFILE_COMPOSED_LIFECYCLE_CONTRACT_SET_VERSION), complete: z.literal(true),

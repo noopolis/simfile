@@ -81,7 +81,7 @@ The unseeded attempts contain no Rosa only because nobody spoke. Rerun that arm 
 There is no packaged `simfile experiment` or `simfile compose` command. The
 generic composition entrypoint is linked `simfile run <Simfile>`: it resolves
 lifecycle to Spawnfile. It requires the project's composed binding, an
-installed Spawnfile CLI, and the admitted Spawnfile 0.1.17 consumer-neutral
+installed Spawnfile CLI, and the admitted Spawnfile 0.1.55 consumer-neutral
 target contract; it is not a zero-config fixture runner. Simfile pins that
 contract and an explicit local endpoint before lifecycle mutation.
 
