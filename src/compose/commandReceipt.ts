@@ -9,6 +9,7 @@ import { composedPhasePayload } from "./phase.js";
 import { parseComposedTerminalReceipt } from "./receipt.js";
 import { WORLD_DECISION_CLAIM_CAPABILITY } from "./request.js";
 import type { ComposedLiveEvidenceVerdict } from "./liveEvidence.js";
+import { moltnetCapabilities } from "./moltnetCapabilities.js";
 
 export const COMPOSED_COMMAND_RECEIPT_VERSION = "simfile.composed-command-receipt.v1" as const;
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
@@ -17,7 +18,7 @@ const count = z.object({ count: z.number().int().min(0), participant: z.string()
   principal: z.string().min(1) }).strict();
 const moltnet = z.object({
   architecture: z.enum(["amd64", "arm64"]), asset: z.string().min(1), asset_sha256: digest,
-  capabilities: z.tuple([z.literal("pi-bridge")]), release_version: z.string().min(1),
+  capabilities: moltnetCapabilities, release_version: z.string().min(1),
   source_revision: z.string().regex(/^[a-f0-9]{40}$/u),
   version: z.literal("spawnfile.moltnet-release-identity.v1"),
 }).strict();

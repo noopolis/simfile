@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { targetResourceReceiptSchema } from "../spawnfile/targetReceipts.js";
 import { assertSecretFreeComposedJson } from "./json.js";
+import { moltnetCapabilities } from "./moltnetCapabilities.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 const runId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
@@ -14,7 +15,7 @@ const readiness = z.object({ code: z.literal("organization_ready"),
   version: z.literal("spawnfile.organization-ready.v1"), world_binding_digest: digest }).strict();
 const release = z.object({ architecture: z.enum(["amd64", "arm64"]),
   asset: z.string().regex(/^moltnet_linux_(?:amd64|arm64)\.tar\.gz$/u),
-  asset_sha256: digest, capabilities: z.tuple([z.literal("pi-bridge")]),
+  asset_sha256: digest, capabilities: moltnetCapabilities,
   release_version: z.string().regex(/^v?\d+\.\d+\.\d+(?:-\d+-g[a-f0-9]{7,40})?$/u),
   source_revision: z.string().regex(/^[a-f0-9]{40}$/u),
   version: z.literal("spawnfile.moltnet-release-identity.v1") }).strict()
