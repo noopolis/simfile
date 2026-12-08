@@ -127,6 +127,7 @@ the equivalence and opt-in scaling tests.
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints
   (`joinWalk`) and settles soft ones (`resolveThrough`), shared with the
   planner. `scheduled-services.ts` holds a rider whose vehicle is full.
+- `conflict-yield.ts` holds movers short of `navigation.conflicts` discs.
 - `profile-yield.ts` resolves shared-node right-of-way (cross-profile and
   same-profile for non-`FootTraffic` profiles with center-distance vertical
   separation), longitudinal link following-distance queuing for all profiles,

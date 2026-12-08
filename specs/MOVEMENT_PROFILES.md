@@ -171,6 +171,20 @@ spacing, queuing, and deterministic right-of-way:
 - Crossing `ClearanceWorld` bodies with different profiles also resolve
   right-of-way by `yield_priority`.
 
+## 4b. Conflict discs (`navigation.conflicts`)
+
+Optional discs on a node. Every profile uses them. A mover whose distance to
+the node is at most `radius` is inside and is not held. Any other mover within
+`approach` metres (default `4 * radius`) waits at its current step. When
+nobody is inside, the highest `yield_priority` proceeds and the others wait.
+Deterministic, stochastic, and agent actors share the same hold.
+
+```yaml
+navigation:
+  conflicts:
+    - { node: crossing, radius: 3, approach: 14 }
+```
+
 ## 4a. Place Resting Capacity and Mid-Trip Profile Switching
 
 - **Place resting capacity (`places.<id>.rest_capacity`)**: a place may limit

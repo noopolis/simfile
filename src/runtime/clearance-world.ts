@@ -13,6 +13,7 @@ import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, 
 import { overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
 import { advanceBodiesJs } from "./clearance-step-js.js";
+import { applyConflictYield } from "./conflict-yield.js";
 import {
   applySharedNodeYielding, fromStallCourse,
   type Forecast, type YieldBodyView
@@ -264,7 +265,16 @@ export class ClearanceWorld {
       this.services?.syncOpenings(tick);
     }
     if (this.hasProfiles && this.navigation) {
-      applySharedNodeYielding(this.navigation, this.walks, this.activeBodyViews(), transit);
+      const bodyViews = this.activeBodyViews();
+      applySharedNodeYielding(this.navigation, this.walks, bodyViews, transit);
+      applyConflictYield(
+        this.navigation,
+        [...this.walks.keys()].map((walk) => ({
+          at: walk.pose.at, priority: walk.profile?.yieldPriority ?? 0, trip: walk.trip,
+          skip: walk.done || walk.isCoarse
+        })),
+        bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })),
+      );
     }
     this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {

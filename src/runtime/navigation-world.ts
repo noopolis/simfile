@@ -66,6 +66,7 @@ export class NavigationWorld {
   private readonly openingsByNode = new Map<number, NavigationOpening[]>();
   private readonly routeOpenings = new WeakMap<NavigationGates, { progress: number; openings: NavigationOpening[] }[]>();
   readonly hasOpenings: boolean;
+  readonly conflicts: { node: number; radius: number; approach: number }[];
 
   constructor(spec: NavigationSpec, maxProfileDiameter = 0) {
     this.nodes = spec.nodes;
@@ -92,6 +93,11 @@ export class NavigationWorld {
     this.store(spec.changes ?? []);
     const openings = spec.openings ?? [];
     this.hasOpenings = openings.length > 0;
+    this.conflicts = (spec.conflicts ?? []).map((conflict) => ({
+      node: conflict.node,
+      radius: conflict.radius,
+      approach: conflict.approach ?? conflict.radius * 4
+    }));
     for (const opening of openings) {
       if (opening.section !== undefined) {
         const list = this.openingsBySection.get(opening.section) ?? [];
