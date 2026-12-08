@@ -133,6 +133,18 @@ describe("flow groups on a riding profile", () => {
     assert.equal(endHome, 20);
   });
 
+  it("count every rider at each tick, also on the tick one leg ends and the next sets off", () => {
+    const { simfile } = parseSimfileSource(town());
+    const session = createSimfileTraceSession(simfile, { runId: "riders", seed: "riders-seed", ticks: 900 });
+    const lost: string[] = [];
+    for (let tick = 0; tick < 900; tick += 1) {
+      const { sample } = session.step();
+      const crowd = sample.crowd!, counted = Object.values(crowd.at).reduce((sum, n) => sum + n, 0) + crowd.travelling;
+      if (counted !== 20) lost.push(`${sample.tick}: ${counted}`);
+    }
+    assert.deepEqual(lost, []);
+  });
+
   it("walk when their vehicles cannot make the trip", () => {
     const source = town().replace("rest_classes: [rack, home]", "rest_classes: [home]");
     const { trips, mostParked } = run(source, 300);

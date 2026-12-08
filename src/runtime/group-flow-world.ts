@@ -112,18 +112,22 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
       journeys.afterWalk(flows.takeArrivals(), tick);
       for (const [, ride] of rideFlows) journeys.afterWalk(ride.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();
-      const base = { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
+      // A group whose next leg was launched after its flows stepped is still on its way this tick.
+      const base = { ...walked, at, travelling: Math.max(0, walked.travelling + flows.starting + travelling) };
       if (!rides) return base;
       const loads = { ...walked.loads };
       let riding = 0;
-      for (const [, tickOf] of ridden) { Object.assign(loads, tickOf.loads); riding += tickOf.travelling; }
+      for (const [id, tickOf] of ridden) {
+        Object.assign(loads, tickOf.loads);
+        riding += tickOf.travelling + rideFlows.get(id)!.starting;
+      }
       const { trips, parked } = journeys.takeTrips();
       return {
         ...base, loads, travelling: base.travelling + riding, queue: walked.queue + ridden.reduce((sum, [, t]) => sum + t.queue, 0),
         rides: {
           loads: Object.fromEntries(ridden.map(([id, t]) => [id, t.loads])),
           entered: Object.fromEntries(ridden.map(([id, t]) => [id, t.entered ?? {}])),
-          travelling: Object.fromEntries(ridden.map(([id, t]) => [id, t.travelling])),
+          travelling: Object.fromEntries(ridden.map(([id, t]) => [id, t.travelling + rideFlows.get(id)!.starting])),
           trips, parked
         }
       };
