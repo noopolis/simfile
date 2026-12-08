@@ -9,7 +9,13 @@ const MAX_STRING_BYTES = 6_291_456;
 const forbiddenKey = /^(?:authorization|bearer|credential|password|private_config|secret|target_config|token)$/iu;
 const secretValue = /(?:\bBearer\s+\S+|\b(?:password|token)\s*=|-----BEGIN [A-Z ]+PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{16,})/u;
 
-export const assertOrdinaryComposedJson = (raw: unknown): void => {
+export interface ComposedJsonLimits {
+  /** Longest array accepted; defaults to 256. Replay checkpoints carry byte arrays of capability manifests. */
+  readonly max_array_length?: number;
+}
+
+export const assertOrdinaryComposedJson = (raw: unknown, limits: ComposedJsonLimits = {}): void => {
+  const maxArray = limits.max_array_length ?? MAX_KEYS;
   const seen = new WeakSet<object>();
   const pending: Array<{ depth: number; value: unknown }> = [{ depth: 0, value: raw }];
   let nodes = 0;
@@ -34,7 +40,7 @@ export const assertOrdinaryComposedJson = (raw: unknown): void => {
     if (nodes > MAX_NODES) throw new TypeError("invalid composed JSON graph");
     const prototype = Object.getPrototypeOf(value);
     if (Array.isArray(value)) {
-      if (prototype !== Array.prototype || value.length > MAX_KEYS
+      if (prototype !== Array.prototype || value.length > maxArray
         || Reflect.ownKeys(value).length !== value.length + 1) {
         throw new TypeError("invalid composed JSON graph");
       }
@@ -64,8 +70,8 @@ export const assertOrdinaryComposedJson = (raw: unknown): void => {
   }
 };
 
-export const assertSecretFreeComposedJson = (raw: unknown): void => {
-  assertOrdinaryComposedJson(raw);
+export const assertSecretFreeComposedJson = (raw: unknown, limits: ComposedJsonLimits = {}): void => {
+  assertOrdinaryComposedJson(raw, limits);
   const pending: unknown[] = [raw];
   while (pending.length > 0) {
     const value = pending.pop();

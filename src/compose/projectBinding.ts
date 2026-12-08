@@ -20,6 +20,8 @@ export const COMPOSED_PROJECT_BINDING_VERSION =
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 const identifier = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
+// A compiled organization's canonical member id: the dotted slot path through nested teams.
+const memberId = z.string().regex(/^[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){0,7}$/u);
 const environment = z.string().regex(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/u);
 const relativePath = z.string().max(4_096).refine((value) =>
   value.length > 0 && !value.startsWith("/") && !value.includes("\\")
@@ -32,7 +34,7 @@ const credential = z.discriminatedUnion("kind", [
 ]);
 const member = z.object({
   capability_manifest: z.unknown(),
-  id: identifier,
+  id: memberId,
   principal_id: z.string().min(1).max(256),
   token_credential_name: identifier,
 }).strict();

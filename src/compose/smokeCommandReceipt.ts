@@ -14,6 +14,7 @@ import { parseComposedTerminalReceipt } from "./receipt.js";
 import { WORLD_DECISION_CLAIM_CAPABILITY } from "./request.js";
 import type { ComposedReplayReceipt } from "./replay.js";
 import { verifyComposedTerminalOutcome } from "./terminalOutcome.js";
+import { moltnetCapabilities } from "./moltnetCapabilities.js";
 
 export const COMPOSED_LIFECYCLE_REPLAY_SMOKE_MODE =
   "lifecycle-replay-smoke" as const;
@@ -35,7 +36,7 @@ const moltnet = z.object({
   architecture: z.enum(["amd64", "arm64"]),
   asset: z.string().min(1),
   asset_sha256: digest,
-  capabilities: z.tuple([z.literal("pi-bridge")]),
+  capabilities: moltnetCapabilities,
   release_version: z.string().min(1),
   source_revision: z.string().regex(/^[a-f0-9]{40}$/u),
   version: z.literal("spawnfile.moltnet-release-identity.v1"),

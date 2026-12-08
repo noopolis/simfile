@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { digestComposedJson } from "../compose/json.js";
+import { moltnetCapabilities } from "../compose/moltnetCapabilities.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 const compileFingerprint = z.string().regex(/^sf1:[a-f0-9]{12}$/u);
@@ -13,7 +14,7 @@ const compileReportSchema = z.object({
         architecture: z.enum(["amd64", "arm64"]),
         asset: z.string().min(1),
         asset_sha256: digest,
-        capabilities: z.tuple([z.literal("pi-bridge")]),
+        capabilities: moltnetCapabilities,
         release_version: z.string().min(1),
         source_revision: z.string().regex(/^[a-f0-9]{40}$/u),
         version: z.literal("spawnfile.moltnet-release-identity.v1"),

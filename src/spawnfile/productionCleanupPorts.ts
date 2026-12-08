@@ -34,13 +34,13 @@ export const createProductionCleanupPort = (
       composedPhasePayload(journal, "world_started_paused").receipt,
     );
     if (input.operation === "detach_organization") {
-      const request = driver.mutation(journal, "detach_organization", input.idempotency_key, 10, {
+      const request = driver.mutation(journal, "detach_organization", input.idempotency_key, 9, {
         data_network_handle: record(resources.data_network).result_handle,
         organization_attachment_handle: attachment.result_handle,
       });
       const receipt = verifyTargetResourceReceipt({ operation: "detach_organization",
         raw: await driver.runTarget("detach_organization", request, input.signal), request,
-        resulting_revision: 11, run_id: journal.request.run_id });
+        resulting_revision: 10, run_id: journal.request.run_id });
       await driver.completeTarget("detach_organization", request, receipt);
     } else if (input.operation === "down_organization") {
       await driver.guard();
@@ -60,15 +60,15 @@ export const createProductionCleanupPort = (
       }
     } else if (input.operation === "revoke_secret_bindings") {
       const request = driver.mutation(journal, "revoke_secret_bindings",
-        input.idempotency_key, 11, {
+        input.idempotency_key, 10, {
           secret_bindings_handle: record(resources.secret_bindings).result_handle,
         });
       const receipt = verifyTargetResourceReceipt({ operation: "revoke_secret_bindings",
         raw: await driver.runTarget("revoke_secret_bindings", request, input.signal), request,
-        resulting_revision: 12, run_id: journal.request.run_id });
+        resulting_revision: 11, run_id: journal.request.run_id });
       await driver.completeTarget("revoke_secret_bindings", request, receipt);
     } else if (input.operation === "cleanup_target_resources") {
-      const request = driver.mutation(journal, "cleanup_run", input.idempotency_key, 12, {
+      const request = driver.mutation(journal, "cleanup_run", input.idempotency_key, 11, {
         cleanup_policy: "remove",
         evidence_volume_handle: record(resources.evidence_volume).result_handle,
         organization_attachment_handle: attachment.result_handle,
@@ -77,7 +77,7 @@ export const createProductionCleanupPort = (
       });
       const receipt = verifyTargetResourceReceipt({ operation: "cleanup_run",
         raw: await driver.runTarget("cleanup_run", request, input.signal), request,
-        resulting_revision: 13, run_id: journal.request.run_id });
+        resulting_revision: 12, run_id: journal.request.run_id });
       await driver.completeTarget("cleanup_run", request, receipt);
       if (receipt.cleanup_state !== "removed") {
         throw new TypeError("target cleanup is incomplete");

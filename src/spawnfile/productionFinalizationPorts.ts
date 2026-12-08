@@ -61,11 +61,11 @@ export const createProductionWorldFinalizationPort = (
     const evidenceHandle = handle.parse(
       record(record(prepared.resources).evidence_volume).result_handle,
     );
-    const request = driver.mutation(journal, "export_evidence_volume", idempotency_key, 9,
+    const request = driver.mutation(journal, "export_evidence_volume", idempotency_key, 8,
       { evidence_volume_handle: evidenceHandle });
     const target = verifyTargetResourceReceipt({ operation: "export_evidence_volume",
       raw: await driver.runTarget("export_evidence_volume", request, signal), request,
-      resulting_revision: 10, run_id: journal.request.run_id });
+      resulting_revision: 9, run_id: journal.request.run_id });
     await driver.completeTarget("export_evidence_volume", request, target);
     if (target.export_state !== "exported") {
       throw new TypeError("world evidence export is incomplete");
