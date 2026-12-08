@@ -12,17 +12,28 @@ On a cohort group:
 {
   "railOrigin": {
     "hub": "centraal-station",
-    "edge": "edge-west",
-    "lines": ["ic-berlin-amsterdam", "sprinter-weesp-centraal"]
+    "board": "ns-west-edge",
+    "portal": "west-rail",
+    "lines": ["ic-direct", "sprinter-zaandam"],
+    "sources": ["NS dienstregeling 2025", "OVapi GTFS"]
+  },
+  "railDepart": {
+    "hub": "centraal-station",
+    "alight": "ns-west-edge",
+    "portal": "west-rail",
+    "lines": ["ic-direct", "sprinter-zaandam"]
   }
 }
 ```
 
-- `hub` — existing `session.transitHubs` key (platform stop inside the map).
-- `board` — terminal or edge corridor stop where the scheduled vehicle enters the map.
-- `lines` — `services` keys compiled from the city transit pack (NS/GTFS-backed).
+- `railOrigin` — inbound: live at `map-portal-<portal>`, ride `lines` from `board` to `hub` each morning.
+- `railDepart` — outbound: live at ordinary `home` anchors in the map, work at `map-portal-<portal>`, ride from `hub` to `alight` each morning and back in the evening.
+- `hub` — hub stop id (matches baked transit).
+- `board` / `alight` — map-edge stop on corridor geometry declared in baked `transit.json`.
+- `portal` — registry `transport.portals` id.
+- `lines` — city `transport.lines` train ids compiled to `line-<id>` services.
 
-Groups with `railOrigin` must not set `home: { kinds: ["depot"] }` for the same role.
+Groups with `railOrigin` must not set `home: { kinds: ["depot"] }` for the same role. Corridor lines are baked into `packages/registry/cities/<id>/transit.json` from `transport.lines` train specs (authoring script `packages/builder/scripts/bake-rail-corridor-transit.ts`).
 
 ## Services (city transit)
 
@@ -36,7 +47,7 @@ For hub `H` during morning window `08:00–09:00`:
 
 - `service.alighted` at stops tagged with hub `H` on rail lines **>** `service.boarded` at `H` toward the city.
 
-Evening `17:00–19:00` reverses the inequality.
+Evening `17:00–18:00` reverses the inequality (boardings at the hub exceed alightings).
 
 ## City-agnostic compile
 
