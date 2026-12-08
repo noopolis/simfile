@@ -1,6 +1,7 @@
 // A flow group's trip on a profile that rides in flow groups: walk to where its vehicles stand when
-// they are parked elsewhere, ride the profile's links, and park at the rest place nearest the goal
-// on foot (or at the goal itself when the profile may rest there), walking the last stretch.
+// they are parked elsewhere (or, setting off from a place the profile cannot rest at, to the rest place
+// nearest it), ride the profile's links, and park at the rest place nearest the goal on foot (or at the
+// goal itself when the profile may rest there), walking the last stretch.
 
 import type { Simfile } from "../schema/model.js";
 import { placeRestAllowed } from "../schema/profiles.js";
@@ -87,7 +88,9 @@ export class FlowRides {
 
   private compute(profile: string, from: string, to: string, parked: string | undefined): FlowRide | undefined {
     const network = this.world.networks.get(profile);
-    const vehicles = parked ?? from;
+    // Vehicles with a group at a place off the network stand at the rest place nearest it on foot.
+    const home = parked === undefined && !this.restsAt(profile, from) ? this.restNear(profile, from) : undefined;
+    const vehicles = parked ?? home ?? from;
     const start = this.nodeOf(vehicles);
     if (!network || start === undefined || !network.has(start) || from === to) return undefined;
     const spt = this.world.secondsPerTick, walk = this.world.walkSpeed * spt, ridden = network.speed * spt;

@@ -111,6 +111,27 @@ describe("flow groups on a riding profile", () => {
     assert.ok(ungated.closedEntries.length > 0, "a gate for other classes does not hold riders");
   });
 
+  it("fetch their vehicles from the rest place nearest a home off the network, and leave them there again", () => {
+    const source = town()
+      .replace("home: { at: 0, classes: [home] }", "home: { at: 7 }\n  stand: { at: 0, classes: [home] }")
+      .replace("[40, 0, -6, 0]]", "[40, 0, -6, 0], [-6, 0, 0, 0]]")
+      .replace("    - [0, 6, { classes: [w] }]", "    - [7, 0, { classes: [w] }]\n    - [0, 7, { classes: [w] }]\n    - [0, 6, { classes: [w] }]");
+    const { simfile } = parseSimfileSource(source);
+    const session = createSimfileTraceSession(simfile, { runId: "riders", seed: "riders-seed", ticks: 900 });
+    let rides = 0, mostAtStand = 0, endAtStand = 0, endHome = 0;
+    for (let tick = 0; tick < 900; tick += 1) {
+      const { sample } = session.step();
+      rides += sample.flows?.trips?.ride ?? 0;
+      endAtStand = sample.crowd?.parked?.stand?.ride ?? 0;
+      mostAtStand = Math.max(mostAtStand, endAtStand);
+      endHome = sample.crowd?.at.home ?? 0;
+    }
+    assert.equal(rides, 40);
+    assert.equal(mostAtStand, 20, "they parked at the stand after riding home");
+    assert.equal(endAtStand, 20);
+    assert.equal(endHome, 20);
+  });
+
   it("walk when their vehicles cannot make the trip", () => {
     const source = town().replace("rest_classes: [rack, home]", "rest_classes: [home]");
     const { trips, mostParked } = run(source, 300);
