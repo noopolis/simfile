@@ -72,4 +72,6 @@ export interface Journey {
   /** The flow-group profile its members ride, and where their vehicles stand when not with them. */
   ride?: string;
   parked?: string;
+  /** The main mode of the trip under way, until it reaches a place that is not a service stop. */
+  trip?: string;
 }

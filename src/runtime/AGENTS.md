@@ -127,7 +127,8 @@ the equivalence and opt-in scaling tests.
   that hold its classes and shortest rides by length; `group-flow-rides.ts`
   plans walk to the parked vehicles, ride, park at the rest place nearest the
   goal on foot and walk on; `group-flow-sample.ts` splits link loads by
-  profile and adds riders' link entries, trips by mode and parked vehicles.
+  profile and adds riders' link entries, trips by mode and parked vehicles;
+  `group-flow-trip-tally.ts` counts trips by main mode as they end.
 - `replan.ts` is the go of an actor already on foot: it leaves its way where
   it stands, walks on from there (`derived-walk.ts` `fromHere`) and records
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints

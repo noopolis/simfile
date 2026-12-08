@@ -11,6 +11,7 @@ import { dayOf } from "./goal-time.js";
 import { DERIVED_WALK, type GoInput, type TravelOption } from "./goal-types.js";
 import type { CrowdRun, Hop, Journey, JourneyWorld, ServiceCrowd } from "./group-flow-journey-types.js";
 import type { FlowLeg } from "./group-flow-rides.js";
+import { TripTally } from "./group-flow-trip-tally.js";
 import type { FlowGroupSpec } from "./group-flow-trips.js";
 
 export type { CrowdRun, JourneyWorld, ServiceCrowd };
@@ -39,7 +40,7 @@ export class FlowJourneys implements ServiceCrowd {
   /** Last tick `beforeWalk` started. A wake at or before it, raised outside that pass, moves to the next tick. */
   private processed = -1;
   private passing = false;
-  private readonly trips: Record<string, number> = {};
+  private readonly tally: TripTally;
   private readonly parkedAt: Record<string, Record<string, number>> = {};
   /** Whether service bodies board these riders. Without them a ride takes its declared ticks. */
   boarding = false;
@@ -48,6 +49,7 @@ export class FlowJourneys implements ServiceCrowd {
 
   constructor(private readonly world: JourneyWorld, specs: readonly FlowGroupSpec[]) {
     const { simfile, members } = world;
+    this.tally = new TripTally(new Set(Object.values(simfile.services ?? {}).flatMap((line) => line.stops.map((stop) => stop.id))));
     for (const [id, line] of Object.entries(simfile.services ?? {}))
       this.lines.set(id, { index: new Map(line.stops.map((stop, i) => [stop.id, i])), travel: line.stops.map((stop) => stop.travel_ticks) });
     this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
@@ -129,11 +131,9 @@ export class FlowJourneys implements ServiceCrowd {
     }
   }
 
-  /** Members who set off this tick by mode, and vehicles parked by place and profile; trips reset as read. */
+  /** Members who finished a trip this tick by main mode, and vehicles parked by place and profile; trips reset as read. */
   takeTrips(): { trips: Record<string, number>; parked: Record<string, Record<string, number>> } {
-    const trips = { ...this.trips };
-    for (const key of Object.keys(this.trips)) delete this.trips[key];
-    return { trips, parked: Object.fromEntries(Object.entries(this.parkedAt).map(([place, row]) => [place, { ...row }])) };
+    return { trips: this.tally.take(), parked: Object.fromEntries(Object.entries(this.parkedAt).map(([place, row]) => [place, { ...row }])) };
   }
 
   private launch(journey: Journey, leg: FlowLeg): void {
@@ -233,6 +233,7 @@ export class FlowJourneys implements ServiceCrowd {
   private arrive(journey: Journey, place: string, tick: number, through: string[] | undefined, due: number): void {
     journey.hop = undefined;
     journey.place = place;
+    this.tally.arrive(journey, place);
     journey.agenda.arrive(place, tick * this.world.secondsPerTick, through);
     journey.due = due;
     this.follow(journey);
@@ -280,7 +281,7 @@ export class FlowJourneys implements ServiceCrowd {
       return;
     }
     journey.place = undefined;
-    this.count(journey, travel.mode ?? "walk");
+    this.tally.leg(journey, travel.mode ?? "walk");
     const ticks = Math.max(1, travel.ticks);
     const ride = travel.ride && !("blocked" in travel.ride) ? travel.ride : undefined;
     if (ride) {
@@ -313,14 +314,10 @@ export class FlowJourneys implements ServiceCrowd {
       return;
     }
     journey.place = undefined;
-    this.count(journey, trip.mode);
+    this.tally.leg(journey, trip.mode);
     journey.hop = { kind: "walk", to: input.to, legs: trip.legs, ...(through && { through }) };
     this.launch(journey, trip.legs[0]!);
     this.follow(journey);
-  }
-
-  private count(journey: Journey, mode: string): void {
-    this.trips[mode] = (this.trips[mode] ?? 0) + journey.members.length;
   }
 
   /** The tick this journey next needs, or none while a walk or a ride will wake it. */

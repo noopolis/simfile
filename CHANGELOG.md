@@ -19,8 +19,11 @@ file declares. Package releases follow their own numbers.
   `rest_capacity`.
 - Worlds with riding flow groups report each link's load under the profile on
   it, the riders who entered each link (`flows.byLink.<link>.entered`), the
-  trips groups set off by mode (`flows.trips`) and the vehicles parked by
-  place and profile (`crowd.parked`). Walk-only flow worlds keep their shape.
+  trips groups finished by main mode (`flows.trips`: walks to and from a
+  service stop count with the ride as one trip by the service's mode) and the
+  vehicles parked by place and profile (`crowd.parked`). Walk-only flow worlds
+  keep their shape. A riding cohort may start at a place its profile cannot
+  rest at: its vehicles stand at the rest place nearest it on foot.
 
 ### Conflict discs
 

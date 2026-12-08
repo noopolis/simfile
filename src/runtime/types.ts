@@ -122,7 +122,7 @@ export interface FlowSample {
   byCorridor: Record<string, number>;
   /** Active navigation links with load, capacity, and per-profile counts, sorted by link key. */
   byLink?: Record<string, LinkLoadSample>;
-  /** Flow-group members who set off on a trip this tick, by mode (worlds with riding profiles). */
+  /** Flow-group members who finished a trip this tick, by main mode (worlds with riding profiles). */
   trips?: Record<string, number>;
 }
 
