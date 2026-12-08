@@ -81,7 +81,7 @@ npm run example:composed -- --context <local-docker-context>
 ```
 
 It runs only after the composed capability probe is ready. Simfile pins the
-exact Spawnfile 0.1.17 43-command public contract and its executable identity.
+exact Spawnfile 0.1.55 43-command public contract and its executable identity.
 The runner then calls the public target resolver to prove that the explicit
 context is local before starting Simfile. Older, remote, default-selected, or
 contract-drifted installations stop before lifecycle mutation.

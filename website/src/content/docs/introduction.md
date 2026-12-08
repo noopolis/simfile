@@ -34,7 +34,7 @@ behind a fail-closed external compatibility gate:
 
 There is no public `simfile compose` command. `--local --ticks` is the finite
 world-kernel path. A linked `simfile run` is the separate composition
-entrypoint. Its Spawnfile 0.1.17 integration pins the exact public capability
+entrypoint. Its Spawnfile 0.1.55 integration pins the exact public capability
 contract, executable identity, and explicit local target context, then uses
 typed target/lifecycle reconciliation for recovery. Older or drifted releases
 stop before mutation. The [quickstart](/quickstart/) shows both the local path

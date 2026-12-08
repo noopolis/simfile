@@ -55,7 +55,7 @@ export const composedBootstrapCapsuleSchema = z.object({
     spawnfile_bin: absolutePath,
     spawnfile_cwd: absolutePath,
     spawnfile_executable_sha256: digest,
-    spawnfile_package_version: z.literal("0.1.17"),
+    spawnfile_package_version: z.literal("0.1.55"),
   }).strict(),
   run_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u),
   version: z.literal(COMPOSED_BOOTSTRAP_CAPSULE_VERSION),

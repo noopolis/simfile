@@ -22,7 +22,7 @@ npm run example:composed -- --context <local-docker-context>
 ```
 
 The runner uses the explicit `--mode lifecycle-replay-smoke` command mode plus
-a unique run ID and output. It pins the exact installed Spawnfile 0.1.17 public
+a unique run ID and output. It pins the exact installed Spawnfile 0.1.55 public
 contract and proves that the requested context is a local endpoint before
 starting the lifecycle. `simfile.composed-lifecycle-replay-smoke-receipt.v1`
 proves the lifecycle and exact replay only, reports live agent-action

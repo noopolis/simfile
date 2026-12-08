@@ -48,7 +48,7 @@ const capsule = {
     process_environment: { NOOPOLIS_RUN_ID: "run-bootstrap",
       SPAWNFILE_HOME: "/tmp/bootstrap/auth" },
     spawnfile_bin: "/tmp/install/spawnfile", spawnfile_cwd: "/tmp/project",
-    spawnfile_executable_sha256: sha("3"), spawnfile_package_version: "0.1.17" },
+    spawnfile_executable_sha256: sha("3"), spawnfile_package_version: "0.1.55" },
   run_id: "run-bootstrap", version: "simfile.composed-bootstrap-capsule.v2",
 } as const;
 const selected = { fingerprint: `sha256:${"4".repeat(32)}`,

@@ -110,7 +110,7 @@ npm run example:composed -- --context <local-docker-context>
 ```
 
 The alias creates a unique run/output with `--mode lifecycle-replay-smoke`,
-pins the exact installed Spawnfile 0.1.17 public contract, and proves the
+pins the exact installed Spawnfile 0.1.55 public contract, and proves the
 explicit context is a local endpoint before starting the lifecycle. The
 distinct `simfile.composed-lifecycle-replay-smoke-receipt.v1` requires the
 lifecycle and exact replay to pass while live agent-action evidence is

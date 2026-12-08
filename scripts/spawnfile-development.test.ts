@@ -154,13 +154,13 @@ test("capability probing rejects a structurally valid but unpinned JSON contract
         snapshot_version: "spawnfile.target-public-artifact-snapshot.v1",
       },
     },
-    implementation: { cli: "spawnfile", package: "spawnfile", version: "0.1.17" },
+    implementation: { cli: "spawnfile", package: "spawnfile", version: "0.1.55" },
     version: "spawnfile.capabilities.v1",
   };
   const calls: Array<readonly string[]> = [];
   await assert.rejects(probeSpawnfileCapabilities("/isolated/spawnfile", async (_bin, args) => {
     calls.push(args);
-    if (args.join(" ") === "--version") return successfulProbeResult("0.1.17\n");
+    if (args.join(" ") === "--version") return successfulProbeResult("0.1.55\n");
     if (args.join(" ") === "capabilities --json") {
       return successfulProbeResult(JSON.stringify(report));
     }

@@ -133,7 +133,7 @@ When the external lifecycle completes, `lifecycle-replay-smoke`
 emits `simfile.composed-lifecycle-replay-smoke-receipt.v1`. It proves a
 completed lifecycle and exact replay while declaring live agent-action
 evidence `not_evaluated`; it never produces the strict live simulation
-verdict. The development runner admits the exact Spawnfile 0.1.17 public
+verdict. The development runner admits the exact Spawnfile 0.1.55 public
 contract and proves the selected endpoint is local before starting the run.
 
 The output directory contains:

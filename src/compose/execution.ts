@@ -78,7 +78,7 @@ export const composedExecutionSchema = z.object({
     spawnfile_cwd: absolutePath,
     spawnfile_capability_contract_digest: digest.optional(),
     spawnfile_executable_sha256: digest,
-    spawnfile_package_version: z.literal("0.1.17").optional(),
+    spawnfile_package_version: z.literal("0.1.55").optional(),
     target_resolution: z.object({
       base_image: z.object({
         config_digest: digest,

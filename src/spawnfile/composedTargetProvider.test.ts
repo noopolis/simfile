@@ -58,7 +58,7 @@ const session = (root: string): ComposedJournalSession => {
       process_environment: { NOOPOLIS_RUN_ID: request.run_id,
         SPAWNFILE_HOME: path.join(root, "auth") },
       spawnfile_bin: "/tmp/install/spawnfile", spawnfile_cwd: "/tmp/project",
-      spawnfile_executable_sha256: sha("3"), spawnfile_package_version: "0.1.17" },
+      spawnfile_executable_sha256: sha("3"), spawnfile_package_version: "0.1.55" },
     run_id: request.run_id, version: "simfile.composed-bootstrap-capsule.v2",
   }, "2026-08-16T00:00:00.000Z");
   return { path: path.join(root, "journal.json"), assertCurrent: async () => undefined,

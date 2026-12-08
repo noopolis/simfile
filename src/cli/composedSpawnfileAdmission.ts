@@ -16,7 +16,7 @@ export interface AdmittedComposedSpawnfile {
   readonly capability_contract_digest: `sha256:${string}`;
   readonly context: BootstrapSpawnfileCliContext;
   readonly identity: BootstrapLocalExecutableIdentity;
-  readonly package_version: "0.1.17";
+  readonly package_version: "0.1.55";
   readonly process_environment: Readonly<Record<string, string>>;
 }
 
@@ -48,8 +48,8 @@ export const admitComposedSpawnfile = async (input: Readonly<{
     cwd: input.project_root, environment, identity, signal: input.signal,
   });
   assertSpawnfileCompositionCapabilities(capabilities);
-  if (capabilities.capabilities?.implementation.version !== "0.1.17") {
-    throw new TypeError("Simfile requires the exact Spawnfile 0.1.17 package contract");
+  if (capabilities.capabilities?.implementation.version !== "0.1.55") {
+    throw new TypeError("Simfile requires the exact Spawnfile 0.1.55 package contract");
   }
   return Object.freeze({
     capability_contract_digest: capabilities.capabilities.command_rows_digest,
@@ -61,7 +61,7 @@ export const admitComposedSpawnfile = async (input: Readonly<{
       timeoutMs: COMPOSED_SPAWNFILE_OPERATION_TIMEOUT_MS,
     }),
     identity,
-    package_version: "0.1.17" as const,
+    package_version: "0.1.55" as const,
     process_environment: Object.freeze(processEnvironment),
   });
 };
@@ -83,7 +83,7 @@ export const revalidateComposedSpawnfile = async (input: Readonly<{
     environment: input.context.env, identity, signal: input.signal });
   assertSpawnfileCompositionCapabilities(probe);
   if (probe.capabilities?.command_rows_digest !== input.capability_contract_digest
-    || probe.capabilities.implementation.version !== "0.1.17") {
+    || probe.capabilities.implementation.version !== "0.1.55") {
     throw new TypeError("Spawnfile package contract changed");
   }
 };

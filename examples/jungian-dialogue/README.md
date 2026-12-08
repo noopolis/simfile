@@ -26,7 +26,7 @@ Install the exact supported Spawnfile package into Simfile's ignored tool
 root, then check its public composed-lifecycle contract:
 
 ```bash
-npm run dev:spawnfile:setup -- --package spawnfile@0.1.17
+npm run dev:spawnfile:setup -- --package spawnfile@0.1.55
 npm run dev:spawnfile:check
 ```
 
@@ -35,7 +35,7 @@ instead of the registry coordinate:
 
 ```bash
 npm run dev:spawnfile:setup -- \
-  --artifact /absolute/path/spawnfile-0.1.17.tgz \
+  --artifact /absolute/path/spawnfile-0.1.55.tgz \
   --sha256 <lowercase-sha256>
 npm run dev:spawnfile:check
 ```
