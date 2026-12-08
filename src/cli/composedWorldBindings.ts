@@ -4,7 +4,8 @@ import { z } from "zod";
 
 import { canonicalComposedJson } from "../compose/json.js";
 
-const identifier = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
+// A compiled organization's canonical member id: the dotted slot path through nested teams.
+const memberId = z.string().regex(/^[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){0,7}$/u);
 const environment = z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/u);
 
 export interface ComposedWorldBindingInput {
@@ -27,7 +28,7 @@ export const createComposedWorldBindings = (input: Readonly<{
 }>): Readonly<{ artifact: Readonly<Record<string, unknown>>; bytes: string;
   digest: `sha256:${string}` }> => {
   const bindings = input.members.map((member) => {
-    const id = identifier.parse(member.id);
+    const id = memberId.parse(member.id);
     if (member.principal_id !== `agent:${id}`) {
       throw new TypeError("composed world member principal must be its canonical agent identity");
     }
