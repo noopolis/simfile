@@ -227,6 +227,15 @@ export function waiting(token: FootAccount): boolean {
   return stop !== undefined && stop < trip.totalSteps && trip.progressSteps >= stop - 1e-9;
 }
 
+/** Whether a walker gives way to one it is face to face with: by priority, then on a jammed broad way by a draw, else to the elder. */
+export function givesWay(token: FootAccount, other: FootAccount, tick: number, singleFile: boolean): boolean {
+  const epoch = Math.floor(tick / 4), mine = token.yieldPriority ?? 0, theirs = other.yieldPriority ?? 0;
+  return !!(!other.resting && other.actor && (mine !== theirs ? theirs > mine
+    : (!singleFile && (token.stuck ?? 0) > 3
+      ? seededHash(epoch, token.actor, 7) > seededHash(epoch, other.actor, 7)
+      : other.born < token.born || (other.born === token.born && other.actor < token.actor))));
+}
+
 /** Whether two walkers face the same way along their courses where they stand. */
 export const sameWay = (a: FootAccount, b: FootAccount): boolean => {
   const [ax, az] = heading(a), [bx, bz] = heading(b);

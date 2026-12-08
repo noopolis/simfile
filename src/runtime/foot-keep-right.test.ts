@@ -5,8 +5,8 @@ import { traceAtBothDetails } from "./foot-detail.test-helper.js";
 
 const spacing = 0.65;
 
-// A fast walker overtakes a slow one on a wide walkway, then steps back to its own right.
-function overtake() {
+// A fast walker overtakes a slow one on a wide walkway, with or without someone coming the other way.
+function overtake(oncoming: boolean) {
   const nodes: BodyPose[] = [
     [-12, 0, 0, 0],
     [-6, 0, 0, 0],
@@ -23,10 +23,11 @@ function overtake() {
     name: "keep-right",
     clock: { seed: "seed", tick: "1m" },
     places: { start: {}, middle: {}, end: {} },
-    presence: { fast: "start", slow: "middle" },
+    presence: { fast: "start", slow: "middle", ...(oncoming && { back: "end" }) },
     routes: {
       quick: { from: "start", to: "end", travel_ticks: 6, walk: { via: [[0, 0], [0.25, 1], [1, 2]] } },
-      stroll: { from: "middle", to: "end", travel_ticks: 30, walk: { via: [[0, 1], [1, 2]] } }
+      stroll: { from: "middle", to: "end", travel_ticks: 30, walk: { via: [[0, 1], [1, 2]] } },
+      home: { from: "end", to: "start", travel_ticks: 8, walk: { via: [[0, 2], [0.75, 1], [1, 0]] } }
     },
     navigation: { nodes, links, foot_spacing: spacing },
     rules: {
@@ -35,19 +36,22 @@ function overtake() {
         when: { event: "clock.sync" },
         do: [
           { action: "move", route: "quick", agent: "fast", to: "end" },
-          { action: "move", route: "stroll", agent: "slow", to: "end" }
+          { action: "move", route: "stroll", agent: "slow", to: "end" },
+          ...(oncoming ? [{ action: "move", route: "home", agent: "back", to: "start" }] : [])
         ]
       }
     }
   };
 }
 
-test("a walker who stepped out to overtake goes back to its own right once past", () => {
-  const trace = traceAtBothDetails(JSON.stringify(overtake()), { runId: "keep-right", seed: "s", ticks: 40 });
-  const lane = (agent: string) => trace.samples.flatMap((s) => s.transit.filter((a) => a.agent === agent).flatMap((a) => a.trail ?? []));
-  const own = lane("slow").find((p) => p[0] > -5 && p[0] < 0)![2];
-  const fast = lane("fast").filter((p) => p[0] > -11);
-  assert.ok(fast.some((p) => Math.abs(p[2] - own) > 0.3), "the fast walker steps out to pass");
-  const past = fast.filter((p) => p[0] >= 0);
-  assert.ok(past.length > 0 && past.every((p) => Math.abs(p[2] - own) < 1e-6), "once past it walks its own lane again: " + JSON.stringify(past));
-});
+// Where people walk both ways, the overtaker goes back to its own lane; a crowd all going one way uses the full width.
+for (const oncoming of [true, false])
+  test(`an overtaking walker ${oncoming ? "returns to its own lane once past when someone comes the other way" : "keeps its line on a one-way walkway"}`, () => {
+    const trace = traceAtBothDetails(JSON.stringify(overtake(oncoming)), { runId: "keep-right", seed: "s", ticks: 40 });
+    const lane = (agent: string) => trace.samples.flatMap((s) => s.transit.filter((a) => a.agent === agent).flatMap((a) => a.trail ?? []));
+    const fast = lane("fast").filter((p) => p[0] > -11), own = fast[0]![2];
+    assert.ok(fast.some((p) => Math.abs(p[2] - own) > 0.3), "the fast walker steps out to pass");
+    const past = fast.filter((p) => p[0] >= 1 && p[0] < 10);
+    assert.ok(past.length > 0, "the fast walker gets past");
+    assert.equal(past.every((p) => Math.abs(p[2] - own) < 1e-6), oncoming, "lane once past: " + JSON.stringify(past));
+  });

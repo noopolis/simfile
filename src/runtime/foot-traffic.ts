@@ -4,7 +4,8 @@ import { footSweep } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
 import { WalkableGround } from "./foot-ground.js";
-import { backOff, footStride, resolveJams, sameWay, startRetreat, stepAside, waiting } from "./foot-jams.js";
+import { passingLanes, twoWayWalkers } from "./foot-flows.js";
+import { backOff, footStride, givesWay, resolveJams, startRetreat, stepAside } from "./foot-jams.js";
 import { seededHash, seededUnit } from "./seeded-random.js";
 import { steerFoot } from "./foot-steering.js";
 import { EmptySpace, FootSpace } from "./foot-space.js";
@@ -28,6 +29,7 @@ export class FootTraffic {
   private fixed?: FootSpace;
   private slices: Slice[] = [];
   private coarse: Walker[] = [];
+  private twoWay = new Map<FootAccount, boolean>();
   private readonly empty: Slice = { space: new EmptySpace(), gates: new Map() };
   private tick = -1;
   // Walker-ticks simulated in full and in coarse detail so far, and coarse ticks replayed for mid-tick bodies.
@@ -171,6 +173,7 @@ export class FootTraffic {
       if (w.coarse) w.start = { diameter: w.token.diameter, here: w.token.here };
     }
     this.coarse = movers.filter((w) => w.coarse);
+    this.twoWay = twoWayWalkers(movers, 8 * this.maximum, 2 * this.maximum);
     this.stepSlices(movers, false);
     for (const w of movers) {
       const t = w.token;
@@ -308,26 +311,29 @@ export class FootTraffic {
     let next = Math.min(limit, before + end - time);
     if (limit - next <= eps) next = limit;
     w.token.yieldsTo = undefined;
-    // Keep right: a walker who stepped out to pass someone goes back to its own lane once that is free.
-    if (next > before && !w.coarse && w.token.side !== 1 && this.allowed(w, before, next, slice, start, false, 1)) w.token.side = 1;
+    const twoWay = this.twoWay.has(w.token), ahead = Math.min(limit, before + 3 * (next - before));
+    // Keep right: where people walk both ways, a walker who stepped out to pass goes back to its own lane once that is free.
+    if (this.twoWay.get(w.token) && next > before && !w.coarse && w.token.side !== 1 && this.allowed(w, before, next, slice, start, false, 1)) w.token.side = 1;
     if (next > before && !w.coarse && !this.allowed(w, before, next, slice, start, true)) {
-      const wanted = next, original = w.token.side, contact = w.token.yieldsTo as FootAccount | undefined;
-      let best = before, side = original;
-      // A person can pass on either side of an occupied spot on a broad link, but gets round someone
-      // coming the other way, or queues behind someone waiting, on its own right: never through the
-      // oncoming lane. All alternatives coincide on a single-file section and at exact destinations.
-      const lanes = contact && "actor" in contact && (!sameWay(w.token, contact) || waiting(contact)) ? [1, 1.85] : [1, 0, -1, 1.85, -1.85];
+      const wanted = next,
+        original = w.token.side;
+      let best = before,
+        side = original;
+      // A person can pass on either side of an occupied spot on a broad link.
+      // All alternatives coincide on a single-file section and at exact destinations.
+      const lanes = passingLanes(w.token, w.token.yieldsTo, twoWay);
       const shift = (w.token.stuck ?? 0) >= 3 ? seededHash(this.tick, w.token.actor, Math.floor(time)) % lanes.length : 0;
       const alternatives = w.token.yieldsTo ? [original, ...lanes.slice(shift), ...lanes.slice(0, shift)] : [original];
       for (const lane of new Set(alternatives)) {
-        // Pull out of its own side only where the lane stays clear for a few strides ahead.
-        if (lane < 1 && !this.allowed(w, before, Math.min(limit, before + 3 * (wanted - before)), slice, start, false, lane)) continue;
+        // Where people walk both ways, pull out of its own side only where the lane stays clear for a few strides ahead.
+        if (twoWay && lane < 1 && !this.allowed(w, before, ahead, slice, start, false, lane)) continue;
         if (lane !== original && this.allowed(w, before, wanted, slice, start, false, lane)) {
           best = wanted;
           side = lane;
           break;
         }
-        let lo = best, hi = wanted;
+        let lo = best,
+          hi = wanted;
         if (lo > before && !this.allowed(w, before, lo, slice, start, false, lane)) continue;
         for (let i = 0; i < 7; i++) {
           const mid = (lo + hi) / 2;
@@ -347,12 +353,7 @@ export class FootTraffic {
     if (next <= before + eps && (w.token.yieldsTo || w.token.clearFor)) {
       const other = (w.token.yieldsTo ?? w.token.clearFor) as FootAccount | undefined;
       if (other?.here && Math.hypot(start[0] - other.here[0], start[1] - other.here[1], start[2] - other.here[2]) < w.token.diameter * 2.5) {
-        const epoch = Math.floor(this.tick / 4), onSingleFile = w.lane.gates.some((g) => !g.exclusive);
-        const myPrio = w.token.yieldPriority ?? 0, otherPrio = other.yieldPriority ?? 0;
-        const yielding = !!(!other.resting && other.actor && (myPrio !== otherPrio ? otherPrio > myPrio
-          : (!onSingleFile && (w.token.stuck ?? 0) > 3
-            ? seededHash(epoch, w.token.actor, 7) > seededHash(epoch, other.actor, 7)
-            : other.born < w.token.born || (other.born === w.token.born && other.actor < w.token.actor))));
+        const yielding = givesWay(w.token, other, this.tick, w.lane.gates.some((g) => !g.exclusive));
         const avoid = steerFoot(w.lane, before / w.trip.totalSteps, limit / w.trip.totalSteps, 2 / w.trip.totalSteps,
           start, other.here, w.token.diameter, yielding, w.token, slice.space, seededUnit(this.tick, w.token.actor, 17));
         if (avoid && (!slice.canStand || slice.canStand(avoid.at, w.lane.size(avoid.p)))
