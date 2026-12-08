@@ -14,6 +14,9 @@ file declares. Package releases follow their own numbers.
 - A disc with `alternate: <ticks>` is a narrow passage. Its two ways take
   turns: one walks in while the other waits, then the passage empties and the
   turn passes, after at most twice `alternate` ticks.
+- Walkers keep right where someone comes the other way, and queue behind
+  waiting walkers on their own side. A crowd all going one way still uses the
+  full width of the walkway.
 
 0.2 names the language as it now is, and gives every permission one place.
 Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads

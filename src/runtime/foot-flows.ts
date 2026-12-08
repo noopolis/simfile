@@ -41,8 +41,9 @@ export function twoWayWalkers(walkers: readonly Walker[], reach: number, fade: n
 }
 
 /**
- * The lanes a blocked walker may try. Where people walk both ways it gets round someone coming the other way,
- * or queues behind someone waiting, on its own right: never through the oncoming lane. Elsewhere it passes on either side.
+ * The lanes a blocked walker may try. It queues behind someone waiting on its own right, and where people walk both
+ * ways it gets round someone coming the other way on its own right too: never through the oncoming lane. Otherwise
+ * it passes on either side.
  */
 export function passingLanes(token: FootAccount, contact: object | undefined, twoWay: boolean): number[] {
   if (!contact || !("actor" in contact)) return allLanes;

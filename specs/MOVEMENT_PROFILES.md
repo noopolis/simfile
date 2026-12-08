@@ -196,6 +196,15 @@ nobody more of its way is coming, the turn starts emptying: everyone outside
 waits, and those inside finish. The turn passes to the waiting way once the
 disc has emptied, or after another `alternate` ticks, so neither way starves.
 
+Walkers keep right in two-way flow. A walker meets an opposing flow when
+someone heading the other way is within eight walker widths. Such a walker that
+stepped out to pass goes back to its own lane once that is free, except within
+two walker widths of the ends of the stretch it walks, where walkers merge. When
+blocked, it gets round someone coming the other way on its own side, never
+through the oncoming lane. A crowd all going one way uses the full width. Any
+walker blocked by someone waiting, at a light, a disc or a queue, queues behind
+them on its own side.
+
 ## 4a. Place Resting Capacity and Mid-Trip Profile Switching
 
 - **Place resting capacity (`places.<id>.rest_capacity`)**: a place may limit

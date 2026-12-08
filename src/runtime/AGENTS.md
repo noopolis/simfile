@@ -33,6 +33,13 @@ claims and steps to the nearest reachable spot clear of its partners' paths,
 or backs along its own course, until nobody waits on it or twelve ticks pass.
 A walker backing off asks only those behind it going its own way to back off
 too, never one coming the other way.
+`foot-flows.ts` finds who meets an opposing flow each tick: someone heading the
+other way within eight walker widths. Those walkers keep right: one that
+stepped out to pass goes back to its own lane, and a blocked one gets round an
+oncoming walker on its own side. A crowd all going one way uses the full width,
+and nobody is pulled back into their lane within two walker widths of a
+stretch's ends, so walkers merge at hubs. Any walker queues behind a waiting
+one on its own side.
 With no spot free, the one that backs off is the first with room behind it: a
 walker where its walk begins has none.
 Spots come only from walkable ground (`foot-ground.ts`): the centre lines and
