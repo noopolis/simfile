@@ -13,6 +13,7 @@ import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, 
 import { overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
 import { advanceBodiesJs } from "./clearance-step-js.js";
+import { applyConflictYield, yieldCoarseCrowd } from "./conflict-yield.js";
 import {
   applySharedNodeYielding, fromStallCourse,
   type Forecast, type YieldBodyView
@@ -194,6 +195,7 @@ export class ClearanceWorld {
     this.coarseMovement = enterCoarseClearance(this.navigation, this.coarseMovement, this.walks, this.bodies as Map<string, CoarseBodyView>, this.exiting as Set<CoarseJourneyView>, this.services, tick, transit, (w) => this.unregisterWalk(w));
   }
   advanceCoarse(tick: number, transit: Map<string, TransitState>, simTime?: number): void {
+    if (this.hasProfiles && this.navigation && this.coarseMovement) yieldCoarseCrowd(this.navigation, this.coarseMovement, this.activeBodyViews(), tick, transit);
     this.coarseMovement?.advance(tick, transit, (w) => this.unregisterWalk(w));
     advanceCoarseBodies(this.bodies as Map<string, CoarseBodyView>, this.exiting as Set<CoarseJourneyView>, this.navigation, tick, transit);
     if (!this.services) return;
@@ -255,8 +257,6 @@ export class ClearanceWorld {
     return this.bodies.get(id)?.at;
   }
 
-  // Reserve swept space for one slice at a time. Each later mover sees the space
-  // occupied at the start plus everything already traversed in this slice.
   advance(tick: number, transit: Map<string, TransitState>, simTime?: number, presence?: Readonly<Record<string, string>>): void {
     const feet = this.navigation?.feet, crowd = this.navigation?.crowdDetail;
     if (this.navigation?.hasOpenings) {
@@ -264,7 +264,16 @@ export class ClearanceWorld {
       this.services?.syncOpenings(tick);
     }
     if (this.hasProfiles && this.navigation) {
-      applySharedNodeYielding(this.navigation, this.walks, this.activeBodyViews(), transit);
+      const bodyViews = this.activeBodyViews();
+      applySharedNodeYielding(this.navigation, this.walks, bodyViews, transit);
+      applyConflictYield(
+        this.navigation,
+        [...this.walks.keys()].map((walk) => ({
+          at: walk.pose.at, priority: walk.profile?.yieldPriority ?? 0, trip: walk.trip,
+          skip: walk.done || walk.isCoarse
+        })),
+        bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })),
+      );
     }
     this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {

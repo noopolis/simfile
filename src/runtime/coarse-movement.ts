@@ -1,5 +1,6 @@
 import { poseOnCourse } from "../kernel/course.js";
-import type { NavigationGates } from "../schema/movement.js";
+import type { BodyPose, NavigationGates } from "../schema/movement.js";
+import type { GuidedTrip } from "./navigation-trip.js";
 import { FootJourney, footSlices } from "./foot-journey.js";
 import { refreshNavigation } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -360,9 +361,40 @@ export class CoarseMovement {
     }
   }
 
-  /** Releases all coarse tracking queues (used on `coarse -> full` handoff after syncing progress). */
+  yieldFeet(): { at: BodyPose; priority: number; trip: GuidedTrip; skip: boolean }[] {
+    const out: { at: BodyPose; priority: number; trip: GuidedTrip; skip: boolean }[] = [];
+    for (const state of this.states.values()) {
+      if (state.done || state.linkIndex + 1 >= state.via.length) continue;
+      const u = state.via[state.linkIndex]![1], v = state.via[state.linkIndex + 1]![1];
+      const a = this.world.nodes[u], b = this.world.nodes[v];
+      if (!a || !b) continue;
+      const p0 = state.via[state.linkIndex]![0], p1 = state.via[state.linkIndex + 1]![0];
+      const frac = state.walk.trip.progressSteps / Math.max(1, state.walk.trip.totalSteps);
+      const f = Math.min(1, Math.max(0, (frac - p0) / Math.max(EPS, p1 - p0)));
+      out.push({
+        at: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, b[3] ?? 0],
+        priority: state.walk.profile?.yieldPriority ?? 0, trip: state.walk.trip, skip: false,
+      });
+    }
+    return out;
+  }
+
+  deferYielded(tick: number, transit: Map<string, TransitState>): void {
+    for (const state of this.states.values()) {
+      if (state.done || state.blocked) continue;
+      const stop = state.walk.trip.yieldStopAt;
+      if (stop === undefined || state.walk.trip.progressSteps + EPS < stop) continue;
+      state.walk.trip.progressSteps = Math.min(state.walk.trip.progressSteps, stop);
+      const p0 = state.via[state.linkIndex]?.[0] ?? 0, p1 = state.via[state.linkIndex + 1]?.[0] ?? 1;
+      const frac = state.walk.trip.progressSteps / Math.max(1, state.walk.trip.totalSteps);
+      const f = Math.min(0.999, Math.max(0, (frac - p0) / Math.max(EPS, p1 - p0)));
+      state.exitTime = tick + 1; state.enterTime = tick - f / (1 - f);
+      this.bucketInsert(tick + 1, state);
+      this.updateTransit(state, transit, tick);
+    }
+  }
+
   clear(): void {
-    this.states.clear(); this.byActor.clear(); this.exitQueue.clear();
-    this.blockedWalks.clear(); this.linkLoad.clear(); this.actorsOnLink.clear(); this.arrivedAtTick.clear();
+    this.states.clear(); this.byActor.clear(); this.exitQueue.clear(); this.blockedWalks.clear(); this.linkLoad.clear(); this.actorsOnLink.clear(); this.arrivedAtTick.clear();
   }
 }

@@ -207,6 +207,13 @@ const lowerNavigation = (out: Json, graph: MapGraph, headings: readonly number[]
       }
     });
   }
+  if (Array.isArray(navigation.conflicts)) {
+    navigation.conflicts.forEach((conflict, i) => {
+      if (isRecord(conflict) && conflict.node !== undefined) {
+        conflict.node = point(conflict.node, ["navigation", "conflicts", i, "node"]);
+      }
+    });
+  }
   out.navigation = {
     nodes: graph.positions.map((at, node) => [...at, headings[node]!]),
     links: graph.links,

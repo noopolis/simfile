@@ -5,6 +5,13 @@ file declares. Package releases follow their own numbers.
 
 ## Simfile 0.2
 
+### Conflict discs
+
+- `navigation.conflicts` is an optional list of `{ node, radius, approach }`.
+  A mover already inside the disc finishes. Other movers within `approach`
+  metres wait. When the disc is empty, the higher `yield_priority` enters.
+  `approach` defaults to four times `radius`. 0.1 files reject the key.
+
 0.2 names the language as it now is, and gives every permission one place.
 Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads
 it, and an existing 0.1 trace world runs to the same bytes as before (dynamics

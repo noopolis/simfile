@@ -83,4 +83,39 @@ describe("group flows", () => {
     assert.ok(heap < 256 * 1024 * 1024, `500k heap grew ${heap} bytes`);
     console.log(`group-flows ms/step pilot50k=${pilot.toFixed(3)} amsterdam100k=${city.toFixed(3)} node500k=${wide.toFixed(3)} heapDelta=${heap}`);
   });
+
+  it("holds a crowd at a closed node until it opens", () => {
+    const nodes: FlowNode[] = [{ x: 0, z: 0 }, { x: 4, z: 0 }, { x: 8, z: 0 }];
+    const links = [
+      linkBetween(nodes[0]!, nodes[1]!, 0, 1, 0.8, "0>1"),
+      linkBetween(nodes[1]!, nodes[2]!, 1, 2, 0.8, "1>2"),
+    ];
+    const flows = new GroupFlows({
+      nodes, links,
+      packets: [{ id: "cross", count: 4, route: [0, 1, 2], speed: 3, spacing: 0.8 }],
+      closed: (node, tick) => node === 1 && tick < 3,
+    });
+    for (let tick = 0; tick < 3; tick += 1) {
+      const got = flows.step(tick);
+      assert.equal(got.loads["1>2"] ?? 0, 0, `entered on red at ${tick}`);
+    }
+    flows.step(3);
+    assert.ok((flows.step(4).loads["1>2"] ?? 0) > 0, "still held after green");
+  });
+
+  it("waits before the short stub into a closed node", () => {
+    const nodes: FlowNode[] = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 12, z: 0 }, { x: 22, z: 0 }];
+    const links = [0, 1, 2].map((from) => linkBetween(nodes[from]!, nodes[from + 1]!, from, from + 1, 0.8, `${from}>${from + 1}`));
+    const flows = new GroupFlows({
+      nodes, links,
+      packets: [{ id: "kerb", count: 6, route: [0, 1, 2, 3], speed: 6, spacing: 0.8 }],
+      closed: (node, tick) => node === 2 && tick < 4,
+    });
+    for (let tick = 0; tick < 4; tick += 1) {
+      const got = flows.step(tick);
+      assert.equal(got.loads["1>2"] ?? 0, 0, `on the stub at ${tick}`);
+    }
+    flows.step(4);
+    assert.ok((flows.step(5).loads["2>3"] ?? 0) > 0, "did not cross once open");
+  });
 });
