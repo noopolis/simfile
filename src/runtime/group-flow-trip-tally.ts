@@ -1,5 +1,6 @@
-// Trips flow groups finish, by main mode: a trip runs from one place to the next that is not a service stop,
-// so the walks to and from a stop and the ride between count once, as the service's mode. A trip by a profile
+// Trips flow groups finish, by main mode: a trip runs from one place to the next that is not a service stop
+// (a stop of a line, or the end of a route ridden on one), so the walks to and from a stop and the ride
+// between count once, as the service's mode. A trip by a profile
 // counts as that profile; a trip on foot alone counts as a walk.
 
 /** The trip a journey is on: the main mode it has used so far. */
@@ -9,7 +10,7 @@ export class TripTally {
   private readonly done: Record<string, number> = {};
   private readonly stops: ReadonlySet<string>;
 
-  /** `stops` are the service stop places, where a trip changes legs rather than ends. */
+  /** `stops` are the places where a trip changes legs rather than ends. */
   constructor(stops: ReadonlySet<string>) { this.stops = stops; }
 
   /** A leg starts by `mode`; the first mode other than walking is the trip's. */

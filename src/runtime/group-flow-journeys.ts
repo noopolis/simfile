@@ -49,7 +49,8 @@ export class FlowJourneys implements ServiceCrowd {
 
   constructor(private readonly world: JourneyWorld, specs: readonly FlowGroupSpec[]) {
     const { simfile, members } = world;
-    this.tally = new TripTally(new Set(Object.values(simfile.services ?? {}).flatMap((line) => line.stops.map((stop) => stop.id))));
+    this.tally = new TripTally(new Set([...Object.values(simfile.services ?? {}).flatMap((line) => line.stops.map((stop) => stop.id)),
+      ...Object.values(simfile.routes).flatMap((route) => route.ride ? [route.from, route.to] : [])]));
     for (const [id, line] of Object.entries(simfile.services ?? {}))
       this.lines.set(id, { index: new Map(line.stops.map((stop, i) => [stop.id, i])), travel: line.stops.map((stop) => stop.travel_ticks) });
     this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
