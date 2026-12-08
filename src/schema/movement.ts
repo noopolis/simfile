@@ -119,8 +119,21 @@ export const navigationSchema = z.object({
   // "everyone" writes them. It never changes what happens in the run.
   trip_detail: z.enum(["crowd", "everyone"]).optional(),
   changes: z.array(navigationChangeSchema).optional(),
-  openings: z.array(navigationOpeningSchema).optional()
+  openings: z.array(navigationOpeningSchema).optional(),
+  // A disc every profile shares. Whoever is inside keeps going. Anyone else
+  // inside `approach` metres waits until the disc is empty, then the higher
+  // yield_priority enters. Used for crossings. Not a vehicle kind.
+  conflicts: z.array(z.object({
+    node: node,
+    radius: size,
+    approach: size.optional()
+  }).strict()).optional()
 }).strict().superRefine((navigation, context) => {
+  navigation.conflicts?.forEach((conflict, index) => {
+    if (conflict.node >= navigation.nodes.length) {
+      context.addIssue({ code: "custom", message: "conflict node is outside the network", path: ["conflicts", index, "node"] });
+    }
+  });
   if (navigation.outings && navigation.flow_groups !== true) {
     context.addIssue({ code: "custom", message: "outings need flow_groups: true", path: ["outings"] });
   }
