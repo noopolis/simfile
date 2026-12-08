@@ -3,6 +3,7 @@
 import type { BodyPose } from "../schema/movement.js";
 import type { GuidedTrip } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
+import type { TransitState } from "./types.js";
 
 interface ConflictMover {
   at: BodyPose;
@@ -17,6 +18,19 @@ const hold = (trip: GuidedTrip): void => {
   const step = trip.progressSteps;
   if (trip.yieldStopAt === undefined || step < trip.yieldStopAt) trip.yieldStopAt = step;
 };
+
+export function yieldCoarseCrowd(
+  world: NavigationWorld,
+  coarse: { yieldFeet(): { at: BodyPose; priority: number; trip: GuidedTrip; skip: boolean }[]; deferYielded(tick: number, transit: Map<string, TransitState>): void },
+  bodies: readonly { at: BodyPose; yieldPriority: number; trip: GuidedTrip }[],
+  tick: number,
+  transit: Map<string, TransitState>,
+): void {
+  const feet = coarse.yieldFeet();
+  for (const foot of feet) delete foot.trip.yieldStopAt;
+  applyConflictYield(world, feet, bodies.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })));
+  coarse.deferYielded(tick, transit);
+}
 
 export function applyConflictYield(
   world: NavigationWorld,
