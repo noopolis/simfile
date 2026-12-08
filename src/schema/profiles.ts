@@ -33,7 +33,13 @@ export const simfileMovementProfileSchema = z.object({
   altitude: altitudeBandSchema.optional(),
   switch_to: uniqueIdentifiers("switch_to").optional(),
   /** Cohort members on this profile travel as counted flow groups over the profile's classed links (needs `navigation.flow_groups`). */
-  flow_groups: z.boolean().optional()
+  flow_groups: z.boolean().optional(),
+  /**
+   * How flow groups on this profile weigh a link when they choose a ride: a metre of a link carrying one of
+   * these classes costs this many metres (the lowest listed class of the link wins; unlisted links cost 1).
+   * Travel time still follows the real length. Needs `flow_groups`.
+   */
+  class_costs: z.record(simfileIdentifierSchema, finite.min(0.1).max(100)).optional()
 }).strict();
 
 export const simfileMovementProfilesSchema = z.record(simfileIdentifierSchema, simfileMovementProfileSchema);

@@ -1,5 +1,5 @@
 // The networks flow groups ride on a movement profile: the profile's classed links, the timed gates
-// that hold its classes, and the shortest rides over them by link length.
+// that hold its classes, and the cheapest rides over them by link length weighted by the profile's class_costs.
 
 import type { Simfile } from "../schema/model.js";
 import { GroupFlows, linkBetween, type FlowLink, type FlowNode } from "./group-flows.js";
@@ -17,7 +17,7 @@ export interface ProfileNetwork {
   readonly speed: number;
   /** Whether a ridden link starts or ends at this node. */
   has(node: number): boolean;
-  /** The shortest ride between two nodes, by length. */
+  /** The cheapest ride between two nodes, by length weighted by the profile's class costs; `metres` is its real length. */
   ride(from: number, to: number): Route | undefined;
 }
 
@@ -85,15 +85,23 @@ export const profileNetworks = (simfile: Simfile, ids: Iterable<string>, nodes: 
     if (!spec?.flow_groups || !spec.classes?.length) continue;
     const classes = new Set(spec.classes);
     const rides = (linkClasses: readonly string[] | undefined): boolean => !!linkClasses && linkClasses.some((cls) => classes.has(cls));
+    const costs = spec.class_costs ?? {};
+    const cost = (linkClasses: readonly string[]): number => {
+      const listed = linkClasses.flatMap((cls) => costs[cls] ?? []);
+      return listed.length ? Math.min(...listed) : 1;
+    };
     const links: FlowLink[] = [], adj: Edge[][] = nodes.map(() => []), touched = new Uint8Array(nodes.length);
+    const metresOf = new Map<string, number>();
     for (const link of nav.links) {
-      if (!rides(linkSpecClasses(link))) continue;
+      const linkClasses = linkSpecClasses(link);
+      if (!linkClasses || !rides(linkClasses)) continue;
       const [from, to] = link;
       const a = nodes[from], b = nodes[to];
       if (!a || !b) continue;
       const flow = linkBetween(a, b, from, to, Math.max(spacing, spec.size?.[0] ?? spacing), typeof link[2] === "string" ? link[2] : `${from}>${to}`);
       links.push(flow);
-      adj[from]!.push({ to, length: flow.length });
+      adj[from]!.push({ to, length: flow.length * cost(linkClasses) });
+      metresOf.set(`${from}>${to}`, Math.min(metresOf.get(`${from}>${to}`) ?? Infinity, flow.length));
       touched[from] = 1;
       touched[to] = 1;
     }
@@ -107,7 +115,10 @@ export const profileNetworks = (simfile: Simfile, ids: Iterable<string>, nodes: 
         const key = `${from}>${to}`;
         if (cache.has(key)) return cache.get(key);
         const found = from === to ? undefined : shortestBy(adj, from, (node) => node === to);
-        const route = found ? { route: pathTo(found.prev, from, to), metres: found.dist[to]! } : undefined;
+        const path = found ? pathTo(found.prev, from, to) : [];
+        let metres = 0;
+        for (let i = 0; i + 1 < path.length; i += 1) metres += metresOf.get(`${path[i]}>${path[i + 1]}`) ?? 0;
+        const route = found ? { route: path, metres } : undefined;
         cache.set(key, route);
         return route;
       }

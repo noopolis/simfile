@@ -18,6 +18,7 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
   for (const [profileId, spec] of Object.entries(profiles)) {
     if (spec.flow_groups === true && simfile.navigation?.flow_groups !== true) throw new Error(`movement profile ${profileId} flow_groups needs navigation.flow_groups: true`);
     if (spec.flow_groups === true && !spec.classes?.length) throw new Error(`movement profile ${profileId} flow_groups needs classes to ride`);
+    if (spec.class_costs && spec.flow_groups !== true) throw new Error(`movement profile ${profileId} class_costs needs flow_groups: true`);
     for (const target of spec.switch_to ?? []) {
       if (target === profileId) throw new Error(`movement profile ${profileId} switch_to cannot name itself`);
       checkProfileRef(target, `movement profile ${profileId} switch_to`);

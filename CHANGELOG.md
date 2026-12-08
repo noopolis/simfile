@@ -11,7 +11,10 @@ file declares. Package releases follow their own numbers.
   own profile is `<id>` travel as counted flow groups (it needs
   `navigation.flow_groups: true` and `classes`). Its groups ride only links
   whose classes the profile holds, at the profile's speed, by the shortest
-  length; they wait at every opening that applies to those classes. A ride
+  length; `class_costs` weighs that length by link class (a metre of a link
+  with a listed class costs that many metres, the lowest listed class wins)
+  so riders take a longer way to keep to the links they prefer, timed by its
+  real length; they wait at every opening that applies to those classes. A ride
   ends at the goal when the profile may rest there, else at the rest place
   nearest the goal on foot, and the group walks on; its vehicles stay parked
   there until it walks back to them. When its vehicles cannot make a trip the

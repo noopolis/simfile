@@ -124,7 +124,8 @@ the equivalence and opt-in scaling tests.
   ids. `group-flow-world.ts` builds the links, observers and journeys. Nothing
   there reads a camera. A cohort whose own profile sets `flow_groups` rides:
   `group-flow-profiles.ts` builds that profile's classed links, the openings
-  that hold its classes and shortest rides by length; `group-flow-rides.ts`
+  that hold its classes and cheapest rides by length weighed by its
+  `class_costs`; `group-flow-rides.ts`
   plans walk to the parked vehicles, ride, park at the rest place nearest the
   goal on foot and walk on; `group-flow-sample.ts` splits link loads by
   profile and adds riders' link entries, trips by mode and parked vehicles;
