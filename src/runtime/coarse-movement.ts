@@ -384,15 +384,17 @@ export class CoarseMovement {
       if (state.done || state.blocked) continue;
       const stop = state.walk.trip.yieldStopAt;
       if (stop === undefined || state.walk.trip.progressSteps + EPS < stop) continue;
-      state.exitTime = tick + 1;
+      state.walk.trip.progressSteps = Math.min(state.walk.trip.progressSteps, stop);
+      const p0 = state.via[state.linkIndex]?.[0] ?? 0, p1 = state.via[state.linkIndex + 1]?.[0] ?? 1;
+      const frac = state.walk.trip.progressSteps / Math.max(1, state.walk.trip.totalSteps);
+      const f = Math.min(0.999, Math.max(0, (frac - p0) / Math.max(EPS, p1 - p0)));
+      state.exitTime = tick + 1; state.enterTime = tick - f / (1 - f);
       this.bucketInsert(tick + 1, state);
       this.updateTransit(state, transit, tick);
     }
   }
 
-  /** Releases all coarse tracking queues (used on `coarse -> full` handoff after syncing progress). */
   clear(): void {
-    this.states.clear(); this.byActor.clear(); this.exitQueue.clear();
-    this.blockedWalks.clear(); this.linkLoad.clear(); this.actorsOnLink.clear(); this.arrivedAtTick.clear();
+    this.states.clear(); this.byActor.clear(); this.exitQueue.clear(); this.blockedWalks.clear(); this.linkLoad.clear(); this.actorsOnLink.clear(); this.arrivedAtTick.clear();
   }
 }
