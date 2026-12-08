@@ -59,4 +59,20 @@ describe("conflict discs", () => {
     const tugTick = (tug.payload as { tick: number }).tick;
     assert.ok(tugTick < pedTick, `tug ${tugTick} clears before walker ${pedTick}`);
   });
+
+  it("does not hold a mover that has already left the disc behind", () => {
+    // The walker starts just past the crossing, inside the approach ring, and walks away from it.
+    const leaving = world
+      .replace("  south: { at: s, classes: [apron] }", "  south: { at: s, classes: [apron] }\n  past: { at: p, classes: [apron] }")
+      .replace("    x: [0, 0]", "    x: [0, 0]\n    p: [0, 3]")
+      .replace('"n - x - s"', '"n - x - p - s"')
+      .replace("presence: { ped: north,", "presence: { ped: past,");
+    const arrival = (source: string): number => {
+      const trace = runSimfileTrace(parseSimfileSource(source).simfile, { runId: "cfl", seed: "cfl-1", ticks: 20 });
+      const ped = trace.events.find((e) => e.kind === "presence.arrived" && e.actor === "ped" && e.target === "south");
+      assert.ok(ped);
+      return (ped.payload as { tick: number }).tick;
+    };
+    assert.equal(arrival(leaving), arrival(leaving.replace(/\n    - \{ node: x[^\n]*/, "").replace("navigation:\n  conflicts:", "")));
+  });
 });

@@ -1,6 +1,7 @@
 // Holds movers short of a declared conflict disc until it is clear.
 // The mover already inside finishes. Among those waiting, higher yield_priority goes first.
-import { poseOnCourse } from "../kernel/course.js";
+// A mover whose course no longer runs into the disc has nothing to wait for and holds nobody.
+import { fromStation, poseOnCourse, upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import type { GuidedTrip } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -14,6 +15,25 @@ interface ConflictMover {
 }
 
 const xz = (at: BodyPose, node: BodyPose): number => Math.hypot(at[0] - node[0], at[2] - node[2]);
+
+const toSegment = (a: BodyPose, b: BodyPose, p: BodyPose): number => {
+  const dx = b[0] - a[0], dz = b[2] - a[2], length = dx * dx + dz * dz;
+  const t = length ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[2] - a[2]) * dz) / length)) : 0;
+  return Math.hypot(a[0] + dx * t - p[0], a[2] + dz * t - p[2]);
+};
+
+// Whether the rest of the course enters the disc before it leaves the approach ring.
+const headsInto = (trip: GuidedTrip, node: BodyPose, radius: number, approach: number): boolean => {
+  const path = trip.path, progress = trip.progressSteps / Math.max(1, trip.totalSteps);
+  let from = poseOnCourse(path, progress);
+  for (let i = upperBound(path, progress); i < path.length; i++) {
+    const to = fromStation(path[i]);
+    if (toSegment(from, to, node) <= radius) return true;
+    if (xz(to, node) > approach) return false;
+    from = to;
+  }
+  return false;
+};
 
 const hold = (trip: GuidedTrip): void => {
   const step = trip.progressSteps;
@@ -68,6 +88,7 @@ export function applyConflictYield(
       const distance = xz(mover.at, node);
       if (distance > zone.approach) continue;
       mover.inside = distance <= zone.radius;
+      if (!mover.inside && !headsInto(mover.trip, node, zone.radius, zone.approach)) continue;
       near.push(mover);
     }
     if (near.length < 2) continue;
