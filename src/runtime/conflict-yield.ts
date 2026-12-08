@@ -112,18 +112,15 @@ export function applyConflictYield(
   tick = 0
 ): void {
   if (!world.conflicts.length) return;
-  const movers: ConflictMover[] = [], everyone: ConflictMover[] = [];
+  const movers: ConflictMover[] = [], walkers: ConflictMover[] = [];
   for (const foot of feet) {
     if (!foot.at || (foot.skip && !foot.coarse)) continue;
     const mover = { at: foot.at, priority: foot.priority, trip: foot.trip, inside: false };
-    everyone.push(mover);
+    walkers.push(mover);
     if (!foot.skip) movers.push(mover);
   }
-  for (const body of bodies) {
-    const mover = { at: body.at, priority: body.priority, trip: body.trip, inside: false };
-    movers.push(mover);
-    everyone.push(mover);
-  }
+  // A passage that turns is for walkers: vehicles on a road it crosses never take turns in it.
+  for (const body of bodies) movers.push({ at: body.at, priority: body.priority, trip: body.trip, inside: false });
   // Movers sit in cells as wide as the widest approach, so a disc only looks at the cells around it.
   const cell = Math.max(...world.conflicts.map((zone) => zone.approach), 1e-6);
   const index = (i: number, j: number) => i * 1048576 + j, key = (x: number, z: number) => index(Math.floor(x / cell), Math.floor(z / cell));
@@ -135,7 +132,7 @@ export function applyConflictYield(
     }
     return grid;
   };
-  const grids = { all: cells(everyone), detailed: cells(movers) };
+  const grids = { all: cells(walkers), detailed: cells(movers) };
   for (const zone of world.conflicts) {
     const node = world.nodes[zone.node];
     if (!node) continue;
