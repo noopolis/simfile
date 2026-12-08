@@ -1,5 +1,6 @@
 // Holds movers short of a declared conflict disc until it is clear.
 // The mover already inside finishes. Among those waiting, higher yield_priority goes first.
+import { poseOnCourse } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import type { GuidedTrip } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -17,6 +18,20 @@ const xz = (at: BodyPose, node: BodyPose): number => Math.hypot(at[0] - node[0],
 const hold = (trip: GuidedTrip): void => {
   const step = trip.progressSteps;
   if (trip.yieldStopAt === undefined || step < trip.yieldStopAt) trip.yieldStopAt = step;
+};
+
+// Puts a walker who is already in an occupied disc back on the rim of it.
+const rewindToRim = (trip: GuidedTrip, node: BodyPose, radius: number): void => {
+  const total = Math.max(1, trip.totalSteps);
+  let lo = 0, hi = trip.progressSteps / total;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const at = poseOnCourse(trip.path, mid);
+    if (Math.hypot(at[0] - node[0], at[2] - node[2]) <= radius + 0.45) hi = mid;
+    else lo = mid;
+  }
+  trip.progressSteps = lo * total;
+  trip.yieldStopAt = trip.progressSteps;
 };
 
 export function yieldCoarseCrowd(
@@ -58,7 +73,14 @@ export function applyConflictYield(
     if (near.length < 2) continue;
     const occupied = near.some((mover) => mover.inside);
     if (occupied) {
-      for (const mover of near) if (!mover.inside) hold(mover.trip);
+      // The vehicle already in the disc keeps it. Anyone else, including a walker who has
+      // stepped in, is held and pushed back to the rim so the two never share it.
+      const keeper = near.filter((mover) => mover.inside).sort((a, b) => b.priority - a.priority)[0];
+      for (const mover of near) {
+        if (mover === keeper) continue;
+        if (mover.inside) rewindToRim(mover.trip, node, zone.radius);
+        else hold(mover.trip);
+      }
       continue;
     }
     near.sort((a, b) => b.priority - a.priority || xz(a.at, node) - xz(b.at, node));
