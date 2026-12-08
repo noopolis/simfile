@@ -1,9 +1,12 @@
 // Holds movers short of a declared conflict disc until it is clear.
 // The mover already inside finishes. Among those waiting, higher yield_priority goes first.
-import { poseOnCourse } from "../kernel/course.js";
-import type { BodyPose } from "../schema/movement.js";
+// An alternating disc is a narrow passage: one way passes while the other waits, and the
+// turn passes to the waiting way after `alternate` ticks, once the passage has emptied.
+import { poseOnCourse, upperBound } from "../kernel/course.js";
+import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
+import type { FootJourney } from "./foot-journey.js";
 import type { GuidedTrip } from "./navigation-trip.js";
-import type { NavigationWorld } from "./navigation-world.js";
+import type { ConflictZone, NavigationWorld } from "./navigation-world.js";
 import type { TransitState } from "./types.js";
 
 interface ConflictMover {
@@ -11,6 +14,13 @@ interface ConflictMover {
   priority: number;
   trip: GuidedTrip;
   inside: boolean;
+}
+
+// Which way the passage runs for now, since when, and whether it is emptying for the other way.
+export interface ConflictTurn {
+  way: [number, number];
+  since: number;
+  draining: boolean;
 }
 
 const xz = (at: BodyPose, node: BodyPose): number => Math.hypot(at[0] - node[0], at[2] - node[2]);
@@ -43,32 +53,90 @@ export function yieldCoarseCrowd(
 ): void {
   const feet = coarse.yieldFeet();
   for (const foot of feet) delete foot.trip.yieldStopAt;
-  applyConflictYield(world, feet, bodies.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })));
+  applyConflictYield(world, feet, bodies.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })), tick);
   coarse.deferYielded(tick, transit);
 }
 
+// Where the mover's course goes through the disc: the chord from where it stands to where its
+// course next leaves the approach ring, or nothing when its course ahead never enters the disc.
+function passage(trip: GuidedTrip, at: BodyPose, node: BodyPose, zone: ConflictZone): [number, number] | undefined {
+  const path: ClearanceCourse = trip.path;
+  const from = trip.progressSteps / Math.max(1, trip.totalSteps);
+  let entered = xz(at, node) <= zone.radius, last = at;
+  for (let i = upperBound(path, from); i < path.length; i++) {
+    const [, x, y, z, heading] = path[i]!;
+    last = [x, y, z, heading];
+    const distance = xz(last, node);
+    if (distance <= zone.radius) entered = true;
+    else if (entered && distance > zone.approach) break;
+  }
+  if (!entered) return;
+  const dx = last[0] - at[0], dz = last[2] - at[2], length = Math.hypot(dx, dz);
+  return length > 1e-9 ? [dx / length, dz / length] : undefined;
+}
+
+function alternate(zone: ConflictZone, turns: Map<ConflictZone, ConflictTurn>, near: ConflictMover[], node: BodyPose, tick: number): void {
+  const flows: { mover: ConflictMover; way: [number, number] }[] = [];
+  for (const mover of near) {
+    const way = passage(mover.trip, mover.at, node, zone);
+    if (way) flows.push({ mover, way });
+  }
+  if (!flows.length) {
+    turns.delete(zone);
+    return;
+  }
+  flows.sort((a, b) => xz(a.mover.at, node) - xz(b.mover.at, node) || b.mover.priority - a.mover.priority);
+  const start = (way: [number, number]): ConflictTurn => ({ way, since: tick, draining: false });
+  let turn = turns.get(zone) ?? start(flows[0]!.way);
+  const along = (way: [number, number]) => way[0] * turn.way[0] + way[1] * turn.way[1] > 0;
+  const waiting = flows.find((f) => !along(f.way));
+  const passing = flows.some((f) => along(f.way) && f.mover.inside);
+  const coming = flows.some((f) => along(f.way) && !f.mover.inside);
+  if (!turn.draining && waiting && (tick - turn.since >= zone.alternate! || !coming)) turn = { ...turn, draining: true };
+  if (turn.draining && !passing && waiting) turn = start(waiting.way);
+  turns.set(zone, turn);
+  // The other way waits wherever it stands, even inside; while the passage empties, only those inside going its way move.
+  for (const f of flows) if (turn.draining ? !(f.mover.inside && along(f.way)) : !along(f.way)) hold(f.mover.trip);
+}
+
+// Every walk the discs see: a coarse one only counts for a passage that turns.
+export const conflictFeet = (walks: readonly FootJourney[]) => walks.map((walk) => ({ at: walk.pose.at, priority: walk.profile?.yieldPriority ?? 0,
+  trip: walk.trip, skip: walk.done || walk.isCoarse, coarse: !walk.done && walk.isCoarse }));
+
 export function applyConflictYield(
   world: NavigationWorld,
-  feet: readonly { at?: BodyPose; priority: number; trip: GuidedTrip; skip: boolean }[],
+  feet: readonly { at?: BodyPose; priority: number; trip: GuidedTrip; skip: boolean; coarse?: boolean }[],
   bodies: readonly { at: BodyPose; priority: number; trip: GuidedTrip }[],
+  tick = 0
 ): void {
   if (!world.conflicts.length) return;
-  const movers: ConflictMover[] = [];
+  const movers: ConflictMover[] = [], everyone: ConflictMover[] = [];
   for (const foot of feet) {
-    if (foot.skip || !foot.at) continue;
-    movers.push({ at: foot.at, priority: foot.priority, trip: foot.trip, inside: false });
+    if (!foot.at || (foot.skip && !foot.coarse)) continue;
+    const mover = { at: foot.at, priority: foot.priority, trip: foot.trip, inside: false };
+    everyone.push(mover);
+    if (!foot.skip) movers.push(mover);
   }
-  for (const body of bodies) movers.push({ at: body.at, priority: body.priority, trip: body.trip, inside: false });
-  if (movers.length < 2) return;
+  for (const body of bodies) {
+    const mover = { at: body.at, priority: body.priority, trip: body.trip, inside: false };
+    movers.push(mover);
+    everyone.push(mover);
+  }
   for (const zone of world.conflicts) {
     const node = world.nodes[zone.node];
     if (!node) continue;
+    // A passage turns for every walker, coarse or not: one that would only join the crowd
+    // once it met someone still takes up the passage when it does.
     const near: ConflictMover[] = [];
-    for (const mover of movers) {
+    for (const mover of zone.alternate ? everyone : movers) {
       const distance = xz(mover.at, node);
       if (distance > zone.approach) continue;
       mover.inside = distance <= zone.radius;
       near.push(mover);
+    }
+    if (zone.alternate) {
+      alternate(zone, world.conflictTurns, near, node, tick);
+      continue;
     }
     if (near.length < 2) continue;
     const occupied = near.some((mover) => mover.inside);

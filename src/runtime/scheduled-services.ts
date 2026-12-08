@@ -287,6 +287,8 @@ export class ScheduledServices {
 
   /** The rider gives up its ride. */
   leave(id: string): void { this.bookings.delete(id); this.waitQueues.remove(id); }
+  /** Riders walking to or from their stop. */
+  *footWalks(): Iterable<FootJourney> { for (const booking of this.bookings.values()) if (booking.walk) yield booking.walk; }
 
   /** Prepares active service bookings for `coarse` fidelity by releasing FootTraffic and seeding FIFO queues. */
   enterCoarse(tick: number, transit: ReadonlyMap<string, TransitState>): void {

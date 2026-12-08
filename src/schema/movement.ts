@@ -122,11 +122,15 @@ export const navigationSchema = z.object({
   openings: z.array(navigationOpeningSchema).optional(),
   // A disc every profile shares. Whoever is inside keeps going. Anyone else
   // inside `approach` metres waits until the disc is empty, then the higher
-  // yield_priority enters. Used for crossings. Not a vehicle kind.
+  // yield_priority enters. Used for crossings. Not a vehicle kind. With
+  // `alternate`, the disc is a narrow passage instead: everyone going one way
+  // passes while the other way waits, and after `alternate` ticks with someone
+  // waiting the passage empties and turns to the other way.
   conflicts: z.array(z.object({
     node: node,
     radius: size,
-    approach: size.optional()
+    approach: size.optional(),
+    alternate: z.number().int().positive().optional()
   }).strict()).optional()
 }).strict().superRefine((navigation, context) => {
   navigation.conflicts?.forEach((conflict, index) => {
