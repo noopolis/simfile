@@ -18,7 +18,7 @@ describe("trip streams", () => {
   it("numbers each crowd stream from 1 and returns what an undone departure took", () => {
     const s = streams();
     const undo = s.startTrip("c.0", { ends: ["x", "y"] });
-    assert.deepEqual(s.slot("c.0", "instrument.answered", 7), { stream: "cohort:c", seq: 1, next: 7 });
+    assert.deepEqual(s.slot("c.0", "instrument.answered", 7), { stream: "world", seq: 7, next: 8 });
     undo();
     s.startTrip("c.0", { ends: ["x", "y"] });
     assert.deepEqual(s.slot("c.0", "presence.left", 7), { stream: "cohort:c", seq: 1, next: 7 });
@@ -50,6 +50,14 @@ describe("trip streams", () => {
     assert.equal(touching.slot("c.0", "presence.left", 1).stream, "world");
     touching.startTrip("c.1", { ends: ["x", "y"] });
     assert.equal(touching.slot("c.1", "presence.left", 1).stream, "cohort:c");
+  });
+
+  it("records service boardings and alightings on `world` even on an unrecorded crowd trip", () => {
+    const s = streams();
+    s.startTrip("c.0", { ends: ["x", "y"] });
+    assert.equal(s.slot("c.0", "service.boarded", 7).stream, "world");
+    assert.equal(s.slot("c.0", "service.alighted", 8).stream, "world");
+    assert.equal(s.slot("c.0", "presence.left", 9).stream, "cohort:c", "other trip events stay on the cohort stream");
   });
 
   it("ends a trip with the tick it arrives in, so a later goal outcome is judged on its own place", () => {
