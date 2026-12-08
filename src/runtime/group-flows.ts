@@ -28,6 +28,8 @@ export interface FlowBuild {
   readonly links: readonly FlowLink[];
   /** People who share one route, already outdoors. */
   readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean; departTick?: number; startedMetres?: number; fromPlace?: string; toPlace?: string; chain?: string; seq?: number }[];
+  /** True when the crowd must wait before entering this node on this tick. */
+  readonly closed?: (node: number, tick: number) => boolean;
 }
 
 interface Packet {
@@ -92,10 +94,12 @@ export class GroupFlows {
   private crossed = 0;
   private targetCross = 0;
   private now = 0;
+  private readonly closed?: (node: number, tick: number) => boolean;
   private arrivals: number[] = [];
   private spent = 0;
 
   constructor(build: FlowBuild) {
+    this.closed = build.closed;
     for (const link of build.links) {
       this.byKey.set(keyOf(link.from, link.to), link);
       const a = build.nodes[link.from];
@@ -142,14 +146,14 @@ export class GroupFlows {
     return this.packets.reduce((sum, packet) => sum + packet.count, 0);
   }
 
-  step(): FlowTick {
-    const tick = this.now;
-    this.now += 1;
+  step(tick = this.now): FlowTick {
+    const at = tick;
+    this.now = at + 1;
     const loads: Record<string, number> = {};
     let travelling = 0;
     let queue = 0;
     for (const packet of this.packets) {
-      if (packet.count <= 0 || tick < packet.departTick || packet.linkIndex >= packet.route.length - 1) continue;
+      if (packet.count <= 0 || at < packet.departTick || packet.linkIndex >= packet.route.length - 1) continue;
       const from = packet.route[packet.linkIndex]!;
       const to = packet.route[packet.linkIndex + 1]!;
       const key = keyOf(from, to);
@@ -163,12 +167,13 @@ export class GroupFlows {
         queue += moved.queue;
         const lead = packet.sensed[0] ?? 0;
         packet.offset = lead;
-        if (lead >= link.length - 1e-6) this.advance(packet);
+        if (lead >= link.length - 1e-6) this.enter(packet, to, at, link.length);
       } else {
         packet.sensed = undefined;
         // The walk's duration sets its speed; what is left of a step carries onto the next link.
         packet.offset += packet.speed;
         for (let next: FlowLink | undefined = link; next && packet.count > 0 && packet.offset >= next.length;) {
+          if (this.held(packet, next.to, at)) { packet.offset = next.length - 1e-4; break; }
           const left = packet.offset - next.length;
           this.advance(packet);
           if (packet.linkIndex >= packet.route.length - 1) break;
@@ -181,7 +186,7 @@ export class GroupFlows {
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;
-    return { loads, travelling, at: this.standing(tick), queue, crossingTicks: this.crossingTicks };
+    return { loads, travelling, at: this.standing(at), queue, crossingTicks: this.crossingTicks };
   }
 
   /** One place per chain: the latest leg that has left, or the first leg's origin when none has. */
@@ -217,9 +222,31 @@ export class GroupFlows {
       if (!link) return;
       const room = link.length - packet.offset;
       if (left < room) { packet.offset += left; return; }
+      if (this.held(packet, to, 0)) { packet.offset = link.length - 1e-4; return; }
       left -= room;
       this.advance(packet);
     }
+  }
+
+  private shut(node: number, tick: number): boolean {
+    return this.closed?.(node, tick) === true;
+  }
+
+  /** Stop before a closed node, and before the short stub that only exists to cross into one. */
+  private held(packet: Packet, to: number, tick: number): boolean {
+    if (this.shut(to, tick)) return true;
+    const next = packet.route[packet.linkIndex + 2];
+    if (next === undefined || !this.shut(next, tick)) return false;
+    const link = this.byKey.get(keyOf(to, next));
+    return link !== undefined && link.length <= 2.6;
+  }
+
+  private enter(packet: Packet, to: number, tick: number, length: number): void {
+    if (this.held(packet, to, tick)) {
+      if (packet.sensed && packet.sensed.length > 0) packet.sensed[0] = Math.min(packet.sensed[0] ?? length, length - 1e-4);
+      return;
+    }
+    this.advance(packet);
   }
 
   private advance(packet: Packet): void {

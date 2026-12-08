@@ -44,7 +44,8 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     lengths.set(`${from}>${to}`, link.length);
     adj[from]!.push(to);
   }
-  const flows = new GroupFlows({ nodes, links, packets: [] });
+  const closed = walkGate(nav.openings ?? []);
+  const flows = new GroupFlows({ nodes, links, packets: [], ...(closed && { closed }) });
   const radius = nav.detail_radius ?? 40;
   const nodeOf = (place: string): number | undefined => {
     const at = simfile.places[place]?.at;
@@ -79,12 +80,29 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     journeys,
     step(tick) {
       journeys.beforeWalk(tick);
-      const walked = flows.step();
+      const walked = flows.step(tick);
       journeys.afterWalk(flows.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();
       return { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
     }
   };
+};
+
+const walkGate = (openings: Simfile["navigation"] extends infer N ? N extends { openings?: infer O } ? O : never : never): ((node: number, tick: number) => boolean) | undefined => {
+  const byNode = new Map<number, { cycle_ticks: number; open_ticks: number; offset_ticks?: number; classes?: readonly string[] }[]>();
+  for (const opening of openings ?? []) {
+    if (opening.node === undefined) continue;
+    if (opening.classes && opening.classes.length > 0 && !opening.classes.includes("w")) continue;
+    const list = byNode.get(opening.node) ?? [];
+    list.push(opening);
+    byNode.set(opening.node, list);
+  }
+  if (byNode.size === 0) return undefined;
+  return (node, tick) => (byNode.get(node) ?? []).some((opening) => {
+    const offset = opening.offset_ticks ?? 0;
+    const phase = (((tick - offset) % opening.cycle_ticks) + opening.cycle_ticks) % opening.cycle_ticks;
+    return phase >= opening.open_ticks;
+  });
 };
 
 const shortest = (adj: readonly number[][], from: number, to: number): number[] | undefined => {
