@@ -3,6 +3,10 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 
+import {
+  NOOPOLIS_WORLD_LIVE_FRAMES_RELATIVE_PATH,
+  readNoopolisWorldLiveFramesFrom,
+} from "./noopolisWorldLiveFrames.js";
 import { applyRunFrameTrack, readRunFrames, readRunFramesFrom, type RunFramesFrom } from "./runFrames.js";
 import type { RunWorldTrace } from "./runWorldTrace.js";
 import type { RunViewerExtensionIdentity } from "./runViewerExtensions.js";
@@ -84,6 +88,8 @@ export const sendRunFrames = async (
   const sealedFramesPath = join(runDir, "raw", "frames.jsonl");
   let framesPath = requestedFramesPath;
   let offsetBytes = 0;
+  let noopolisPath = join(stagingDir, NOOPOLIS_WORLD_LIVE_FRAMES_RELATIVE_PATH);
+  let noopolisOffsetBytes = 0;
   let headerSent = false;
   let lastExtensionData: string | undefined;
   let skippedFrames = 0;
@@ -135,6 +141,14 @@ export const sendRunFrames = async (
     skippedFrames = written ? 0 : skippedFrames;
   };
 
+  const sendNoopolisFrames = async (): Promise<void> => {
+    const parsed = await readNoopolisWorldLiveFramesFrom(noopolisPath, noopolisOffsetBytes);
+    noopolisOffsetBytes = monotonicOffset(noopolisOffsetBytes, parsed.nextOffsetBytes);
+    for (const line of parsed.lines) {
+      event(res, { type: "noopolis-world-frame", tick: line.tick, frame: line.frame, version: line.version });
+    }
+  };
+
   const poll = async (): Promise<void> => {
     if (polling || ended || res.destroyed) return;
     polling = true;
@@ -150,6 +164,7 @@ export const sendRunFrames = async (
       }
       const timing = timingByTick(parsed);
       parsed.samples.forEach((sample) => writeFrame(sample, timing.get(sample.tick)));
+      await sendNoopolisFrames();
       if (framesPath === requestedFramesPath) {
         const extensionData = await readStagingViewerExtensionData(stagingDir);
         if (extensionData !== undefined) {
@@ -166,6 +181,10 @@ export const sendRunFrames = async (
         offsetBytes = monotonicOffset(offsetBytes, final.nextOffsetBytes);
         const finalTiming = timingByTick(final);
         final.samples.forEach((sample) => writeFrame(sample, finalTiming.get(sample.tick)));
+        // Sealing renames staging into the run dir; keep the same offset and
+        // drain whatever the sealed copy holds beyond what was already sent.
+        noopolisPath = join(runDir, NOOPOLIS_WORLD_LIVE_FRAMES_RELATIVE_PATH);
+        await sendNoopolisFrames();
       }
       if (framesPath === sealedFramesPath) {
         const seal = sealFollower?.getState();
