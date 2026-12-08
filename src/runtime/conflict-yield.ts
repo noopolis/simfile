@@ -93,9 +93,7 @@ function alternate(zone: ConflictZone, turns: Map<ConflictZone, ConflictTurn>, n
   const waiting = flows.find((f) => !along(f.way));
   const passing = flows.some((f) => along(f.way) && f.mover.inside);
   const coming = flows.some((f) => along(f.way) && !f.mover.inside);
-  // One of the other way already inside cannot wait there, so the passage starts emptying for it at once.
-  const stranded = flows.some((f) => !along(f.way) && f.mover.inside);
-  if (!turn.draining && waiting && (tick - turn.since >= zone.alternate! || !coming || stranded)) turn = { ...turn, since: tick, draining: true };
+  if (!turn.draining && waiting && (tick - turn.since >= zone.alternate! || !coming)) turn = { ...turn, since: tick, draining: true };
   // The passage empties for at most another `alternate` ticks, so a way that keeps feeding it cannot starve the other.
   if (turn.draining && waiting && (!passing || tick - turn.since >= zone.alternate!)) turn = start(waiting.way);
   turns.set(zone, turn);
