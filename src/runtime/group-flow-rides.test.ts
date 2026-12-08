@@ -114,6 +114,7 @@ describe("flow groups on a riding profile", () => {
   it("fetch their vehicles from the rest place nearest a home off the network, and leave them there again", () => {
     const source = town()
       .replace("home: { at: 0, classes: [home] }", "home: { at: 7 }\n  stand: { at: 0, classes: [home] }")
+      .replace("    access: rider\n", "    access: rider\n    start: house\n")
       .replace("[40, 0, -6, 0]]", "[40, 0, -6, 0], [-6, 0, 0, 0]]")
       .replace("    - [0, 6, { classes: [w] }]", "    - [7, 0, { classes: [w] }]\n    - [0, 7, { classes: [w] }]\n    - [0, 6, { classes: [w] }]");
     const { simfile } = parseSimfileSource(source);

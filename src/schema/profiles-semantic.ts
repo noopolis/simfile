@@ -93,7 +93,8 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
       for (const [anchor, weighted] of Object.entries(cohort.anchors)) {
         for (const placeId of placesOfWeighted(weighted)) {
           const place = simfile.places[placeId];
-          const ok = anchor === cohort.start
+          // Flow groups riding a profile fetch their vehicles from the rest place nearest a start they cannot rest at.
+          const ok = anchor === cohort.start && !profile.flow_groups
             ? placeRestAllowed(place?.classes, profile.rest_classes)
             : restableByReachable(place?.classes, profileId);
           if (place && !ok) {
