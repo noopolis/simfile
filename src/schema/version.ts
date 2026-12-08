@@ -70,7 +70,7 @@ const inspect01 = (raw: Raw): boolean => {
   if (isObject(raw.places)) {
     for (const [id, place] of Object.entries(raw.places))
       if (isObject(place)) {
-        for (const key of ["classes", "rest_capacity"] as const)
+        for (const key of ["classes", "rest_capacity", "frontage"] as const)
           if (Object.hasOwn(place, key))
             throw new Error(`places.${id}.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
       }

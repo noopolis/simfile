@@ -13,6 +13,14 @@ provider build receipt and closure digest).
 `simfile migrate <file>` rewrites a 0.1 file as 0.2, and `--check` fails in CI
 while a file still needs it.
 
+### Place frontage
+
+- `places.<id>.frontage` is optional. `window` names a colour, hours and how
+  many staff stand in the street window. `terrace` names outdoor seats and
+  the hours they are set out. `terraceShare` in the runtime is the share of
+  visitors who sit outside: none when shut, a sliver in the rain, and a full
+  house on a warm weekend evening. 0.1 files reject the key.
+
 ### One permission place
 
 - Every sense and affordance anyone holds is written on an actor or a cohort.
