@@ -213,6 +213,18 @@ export interface BackingWalker {
   knots: FootKnot[];
 }
 
+// Which way along its course a walker faces where it stands.
+function heading(token: FootAccount): [number, number] {
+  const { trip, lane } = token.course(), total = trip.totalSteps, course = lane.side(token.side),
+    a = footPosition(course, Math.max(0, trip.progressSteps - 1) / total), b = footPosition(course, Math.min(total, trip.progressSteps + 1) / total);
+  return [b[0] - a[0], b[2] - a[2]];
+}
+
+const sameWay = (a: FootAccount, b: FootAccount): boolean => {
+  const [ax, az] = heading(a), [bx, bz] = heading(b);
+  return ax * bx + az * bz > 0;
+};
+
 // Step back along the walker's own course without claiming any passage. Anyone moving
 // the same way behind the walker is asked to back away too, so a crowd can clear a corridor.
 export function backOff(
@@ -245,7 +257,7 @@ export function backOff(
   let next = Math.max(0, before - (end - time));
   const contact = next < before - eps ? blocker(next) : undefined;
   if (contact) {
-    if ("actor" in contact) retreat(contact as FootAccount);
+    if ("actor" in contact && sameWay(token, contact as FootAccount)) retreat(contact as FootAccount);
     let lo = before,
       hi = next;
     for (let i = 0; i < 7; i++) {
