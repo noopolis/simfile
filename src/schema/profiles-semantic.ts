@@ -16,6 +16,9 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
     return found;
   };
   for (const [profileId, spec] of Object.entries(profiles)) {
+    if (spec.flow_groups === true && simfile.navigation?.flow_groups !== true) throw new Error(`movement profile ${profileId} flow_groups needs navigation.flow_groups: true`);
+    if (spec.flow_groups === true && !spec.classes?.length) throw new Error(`movement profile ${profileId} flow_groups needs classes to ride`);
+    if (spec.class_costs && spec.flow_groups !== true) throw new Error(`movement profile ${profileId} class_costs needs flow_groups: true`);
     for (const target of spec.switch_to ?? []) {
       if (target === profileId) throw new Error(`movement profile ${profileId} switch_to cannot name itself`);
       checkProfileRef(target, `movement profile ${profileId} switch_to`);
@@ -91,7 +94,8 @@ export const validateProfilesAndGroups = (simfile: Simfile): void => {
       for (const [anchor, weighted] of Object.entries(cohort.anchors)) {
         for (const placeId of placesOfWeighted(weighted)) {
           const place = simfile.places[placeId];
-          const ok = anchor === cohort.start
+          // Flow groups riding a profile fetch their vehicles from the rest place nearest a start they cannot rest at.
+          const ok = anchor === cohort.start && !profile.flow_groups
             ? placeRestAllowed(place?.classes, profile.rest_classes)
             : restableByReachable(place?.classes, profileId);
           if (place && !ok) {

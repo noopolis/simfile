@@ -54,6 +54,14 @@ Fields on each profile:
   both satisfy `min <= y <= max`.
 - `switch_to`: optional non-empty unique list of other declared profile ids
   that a mover in this profile may switch into at a compatible resting place.
+- `flow_groups`: optional boolean. Cohort members on this profile travel as
+  counted flow groups over its classed links (needs `navigation.flow_groups`
+  and `classes`).
+- `class_costs`: optional map of link class to a factor in `[0.1, 100]`.
+  Flow groups on this profile choose the ride whose length, weighed by these
+  factors, is least: a metre of a link carrying a listed class costs that
+  many metres (the lowest listed class of the link wins, unlisted links cost
+  `1`). Travel time follows the real length. Needs `flow_groups: true`.
 
 Assigning profiles and speeds:
 

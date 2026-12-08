@@ -114,14 +114,22 @@ the equivalence and opt-in scaling tests.
   declared `navigation.outings` (a share of each start-and-away pair out and
   back around a wall-clock time, nobody on two at once; nothing by default, no
   rhythm by world name);
-  vehicle cohorts stay per person (`perPersonMembers`).
+  vehicle cohorts stay per person (`perPersonMembers`) unless their profile
+  sets `flow_groups`.
   `group-flow-journeys.ts` runs each group on its leader's agenda with the
   person's own `decideGoalSeeker`, walks it on the links (`group-flows.ts`),
   queues it at the stop and, through `ScheduledServices.crowd`, alights it and
   boards it up to a body's free seats just before bodies leave, splitting a
   group that does not fit. Riders appear in `passengers` under their member
   ids. `group-flow-world.ts` builds the links, observers and journeys. Nothing
-  there reads a camera.
+  there reads a camera. A cohort whose own profile sets `flow_groups` rides:
+  `group-flow-profiles.ts` builds that profile's classed links, the openings
+  that hold its classes and cheapest rides by length weighed by its
+  `class_costs`; `group-flow-rides.ts`
+  plans walk to the parked vehicles, ride, park at the rest place nearest the
+  goal on foot and walk on; `group-flow-sample.ts` splits link loads by
+  profile and adds riders' link entries, trips by mode and parked vehicles;
+  `group-flow-trip-tally.ts` counts trips by main mode as they end.
 - `replan.ts` is the go of an actor already on foot: it leaves its way where
   it stands, walks on from there (`derived-walk.ts` `fromHere`) and records
   `presence.rerouted`. `derived-walk.ts` also joins walks through waypoints

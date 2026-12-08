@@ -30,6 +30,8 @@ export interface FlowBuild {
   readonly packets: readonly { id: string; count: number; route: readonly number[]; speed: number; spacing: number; loop?: boolean; departTick?: number; startedMetres?: number; fromPlace?: string; toPlace?: string; chain?: string; seq?: number }[];
   /** True when the crowd must wait before entering this node on this tick. */
   readonly closed?: (node: number, tick: number) => boolean;
+  /** Count the people who enter each link on each tick (`FlowTick.entered`). */
+  readonly countEntries?: boolean;
 }
 
 interface Packet {
@@ -62,6 +64,8 @@ export interface FlowTick {
   readonly at: Readonly<Record<string, number>>;
   readonly queue: number;
   readonly crossingTicks: number;
+  /** People who entered each link this tick, when the build counts entries. */
+  readonly entered?: Readonly<Record<string, number>>;
 }
 
 const keyOf = (from: number, to: number): string => `${from}>${to}`;
@@ -97,9 +101,11 @@ export class GroupFlows {
   private readonly closed?: (node: number, tick: number) => boolean;
   private arrivals: number[] = [];
   private spent = 0;
+  private readonly entries?: Record<string, number>;
 
   constructor(build: FlowBuild) {
     this.closed = build.closed;
+    if (build.countEntries) this.entries = {};
     for (const link of build.links) {
       this.byKey.set(keyOf(link.from, link.to), link);
       const a = build.nodes[link.from];
@@ -152,6 +158,8 @@ export class GroupFlows {
     const loads: Record<string, number> = {};
     let travelling = 0;
     let queue = 0;
+    const entries = this.entries;
+    if (entries) for (const key of Object.keys(entries)) delete entries[key];
     for (const packet of this.packets) {
       if (packet.count <= 0 || at < packet.departTick || packet.linkIndex >= packet.route.length - 1) continue;
       const from = packet.route[packet.linkIndex]!;
@@ -186,7 +194,7 @@ export class GroupFlows {
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;
-    return { loads, travelling, at: this.standing(at), queue, crossingTicks: this.crossingTicks };
+    return { loads, travelling, at: this.standing(at), queue, crossingTicks: this.crossingTicks, ...(entries && { entered: { ...entries } }) };
   }
 
   /** One place per chain: the latest leg that has left, or the first leg's origin when none has. */
@@ -253,7 +261,13 @@ export class GroupFlows {
     packet.linkIndex += 1;
     packet.offset = 0;
     packet.sensed = undefined;
-    if (packet.linkIndex < packet.route.length - 1) return;
+    if (packet.linkIndex < packet.route.length - 1) {
+      if (this.entries) {
+        const key = keyOf(packet.route[packet.linkIndex]!, packet.route[packet.linkIndex + 1]!);
+        this.entries[key] = (this.entries[key] ?? 0) + packet.count;
+      }
+      return;
+    }
     if (packet.loop) {
       packet.route.reverse();
       packet.linkIndex = 0;

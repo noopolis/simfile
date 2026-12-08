@@ -21,7 +21,8 @@ export const altitudeBandSchema = z.tuple([finite, finite]).refine(([min, max]) 
 
 /**
  * A world-declared movement profile: kinematic speed, physical footprint, traversable link classes,
- * permitted resting area classes, right-of-way priority, and optional vertical altitude band.
+ * permitted resting area classes, right-of-way priority, optional vertical altitude band, and whether
+ * crowds on it travel as flow groups.
  */
 export const simfileMovementProfileSchema = z.object({
   speed: profileSpeedSchema,
@@ -30,7 +31,15 @@ export const simfileMovementProfileSchema = z.object({
   rest_classes: uniqueIdentifiers("rest_classes").optional(),
   yield_priority: finite.default(0),
   altitude: altitudeBandSchema.optional(),
-  switch_to: uniqueIdentifiers("switch_to").optional()
+  switch_to: uniqueIdentifiers("switch_to").optional(),
+  /** Cohort members on this profile travel as counted flow groups over the profile's classed links (needs `navigation.flow_groups`). */
+  flow_groups: z.boolean().optional(),
+  /**
+   * How flow groups on this profile weigh a link when they choose a ride: a metre of a link carrying one of
+   * these classes costs this many metres (the lowest listed class of the link wins; unlisted links cost 1).
+   * Travel time still follows the real length. Needs `flow_groups`.
+   */
+  class_costs: z.record(simfileIdentifierSchema, finite.min(0.1).max(100)).optional()
 }).strict();
 
 export const simfileMovementProfilesSchema = z.record(simfileIdentifierSchema, simfileMovementProfileSchema);

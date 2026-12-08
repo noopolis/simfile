@@ -113,6 +113,8 @@ export interface LinkLoadSample {
   capacity: number;
   /** Active mover units on this link split by movement profile (or mode fallback). */
   byProfile: Record<string, number>;
+  /** Flow-group riders who entered this link on this tick, by profile (worlds with riding profiles). */
+  entered?: Record<string, number>;
 }
 
 export interface FlowSample {
@@ -120,6 +122,8 @@ export interface FlowSample {
   byCorridor: Record<string, number>;
   /** Active navigation links with load, capacity, and per-profile counts, sorted by link key. */
   byLink?: Record<string, LinkLoadSample>;
+  /** Flow-group members who finished a trip this tick, by main mode (worlds with riding profiles). */
+  trips?: Record<string, number>;
 }
 
 /** A run's crowd as counts: cohort members at rest by place, and how many are travelling. */
@@ -129,6 +133,8 @@ export interface CrowdSample {
   byCohort?: Record<string, number>;
   byProfile?: Record<string, number>;
   byCorridor?: Record<string, number>;
+  /** Vehicles flow groups left parked, by place and profile. */
+  parked?: Record<string, Record<string, number>>;
 }
 
 export interface RuntimeVariableSample {
