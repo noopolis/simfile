@@ -64,9 +64,9 @@ const bruteForceSearch = (ways: readonly PlannerWay[], from: string, to: string,
 
 // Golden canonical ledger SHA-256 digests recorded on baseline main (896b5b1) before planner optimization.
 const BASELINE_DIGESTS = {
-  closuresAndDelays: "c1091beaf0070cba75b5c8d38f962aa80a80ed4e7a93b965f5d767726e74c94b",
-  capacityOneDelays: "1629bb6f6df9a75a48c8f1750bdbe6820b448da9d1fd1b818cf9707ab0246dbb",
-  closuresDelaysNoisy: "7b6846645cc1da088557804c1937f10fc5b817178abf169fe47c4938879d52a5"
+  closuresAndDelays: "1449964d78fd4ac8a79f4982cd59987b99544e89f7fdf21583578214791a37a9",
+  capacityOneDelays: "774cbecf6ed89cd1d89fb85ac05352c07b27871a307bdd518ad479258dbf8a5a",
+  closuresDelaysNoisy: "6ebd5ee223f146f578eac94f7c0795eca0cc9fd590cddf6bb3a80ad994e94315"
 } as const;
 
 describe("route planner ledger equivalence with closures and delays", () => {

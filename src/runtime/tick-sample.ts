@@ -1,4 +1,4 @@
-import type { NavigationGates } from "../schema/movement.js";
+import type { BodyPose, NavigationGates, ServiceSpec } from "../schema/movement.js";
 import { coarseLinkCapacity, type CoarseMovement } from "./coarse-movement.js";
 import type { FootJourney } from "./foot-journey.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -18,15 +18,38 @@ export const occupancyFor = (
   return occupancy;
 };
 
+const stopPose = (
+  services: Readonly<Record<string, ServiceSpec>>,
+  service: string,
+  stopId: string,
+): BodyPose | undefined => {
+  const row = services[service]?.stops.find((stop) => stop.id === stopId)?.path?.[0];
+  if (!row || row.length < 5) return undefined;
+  return [row[1], row[2], row[3], row[4]];
+};
+
 export const transitFor = (
   tick: number,
   transit: ReadonlyMap<string, TransitState>,
-  retain?: (actor: string) => boolean
+  retain?: (actor: string) => boolean,
+  services?: Readonly<Record<string, ServiceSpec>>,
 ): TransitSample[] => {
   const rows = [...transit.values()];
   return (retain ? rows.filter((entry) => retain(entry.agent)) : rows)
     .sort((left, right) => left.agent < right.agent ? -1 : left.agent > right.agent ? 1 : 0)
-    .map(({ arrivalTick, ...travel }) => ({ ...travel, ticksRemaining: arrivalTick - tick }));
+    .map(({ arrivalTick, ...travel }) => {
+      const sample: TransitSample = { ...travel, ticksRemaining: arrivalTick - tick };
+      if (services && !sample.at && sample.service) {
+        if (sample.stage === "waiting" && sample.board) {
+          const at = stopPose(services, sample.service, sample.board);
+          if (at) sample.at = at;
+        } else if (sample.stage === "egress" && sample.alight) {
+          const at = stopPose(services, sample.service, sample.alight);
+          if (at) sample.at = at;
+        }
+      }
+      return sample;
+    });
 };
 
 const sortedCounts = (counts: Map<string, number>): Record<string, number> =>

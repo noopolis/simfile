@@ -167,7 +167,6 @@ export class CrowdDetail {
     for (const place of watchedPlaces) {
       extraStatic.push(...(this.placePoses.get(place) ?? []), ...(placeStops.get(place) ?? []));
     }
-    for (const poses of stopsById.values()) extraStatic.push(...poses);
     this.staticPoses = dedupPoses(extraStatic);
     this.observerActors = Object.keys(simfile.presence).filter((id) => members.cohortOf(id) === undefined).sort();
   }

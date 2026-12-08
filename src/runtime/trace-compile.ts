@@ -2,7 +2,7 @@ import { parseRange } from "../kernel/range.js";
 import type { Simfile, SimfileGenerator, SimfileRule, SimfileRuleAction, SimfileVariable } from "../schema/model.js";
 import { placeRestAllowed, resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
 import type { TransitState } from "./types.js";
-import type { RideBinding, RouteClearance } from "../schema/movement.js";
+import type { RideBinding, RouteClearance, ServiceSpec } from "../schema/movement.js";
 import { ClearanceWorld } from "./clearance-world.js";
 import { parseClockSpec } from "./clock.js";
 import { createDerivedWalking, walksWithoutRoutes, type DerivedWalking, type WalkMark } from "./derived-walk.js";
@@ -97,6 +97,7 @@ export interface CompiledTraceRuntime {
   derived?: DerivedWalking;
   initialState: Record<string, number>;
   placeIds: string[];
+  services: Record<string, ServiceSpec>;
   ranges: Map<string, RangeSpec>;
   derivedOrder: string[];
   derivedExpressions: Map<string, DerivedSpec>;
@@ -359,6 +360,7 @@ export const compileRuntime = (
     ...(derived && { derived }),
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
+    services: simfile.services ?? {},
     ranges,
     derivedOrder: order,
     derivedExpressions,
