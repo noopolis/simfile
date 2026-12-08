@@ -15,7 +15,22 @@ export const simfilePlaceSchema = z.object({
   // Optional area/place classes for movement profile rest_classes rules.
   classes: uniqueClasses.optional(),
   // Optional per-profile resting/parking capacity limits at this place.
-  rest_capacity: z.record(simfileIdentifierSchema, z.number().int().positive()).optional()
+  rest_capacity: z.record(simfileIdentifierSchema, z.number().int().positive()).optional(),
+  // Street frontage. Windows are staff standing in a lit street window. A terrace
+  // is outdoor seats filled from visitors by the clock and the weather.
+  frontage: z.object({
+    window: z.object({
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/u),
+      from: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+      to: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+      slots: z.number().int().positive().max(12).default(4),
+    }).strict().optional(),
+    terrace: z.object({
+      seats: z.number().int().positive().max(24),
+      from: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+      to: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+    }).strict().optional(),
+  }).strict().optional(),
 }).strict();
 
 const finite = z.number().finite();
