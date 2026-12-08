@@ -43,6 +43,15 @@ describe("alternating conflict discs", () => {
     assert.deepEqual(step(world, feet, 4), [true, false]);
   });
 
+  it("never holds a vehicle on a road through the passage", () => {
+    const world = passage();
+    const car = walker(-6, true), west = walker(5, false);
+    assert.deepEqual(step(world, [west], 0), [false]);
+    delete car.trip.yieldStopAt;
+    applyConflictYield(world, [west], [car], 1);
+    assert.equal(car.trip.yieldStopAt, undefined);
+  });
+
   it("passes the turn after at most twice `alternate` ticks even if the passage never empties", () => {
     const world = passage();
     const stuck = walker(0.5, true), coming = walker(-8, true), west = walker(6, false);
