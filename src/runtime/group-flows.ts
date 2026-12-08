@@ -156,7 +156,6 @@ export class GroupFlows {
       const link = this.byKey.get(key);
       if (!link) continue;
       loads[key] = (loads[key] ?? 0) + packet.count;
-      travelling += packet.count;
       if (this.segmentSensed(key)) {
         const sensedCount = Math.min(packet.count, 2500);
         if (!packet.sensed || packet.sensed.length !== sensedCount) packet.sensed = seedLine(sensedCount, packet.spacing, packet.offset);
@@ -177,6 +176,8 @@ export class GroupFlows {
           next = this.byKey.get(keyOf(packet.route[packet.linkIndex]!, packet.route[packet.linkIndex + 1]!));
         }
       }
+      // Counted after its step: a group that arrived this tick stands at its place and is not also on its way.
+      if (packet.count > 0 && packet.linkIndex < packet.route.length - 1) travelling += packet.count;
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;

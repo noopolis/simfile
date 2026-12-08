@@ -520,6 +520,16 @@ drawing only, so the viewer camera never changes the run or ledger.
 of the crowd's travel is recorded; see
 [ledger detail](/reference/goals#ledger-detail).
 
+With `navigation.flow_groups: true`, cohort members who take no private vehicle
+travel as counts on the links, in groups that share their places and leave
+together. `navigation.outings` adds the world's daily rhythm beyond each
+cohort's goals: each `{ id, share, at, spread_minutes, stay_minutes, from }`
+sends `share` of every start-and-away pair of places out (from `start`, the
+default, or `away`), arriving around wall-clock `at`, and back after
+`stay_minutes`. A world without outings has none. Nobody is out on two
+outings at once, and `sample.crowd` counts each person once: out with an
+outing or home with their own group.
+
 ## Walking samples
 
 A walking transit sample carries `at` and, for motion, a `trail` of physical

@@ -109,3 +109,67 @@ describe("travelling groups ride services", () => {
     assert.deepEqual([...drawn.rode], [...plain.rode]);
   });
 });
+
+/** Forty people at work from 11:00 in a world with a given name, and the outings it declares. */
+const office = (name: string, outings = ""): string => `simfile_version: "0.2"
+name: ${name}
+clock: { seed: office-1, tick: 1s, sim_per_tick: 15s }
+variables:
+  local_minute: { scope: global, initial: 660, range: 0..1440 }
+places:
+  home: { at: home }
+  work: { at: work }
+map:
+  points:
+    home: [0, 0]
+    work: [120, 0]
+  ways:
+    - home - work
+movement: { walk_speed: 1.4 }
+navigation:
+  foot_spacing: 0.65
+  flow_groups: true
+${outings}policies:
+  walker: { kind: goal_seeker, margin: 0s, modes: { walk: 1 } }
+access:
+  commuter: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+cohorts:
+  crowd:
+    count: 40
+    policy: walker
+    access: commuter
+    start: job
+    anchors: { house: [home], job: [work] }
+    goals: [{ at: job, by: "00:01" }, { at: house, not_before: "05:00", late: 10m }]
+`;
+
+/** The most and fewest people the crowd frames hold over a run, and whether anyone went out. */
+const headcount = (source: string, ticks: number): { most: number; fewest: number; out: boolean } => {
+  const session = createSimfileTraceSession(parseSimfileSource(source).simfile, { runId: "office", seed: "office-seed", ticks });
+  let most = 0, fewest = Infinity, out = false;
+  for (let tick = 0; tick < ticks; tick += 1) {
+    const crowd = session.step().sample.crowd;
+    if (!crowd) continue;
+    const total = Object.values(crowd.at).reduce((sum, n) => sum + n, 0) + crowd.travelling;
+    most = Math.max(most, total);
+    fewest = Math.min(fewest, total);
+    if ((crowd.at.home ?? 0) > 0 && tick < 960) out = true;
+  }
+  return { most, fewest, out };
+};
+
+describe("travelling groups on an outing", () => {
+  it("count each person once, out on the outing or home with their own group", () => {
+    const outing = "  outings:\n    - { id: lunch, share: 0.5, at: \"12:10\", spread_minutes: 10, stay_minutes: 25 }\n";
+    const { most, fewest, out } = headcount(office("office", outing), 960);
+    assert.ok(out, "half the office goes home for lunch");
+    assert.equal(most, 40);
+    assert.equal(fewest, 40);
+  });
+
+  it("count a city named amsterdam's crowd once, with no rhythm of its own", () => {
+    const { most, fewest } = headcount(office("amsterdam"), 960);
+    assert.equal(most, 40);
+    assert.equal(fewest, 40);
+  });
+});
