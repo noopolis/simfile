@@ -141,15 +141,15 @@ export class FlowJourneys implements ServiceCrowd {
       const due = this.wakeAt.get(tick);
       if (!due) break;
       this.wakeAt.delete(tick);
-      this.wakeDue(due, tick, giveUp);
+      this.wakeDue(due, tick, tick, giveUp);
     }
     this.passing = false;
   }
 
-  private wakeDue(due: readonly Journey[], tick: number, giveUp: number): void {
+  private wakeDue(due: readonly Journey[], scheduled: number, tick: number, giveUp: number): void {
     for (let n = 0; n < due.length; n += 1) {
       const journey = due[n]!;
-      if (this.armed.get(journey) !== tick) continue;
+      if (this.armed.get(journey) !== scheduled) continue;
       const hop = journey.hop;
       if (hop && (hop.kind === "timed" || hop.kind === "exit") && tick >= hop.until) this.arrive(journey, hop.to, tick, hop.kind === "timed" ? hop.through : undefined, tick);
       else if (hop?.kind === "access" && tick >= hop.until) {
@@ -314,6 +314,8 @@ export class FlowJourneys implements ServiceCrowd {
     let when = this.wakeTick(journey);
     if (when === undefined) { this.armed.delete(journey); return; }
     if (when <= this.processed && !this.passing) when = this.processed + 1;
+    // This tick's list was already taken. The next tick is the one the old full scan would have used.
+    if (this.armed.get(journey) === when) when = this.wakeAt.has(when) ? when : this.processed + 1;
     if (this.armed.get(journey) === when) return;
     this.armed.set(journey, when);
     let bucket = this.wakeAt.get(when);
