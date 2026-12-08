@@ -183,7 +183,18 @@ Deterministic, stochastic, and agent actors share the same hold.
 navigation:
   conflicts:
     - { node: crossing, radius: 3, approach: 14 }
+    - { node: jog, radius: 6, approach: 16, alternate: 6 }
 ```
+
+A disc with `alternate` (whole ticks) is a narrow passage that two ways take in
+turns, the oscillating flow pedestrians show at a bottleneck. Every walker
+counts, coarse crowd walkers included. A mover's way is the direction from
+where it stands to where its course leaves the approach ring after the disc.
+The way that holds the turn walks in. The other way waits at its current step.
+After `alternate` ticks, or as soon as nobody more of its way is coming, the
+turn starts emptying: everyone outside waits, and those inside finish. The
+turn passes to the waiting way once the disc has emptied, or after another
+`alternate` ticks, so neither way starves.
 
 ## 4a. Place Resting Capacity and Mid-Trip Profile Switching
 

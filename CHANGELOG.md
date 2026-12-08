@@ -11,6 +11,9 @@ file declares. Package releases follow their own numbers.
   A mover already inside the disc finishes. Other movers within `approach`
   metres wait. When the disc is empty, the higher `yield_priority` enters.
   `approach` defaults to four times `radius`. 0.1 files reject the key.
+- A disc with `alternate: <ticks>` is a narrow passage. Its two ways take
+  turns: one walks in while the other waits, then the passage empties and the
+  turn passes, after at most twice `alternate` ticks.
 
 0.2 names the language as it now is, and gives every permission one place.
 Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads
