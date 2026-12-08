@@ -65,8 +65,10 @@ interface Journey {
   hop?: Hop;
   refused: { input: GoInput; code: GoRefusal }[];
   splits: number;
-  /** A shared trip out: its members are also in their own group, so it counts only while travelling. */
+  /** A shared trip out: its members are also in their own group, which counts them only while they are home. */
   outing: boolean;
+  /** Where an outing starts and ends; away from it, its members count with it and not with their own group. */
+  home?: string;
 }
 
 const GO = ["affordance:go"] as const;
@@ -80,6 +82,8 @@ export class FlowJourneys implements ServiceCrowd {
   private readonly lines = new Map<string, { index: Map<string, number>; travel: number[] }>();
   private readonly modes: string[];
   private readonly cohorts = new Set<string>();
+  /** Each member's own group, which an outing takes its members out of while it is away. */
+  private readonly own = new Map<string, Journey>();
   /** Whether service bodies board these riders. Without them a ride takes its declared ticks. */
   boarding = false;
 
@@ -97,12 +101,14 @@ export class FlowJourneys implements ServiceCrowd {
       this.cohorts.add(setup.cohort);
       const agenda = spec.goals ? new ActorAgenda(spec.goals)
         : new ActorAgenda(members.goals(setup.cohort), (goal, day) => members.goalOn(setup, goal.index, day), members.agendaLead(setup));
-      this.journeys.push({
+      const journey: Journey = {
         id: spec.id, leader: spec.leader, members: spec.members, agenda, store: { habit: new Map() }, place: spec.start,
         policy: compileGoalSeeker(policy, { ...(setup.margin !== undefined && { margin: setup.margin }), ...(setup.learn !== undefined && { learn: setup.learn }) }),
         ...(policy.planner !== undefined && { planner: world.planners.get(policy.planner) }),
-        due: 0, refused: [], splits: 0, outing: spec.goals !== undefined
-      });
+        due: 0, refused: [], splits: 0, outing: spec.goals !== undefined, ...(spec.goals !== undefined && { home: spec.start })
+      };
+      this.journeys.push(journey);
+      if (!journey.outing) for (const member of spec.members) this.own.set(member, journey);
     }
   }
 
@@ -142,15 +148,24 @@ export class FlowJourneys implements ServiceCrowd {
     }
   }
 
-  /** People standing at each place, and people on their way but not walking a link. */
+  /** People standing at each place, and people on their way but not walking a link (less those out on an outing while their own group walks one). */
   counts(): { at: Record<string, number>; travelling: number } {
     const at: Record<string, number> = {};
     let travelling = 0;
+    const add = (place: string, count: number): void => { at[place] = (at[place] ?? 0) + count; };
     for (const journey of this.journeys) {
       const count = journey.members.length;
       if (journey.hop) { if (journey.hop.kind !== "walk") travelling += count; }
-      else if (journey.place !== undefined && !journey.outing) at[journey.place] = (at[journey.place] ?? 0) + count;
+      else if (journey.place !== undefined && (!journey.outing || journey.place !== journey.home)) add(journey.place, count);
+      if (!journey.outing || (!journey.hop && journey.place === journey.home)) continue;
+      // Out with an outing: not also at home, or on the way, with their own group.
+      for (const member of journey.members) {
+        const own = this.own.get(member);
+        if (own?.hop) travelling -= 1;
+        else if (own?.place !== undefined) add(own.place, -1);
+      }
     }
+    for (const place of Object.keys(at)) if (at[place]! <= 0) delete at[place];
     return { at, travelling };
   }
 
@@ -203,6 +218,7 @@ export class FlowJourneys implements ServiceCrowd {
     };
     journey.members = journey.members.slice(seats);
     this.journeys.push(part);
+    if (!part.outing) for (const member of part.members) this.own.set(member, part);
     return part;
   }
 

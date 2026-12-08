@@ -78,7 +78,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
       const walked = flows.step();
       journeys.afterWalk(flows.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();
-      return { ...walked, at, travelling: walked.travelling + travelling };
+      return { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
     }
   };
 };

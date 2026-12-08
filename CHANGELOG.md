@@ -75,6 +75,10 @@ cohorts:
   (default, the place members start the day at) or `away`. Without outings,
   nobody goes out beyond their own goals; the runtime keeps no rhythm of its
   own.
+- `sample.crowd` counts each person once: people out on an outing stand at
+  the outing's place or travel with it, not also with their own group, and a
+  group that arrives this tick stands at its place without also counting as
+  travelling.
 
 ```yaml
 navigation:
