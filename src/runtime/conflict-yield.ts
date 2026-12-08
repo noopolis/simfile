@@ -1,6 +1,7 @@
 // Holds movers short of a declared conflict disc until it is clear.
 // The mover already inside finishes. Among those waiting, higher yield_priority goes first.
-// A mover whose course no longer runs into the disc has nothing to wait for and holds nobody.
+// A mover whose course no longer runs into the disc has nothing to wait for and holds nobody, and movers of one
+// priority never hold each other.
 import { fromStation, poseOnCourse, upperBound } from "../kernel/course.js";
 import type { BodyPose } from "../schema/movement.js";
 import type { GuidedTrip } from "./navigation-trip.js";
@@ -92,19 +93,21 @@ export function applyConflictYield(
       near.push(mover);
     }
     if (near.length < 2) continue;
-    const occupied = near.some((mover) => mover.inside);
-    if (occupied) {
+    // Movers of one yield_priority pass a disc together, as they share a way through it; the disc orders only
+    // movers of different priorities.
+    const inside = near.filter((mover) => mover.inside);
+    if (inside.length) {
       // The vehicle already in the disc keeps it. Anyone else, including a walker who has
       // stepped in, is held and pushed back to the rim so the two never share it.
-      const keeper = near.filter((mover) => mover.inside).sort((a, b) => b.priority - a.priority)[0];
+      const keeper = [...inside].sort((a, b) => b.priority - a.priority)[0]!;
       for (const mover of near) {
-        if (mover === keeper) continue;
-        if (mover.inside) rewindToRim(mover.trip, node, zone.radius);
-        else hold(mover.trip);
+        if (mover.inside) {
+          if (mover.priority !== keeper.priority) rewindToRim(mover.trip, node, zone.radius);
+        } else if (inside.some((other) => other.priority !== mover.priority)) hold(mover.trip);
       }
       continue;
     }
     near.sort((a, b) => b.priority - a.priority || xz(a.at, node) - xz(b.at, node));
-    for (const mover of near.slice(1)) hold(mover.trip);
+    for (const mover of near.slice(1)) if (mover.priority !== near[0]!.priority) hold(mover.trip);
   }
 }
