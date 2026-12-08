@@ -1,4 +1,4 @@
-import type { BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
+import type { BodyPose, BodySpec, ClearanceCourse, NavigationGates, RideSpec, ServiceSpec } from "../schema/movement.js";
 import { advanceCoarseServiceRuns, advanceServiceRuns, stepServicePassengers, StopWaitQueues, updateCoarseServicePassenger, type ServiceWaitEntry } from "./coarse-services.js";
 import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInterval } from "./foot-journey.js";
 import type { ServiceCrowd } from "./group-flow-journeys.js";
@@ -14,6 +14,11 @@ interface Line {
   hours?: { from: number; to: number; depot: number };
 }
 const daySeconds = 86400;
+const stopStandPose = (line: Line, stopIndex: number): BodyPose | undefined => {
+  const row = line.spec.stops[stopIndex]?.path?.[0];
+  if (!row || row.length < 5) return undefined;
+  return [row[1], row[2], row[3], row[4]];
+};
 const secondsOf = (time: string) => Number(time.slice(0, 2)) * 3600 + Number(time.slice(3, 5)) * 60;
 // A service with hours runs from their start until their end, wrapping past midnight.
 function open(line: Line, simTime?: number): boolean {
@@ -201,6 +206,13 @@ export class ScheduledServices {
         this.waitQueues.enqueue(trip.line, booking.board, id, tick);
       }
     } else if (state.stage === "waiting" && booking.walk && !carried) setFoot(state, booking.walk.pose);
+  else if (state.stage === "waiting" && !state.at) {
+      const pose = stopStandPose(line, booking.board);
+      if (pose) state.at = pose;
+    } else if (state.stage === "egress" && !state.at && !booking.walk) {
+      const pose = stopStandPose(line, booking.alight);
+      if (pose) state.at = pose;
+    }
     if (state.stage === "waiting" && allowBoarding) {
       this.waitQueues.enqueue(trip.line, booking.board, id, tick);
       const here = [...this.runs.values()].filter(r => r.line === trip.line && !r.moving && !r.closed && r.index === booking.board);

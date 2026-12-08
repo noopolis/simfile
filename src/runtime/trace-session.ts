@@ -15,7 +15,7 @@ import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick, WORLD_ACTOR } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
-import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitState, WorldActResult } from "./types.js";
+import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 import { actorWalkSpeed } from "../schema/walking.js";
 import { resolveMovementProfile, resolveProfileById, type ResolvedMovementProfile } from "../schema/profiles.js";
@@ -253,6 +253,11 @@ export const createSimfileTraceSession = (
 
   const recordedTrip = streams && tripDetail !== "everyone"
     ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID || !!groupFlows?.journeys.carries(agent) : undefined;
+  const recordedTransitRow = (entry: TransitSample): boolean => {
+    if (!recordedTrip) return true;
+    if (recordedTrip(entry.agent)) return true;
+    return !!(entry.service && entry.stage && members!.cohortOf(entry.agent) !== undefined);
+  };
   const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
     const counted = engine.crowdCounts();
@@ -275,7 +280,7 @@ export const createSimfileTraceSession = (
     const fullSample = { ...sample, crowd, ...(flowLoads && { flows: { ...sample.flows, ...flowLoads, byProfile: { ...sample.flows?.byProfile, ...flowLoads.byProfile } } }) };
     if (!recordedTrip) return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     return { sample: fullSample, events, recorded: {
-      sample: { ...fullSample, transit: filteredTransit ? fullSample.transit : fullSample.transit.filter((entry) => recordedTrip(entry.agent)),
+      sample: { ...fullSample, transit: filteredTransit ? fullSample.transit : fullSample.transit.filter(recordedTransitRow),
         ...(fullSample.bodies && { bodies: fullSample.bodies.map((body) => body.passengers ? { ...body, passengers: body.passengers.filter(recordedTrip) } : body) }) },
       events: events.filter((event) => event.emitter?.stream_id === DEFAULT_EMITTER_STREAM_ID)
     } };
