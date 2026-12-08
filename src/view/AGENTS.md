@@ -23,6 +23,12 @@ a bespoke page.
   backpressured clients receive dropped-frame counts rather than an unbounded
   queue. `/api/run-meta` exposes timing evidence while explicitly withholding
   run identity, verdict, provenance, and engine provenance until seal.
+- `noopolisWorldLiveFrames.ts` — schema/parser for the optional
+  `raw/noopolis-world-live-frames.jsonl` (`noopolis.world-live-frame.v1`:
+  `{version, tick, frame}` per line) plus the incremental byte-offset reader
+  `runLiveFollow.ts` tails in staging and the sealed run dir, emitting
+  `noopolis-world-frame` SSE events. Opaque pass-through; absent file means no
+  events, and no noopolis package is imported.
 - `runSealFollower.ts` — server-owned manifest polling and reconciliation for
   a live run. It promotes extension identity from `live` to `recorded` only
   after the final manifest is independently discovered and reconciled; this
