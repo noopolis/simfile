@@ -10,9 +10,17 @@ import { createProductionComposedRunPorts } from "../spawnfile/productionPorts.j
 import { finalizeComposedBootstrap } from "./composedBootstrapFinalize.js";
 import { reconstructComposedBootstrap } from "./composedBootstrapRecoverState.js";
 import { preserveComposedBootstrapFailure } from "./composedBootstrapRecovery.js";
+import { removeFailedRunContainers } from "./recoverFailedContainers.js";
 
 const exitCode = (signal: "SIGINT" | "SIGTERM" | "failure" | "restart"): number =>
   signal === "SIGINT" ? 130 : signal === "SIGTERM" ? 143 : 1;
+
+const reportRemovedContainers = async (
+  journal: Parameters<typeof removeFailedRunContainers>[0],
+): Promise<void> => {
+  const removed = await removeFailedRunContainers(journal);
+  process.stderr.write(`removed containers: ${removed.join(", ") || "none"}\n`);
+};
 
 /** Reconstructs provider authority solely from the durable secret-free capsule. */
 export const runRecoverCli = async (argv: readonly string[]): Promise<number> => {
@@ -41,6 +49,7 @@ export const runRecoverCli = async (argv: readonly string[]): Promise<number> =>
     bootstrap = await finalizeComposedBootstrap(prepared);
   } catch (error) {
     const recovery = await preserveComposedBootstrapFailure(journalSession, error);
+    await reportRemovedContainers(journalSession.current());
     process.stdout.write(serializeComposedReceipt(recovery.receipt));
     return exitCode(recovery.receipt.signal);
   }
@@ -56,6 +65,9 @@ export const runRecoverCli = async (argv: readonly string[]): Promise<number> =>
         target_provider: bootstrap.target_provider,
       }),
     });
+    if (outcome.receipt.status !== "completed") {
+      await reportRemovedContainers(journalSession.current());
+    }
     process.stdout.write(serializeComposedReceipt(outcome.receipt));
     return outcome.receipt.status === "completed" ? 0 : exitCode(outcome.receipt.signal);
   } finally {
