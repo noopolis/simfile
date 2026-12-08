@@ -70,7 +70,11 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     return walk;
   };
   const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute }, specs);
-  if (deps.services) { deps.services.crowd = journeys; journeys.boarding = true; }
+  if (deps.services) {
+    deps.services.crowd = journeys;
+    journeys.boarding = true;
+    journeys.onTransit = (kind, agent, line, body, stop) => { deps.services!.transitions.push({ kind, agent, service: line, body, stop }); };
+  }
   return {
     journeys,
     step(tick) {

@@ -99,6 +99,8 @@ export class FlowJourneys implements ServiceCrowd {
   private passing = false;
   /** Whether service bodies board these riders. Without them a ride takes its declared ticks. */
   boarding = false;
+  /** Optional ledger hook when crowd members board or alight a service body. */
+  onTransit?: (kind: "service.boarded" | "service.alighted", agent: string, line: string, body: string, stop: string) => void;
 
   constructor(private readonly world: JourneyWorld, specs: readonly FlowGroupSpec[]) {
     const { simfile, members } = world;
@@ -184,6 +186,10 @@ export class FlowJourneys implements ServiceCrowd {
     return { at, travelling: this.travelling };
   }
 
+  private stopId(line: string, index: number): string | undefined {
+    return this.world.simfile.services?.[line]?.stops[index]?.id;
+  }
+
   exchange(runs: Iterable<CrowdRun>, free: (run: CrowdRun) => number, tick: number): void {
     for (const run of runs) {
       if (run.moving) continue;
@@ -192,7 +198,11 @@ export class FlowJourneys implements ServiceCrowd {
         const staying = aboard.filter((journey) => {
           const hop = journey.hop as Extract<Hop, { kind: "ride" }>;
           if (run.index !== hop.ride.alight && !run.closed) return true;
-          for (const member of journey.members) run.passengers.delete(member);
+          const stop = this.stopId(run.line, run.index);
+          for (const member of journey.members) {
+            run.passengers.delete(member);
+            if (stop && this.onTransit) this.onTransit("service.alighted", member, run.line, run.id, stop);
+          }
           // A body going out of service sets its riders down; they make the rest of the way in the ride's time.
           journey.hop = { kind: "exit", to: hop.to, until: tick + hop.ride.exit + (run.index === hop.ride.alight ? 0 : this.rideTicks(hop.ride.line, run.index, hop.ride.alight)) };
           this.follow(journey);
@@ -207,7 +217,11 @@ export class FlowJourneys implements ServiceCrowd {
       while (queue && queue.length > 0 && seats > 0) {
         const first = queue[0]!, hop = first.hop as Extract<Hop, { from: string }>;
         const journey = first.members.length > seats ? this.split(first, seats) : queue.shift()!;
-        for (const member of journey.members) run.passengers.add(member);
+        const stop = this.stopId(run.line, run.index);
+        for (const member of journey.members) {
+          run.passengers.add(member);
+          if (stop && this.onTransit) this.onTransit("service.boarded", member, run.line, run.id, stop);
+        }
         seats -= journey.members.length;
         journey.hop = { kind: "ride", to: hop.to, ride: hop.ride, run: run.id };
         this.follow(journey);

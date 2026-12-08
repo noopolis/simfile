@@ -109,7 +109,7 @@ export class FidelityController {
       ...(this.schedule.isActive && { fidelity: this.current }),
       ...(nav && { closedSections: [...nav.closed].sort() }),
       occupancy: occupancyFor(this.runtime.placeIds, this.presence),
-      transit: transitFor(snapTick, this.transit),
+      transit: transitFor(snapTick, this.transit, undefined, this.runtime.services),
       ...(this.runtime.clearance && (this.runtime.clearance.hasProfiles || this.current === "coarse") && { flows: this.runtime.clearance.flows(this.transit) }),
       ...(this.runtime.clearance && { bodies: this.runtime.clearance.sample() }),
       phase,
