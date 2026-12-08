@@ -138,18 +138,22 @@ export class FlowJourneys implements ServiceCrowd {
     this.passing = true;
     const giveUp = Math.ceil(WAIT_GIVE_UP_SECONDS / this.world.secondsPerTick);
     for (let guard = 0; guard < 4; guard += 1) {
-      const due = this.wakeAt.get(tick);
-      if (!due) break;
-      this.wakeAt.delete(tick);
-      this.wakeDue(due, tick, giveUp);
+      const keys = [...this.wakeAt.keys()].filter((key) => key <= tick);
+      if (keys.length === 0) break;
+      for (const key of keys) {
+        const due = this.wakeAt.get(key);
+        if (!due) continue;
+        this.wakeAt.delete(key);
+        this.wakeDue(due, key, tick, giveUp);
+      }
     }
     this.passing = false;
   }
 
-  private wakeDue(due: readonly Journey[], tick: number, giveUp: number): void {
+  private wakeDue(due: readonly Journey[], scheduled: number, tick: number, giveUp: number): void {
     for (let n = 0; n < due.length; n += 1) {
       const journey = due[n]!;
-      if (this.armed.get(journey) !== tick) continue;
+      if (this.armed.get(journey) !== scheduled) continue;
       const hop = journey.hop;
       if (hop && (hop.kind === "timed" || hop.kind === "exit") && tick >= hop.until) this.arrive(journey, hop.to, tick, hop.kind === "timed" ? hop.through : undefined, tick);
       else if (hop?.kind === "access" && tick >= hop.until) {
@@ -305,16 +309,18 @@ export class FlowJourneys implements ServiceCrowd {
   /** The tick this journey next needs, or none while a walk or a ride will wake it. */
   private wakeTick(journey: Journey): number | undefined {
     const hop = journey.hop;
-    if (hop && (hop.kind === "timed" || hop.kind === "exit" || hop.kind === "access" || hop.kind === "wait")) return hop.until;
-    if (!hop && journey.place !== undefined) return journey.due;
-    return undefined;
+    const when = hop && (hop.kind === "timed" || hop.kind === "exit" || hop.kind === "access" || hop.kind === "wait")
+      ? hop.until : !hop && journey.place !== undefined ? journey.due : undefined;
+    // A decision between ticks is due on the next whole tick, which is the first one the old scan would have taken.
+    return when === undefined || !Number.isFinite(when) ? undefined : Math.ceil(when - 1e-9);
   }
 
   private arm(journey: Journey): void {
     let when = this.wakeTick(journey);
     if (when === undefined) { this.armed.delete(journey); return; }
     if (when <= this.processed && !this.passing) when = this.processed + 1;
-    if (this.armed.get(journey) === when) return;
+    // The bucket for this tick may already have been taken. A same-tick wake still has to be queued again.
+    if (this.armed.get(journey) === when && this.wakeAt.has(when)) return;
     this.armed.set(journey, when);
     let bucket = this.wakeAt.get(when);
     if (!bucket) this.wakeAt.set(when, bucket = []);

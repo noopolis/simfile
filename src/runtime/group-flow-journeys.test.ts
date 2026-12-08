@@ -99,6 +99,14 @@ describe("travelling groups ride services", () => {
     assert.equal(walked.atWork, 6);
   });
 
+  it("board when the stop is reached on the same tick the group decides", () => {
+    const source = line({ capacity: 40, count: 6, flows: true }).replace(
+      "access_ticks: 2, exit_ticks: 2, access: { from: home, to: stop }, exit: { from: end-stop, to: work }",
+      "access_ticks: 0, exit_ticks: 2, exit: { from: end-stop, to: work }");
+    const { rode } = ride(source, 40);
+    assert.equal(rode.size, 6);
+  });
+
   it("board the same riders whatever a camera draws", () => {
     const source = line({ capacity: 4, count: 10, flows: true });
     const plain = ride(source, 120);
