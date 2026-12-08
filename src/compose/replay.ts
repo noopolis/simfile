@@ -64,6 +64,8 @@ const parseActions = (bytes: Uint8Array): readonly ComposedRecordedAction[] => {
   return Object.freeze(actions);
 };
 
+const CHECKPOINT_MAX_ARRAY_LENGTH = 65_536;
+
 interface ReplayExpectation {
   readonly accepted_action_count: number;
   readonly action_stream_sha256: string;
@@ -120,7 +122,8 @@ export const replayComposedRunRecord = async <State>(input: Readonly<{
     throw new TypeError("composed replay input correlation is invalid");
   }
   const checkpoint = JSON.parse(checkpointBytes.toString("utf8")) as unknown;
-  assertSecretFreeComposedJson(checkpoint);
+  // A world checkpoint embeds each capability manifest as a byte array, which outgrows the 256 default.
+  assertSecretFreeComposedJson(checkpoint, { max_array_length: CHECKPOINT_MAX_ARRAY_LENGTH });
   const state = await input.adapter.restore(checkpoint);
   for (const action of actions) await input.adapter.inject({ ...action, state });
   const result = await input.adapter.finish(state);

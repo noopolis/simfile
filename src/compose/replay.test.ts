@@ -16,11 +16,13 @@ const hash = (value: Uint8Array): string => createHash("sha256").update(value).d
 const sealedRecord = async (options: Readonly<{
   accepted_action_count?: number;
   actions?: Uint8Array;
+  checkpoint_bytes?: number;
   terminal_value?: number;
 }> = {}) => {
   const root = await mkdtemp(path.join(tmpdir(), "simfile-composed-replay-"));
   const out = path.join(root, "run-replay");
-  const checkpoint = encode({ value: 1 });
+  const checkpoint = encode(options.checkpoint_bytes === undefined ? { value: 1 }
+    : { bytes: Array.from({ length: options.checkpoint_bytes }, (_, index) => index % 256), value: 1 });
   const actions = options.actions
     ?? encode('{"action":{"add":2},"boundary_tick":1,"ordinal":0}\n');
   const terminalValue = options.terminal_value ?? 3;
@@ -77,6 +79,15 @@ describe("offline composed replay", () => {
     assert.equal(receipt.exact, true);
     assert.equal(receipt.accepted_action_count, 0);
     assert.equal(receipt.terminal_tick, 2);
+  });
+
+  it("restores a checkpoint that embeds a long capability manifest byte array", async () => {
+    const fixture = await sealedRecord({ checkpoint_bytes: 700 });
+    const receipt = await replayComposedRunRecord({ adapter: adapter(), run_dir: fixture.out });
+    assert.equal(receipt.exact, true);
+    const oversized = await sealedRecord({ checkpoint_bytes: 70_000 });
+    await assert.rejects(replayComposedRunRecord({ adapter: adapter(), run_dir: oversized.out }),
+      /invalid composed JSON graph/u);
   });
 
   it("fails on tamper, missing input, and a wrong recorded boundary", async () => {
