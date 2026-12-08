@@ -31,6 +31,8 @@ for cycles. In each cycle the first party, youngest first among those in
 another's physical way, whose yield frees a partner gives way: it drops its
 claims and steps to the nearest reachable spot clear of its partners' paths,
 or backs along its own course, until nobody waits on it or twelve ticks pass.
+A walker backing off asks only those behind it going its own way to back off
+too, never one coming the other way.
 With no spot free, the one that backs off is the first with room behind it: a
 walker where its walk begins has none.
 Spots come only from walkable ground (`foot-ground.ts`): the centre lines and
@@ -128,6 +130,9 @@ the equivalence and opt-in scaling tests.
   (`joinWalk`) and settles soft ones (`resolveThrough`), shared with the
   planner. `scheduled-services.ts` holds a rider whose vehicle is full.
 - `conflict-yield.ts` holds movers short of `navigation.conflicts` discs.
+  An alternating disc keeps its turn in `NavigationWorld.conflictTurns` and
+  also sees riders walking to a stop (`ScheduledServices.footWalks`), whose
+  holds `ClearanceWorld` drops each tick since `profile-yield.ts` never sees them.
 - `profile-yield.ts` resolves shared-node right-of-way (cross-profile and
   same-profile for non-`FootTraffic` profiles with center-distance vertical
   separation), longitudinal link following-distance queuing for all profiles,
