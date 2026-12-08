@@ -4,6 +4,7 @@ import { FootSpace } from "./foot-space.js";
 import type { WalkableGround } from "./foot-ground.js";
 import { seededHash } from "./seeded-random.js";
 import { footSlices, type FootAccount, type FootKnot } from "./foot-walker.js";
+import { effectiveStopAt } from "./navigation-trip.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
 // one party backs out of the way, at most for the given number of ticks.
@@ -220,7 +221,14 @@ function heading(token: FootAccount): [number, number] {
   return [b[0] - a[0], b[2] - a[2]];
 }
 
-const sameWay = (a: FootAccount, b: FootAccount): boolean => {
+/** Whether a walker stands waiting where it was told to stop, at a disc, a light or a queue. */
+export function waiting(token: FootAccount): boolean {
+  const { trip } = token.course(), stop = effectiveStopAt(trip);
+  return stop !== undefined && stop < trip.totalSteps && trip.progressSteps >= stop - 1e-9;
+}
+
+/** Whether two walkers face the same way along their courses where they stand. */
+export const sameWay = (a: FootAccount, b: FootAccount): boolean => {
   const [ax, az] = heading(a), [bx, bz] = heading(b);
   return ax * bx + az * bz > 0;
 };
