@@ -36,6 +36,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   const links: FlowLink[] = [];
   const lengths = new Map<string, number>();
   for (const spec of nav.links) {
+    if (!pedestrianLink(spec)) continue;
     const [from, to] = spec;
     const a = nodes[from], b = nodes[to];
     if (!a || !b) continue;
@@ -86,6 +87,17 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
       return { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
     }
   };
+};
+
+/** A link the walking crowd may use: class `w`, a walk section, or an unclassified legacy link. Roads, cycleways and rails stay out. */
+export const pedestrianLink = (spec: readonly unknown[]): boolean => {
+  const third = spec[2];
+  const fourth = spec[3];
+  const options = (third && typeof third === "object" ? third : fourth && typeof fourth === "object" ? fourth : undefined) as { classes?: readonly string[] } | undefined;
+  const classes = options?.classes;
+  if (classes && classes.length > 0) return classes.includes("w");
+  const section = typeof third === "string" ? third : undefined;
+  return section === undefined || section.startsWith("walk/");
 };
 
 const walkGate = (openings: Simfile["navigation"] extends infer N ? N extends { openings?: infer O } ? O : never : never): ((node: number, tick: number) => boolean) | undefined => {
