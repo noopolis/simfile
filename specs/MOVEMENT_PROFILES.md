@@ -185,8 +185,10 @@ Optional discs on a node. Every profile uses them. A mover whose distance to
 the node is at most `radius` is inside and is not held. Any other mover within
 `approach` metres (default `4 * radius`) whose course still enters the disc
 waits at its current step; a mover leaving it, or passing by, neither waits
-nor holds anyone. When
-nobody is inside, the highest `yield_priority` proceeds and the others wait.
+nor holds anyone. When nobody is inside, the highest `yield_priority` proceeds
+and the others wait. Movers of equal `yield_priority` never hold each other: a
+disc orders only movers of different priorities, so a crowd crosses together
+and two trams on one line leave each other to clearance.
 Deterministic, stochastic, and agent actors share the same hold.
 
 ```yaml

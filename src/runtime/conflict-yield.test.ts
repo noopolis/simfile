@@ -75,4 +75,20 @@ describe("conflict discs", () => {
     };
     assert.equal(arrival(leaving), arrival(leaving.replace(/\n    - \{ node: x[^\n]*/, "").replace("navigation:\n  conflicts:", "")));
   });
+
+  it("lets movers of one priority cross a disc together", () => {
+    // Two walkers meet at the crossing: neither waits for the other.
+    const walkers = world
+      .replace("{ chain: \"w - x - e\", section: we_way, classes: [service_lane] }", "{ chain: \"w - x - e\", section: we_way, classes: [walkway] }")
+      .replace("driver: { policy: goer, access: base, profile: tug,", "driver: { policy: goer, access: base, profile: walker,");
+    const arrivals = (source: string): number[] => {
+      const trace = runSimfileTrace(parseSimfileSource(source).simfile, { runId: "cfl", seed: "cfl-1", ticks: 20 });
+      return ["ped", "driver"].map((actor) => {
+        const event = trace.events.find((e) => e.kind === "presence.arrived" && e.actor === actor && (e.target === "south" || e.target === "east"));
+        assert.ok(event, actor);
+        return (event.payload as { tick: number }).tick;
+      });
+    };
+    assert.deepEqual(arrivals(walkers), arrivals(walkers.replace(/\n    - \{ node: x[^\n]*/, "").replace("navigation:\n  conflicts:", "")));
+  });
 });
