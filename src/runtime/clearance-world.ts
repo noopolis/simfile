@@ -266,7 +266,10 @@ export class ClearanceWorld {
     if (this.hasProfiles && this.navigation) {
       const bodyViews = this.activeBodyViews();
       applySharedNodeYielding(this.navigation, this.walks, bodyViews, transit);
-      applyConflictYield(this.navigation, conflictFeet([...this.walks.keys(), ...this.services?.footWalks() ?? []]),
+      // Riders' walks to a stop are not in `walks`, so their holds from the last tick are dropped here.
+      const riders = [...this.services?.footWalks() ?? []];
+      for (const walk of riders) delete walk.trip.yieldStopAt;
+      applyConflictYield(this.navigation, conflictFeet([...this.walks.keys(), ...riders]),
         bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })), tick);
     }
     this.groups?.enforceCohesion(this.walkByActor, transit, tick);

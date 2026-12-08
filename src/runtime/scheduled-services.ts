@@ -287,8 +287,6 @@ export class ScheduledServices {
 
   /** The rider gives up its ride. */
   leave(id: string): void { this.bookings.delete(id); this.waitQueues.remove(id); }
-  /** Riders walking to or from their stop. */
-  *footWalks(): Iterable<FootJourney> { for (const booking of this.bookings.values()) if (booking.walk) yield booking.walk; }
 
   /** Prepares active service bookings for `coarse` fidelity by releasing FootTraffic and seeding FIFO queues. */
   enterCoarse(tick: number, transit: ReadonlyMap<string, TransitState>): void {
@@ -311,12 +309,12 @@ export class ScheduledServices {
       (kind, agent, service, body, stop, c) => this.transitions.push({ kind, agent, service, body, stop, ...(c && { causes: c }) }), allow, causes);
   }
 
+  /** Riders walking to or from their stop. */
+  *footWalks(): Iterable<FootJourney> { for (const booking of this.bookings.values()) if (booking.walk) yield booking.walk; }
   /** Syncs observer-driven detail for every active rider walk before foot traffic steps. */
   syncDetail(): void { for (const booking of this.bookings.values()) booking.walk?.syncDetail(); }
-
   /** Syncs timed-opening waits for every active rider walk at `tick`. */
   syncOpenings(tick: number): void { for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick); }
-
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,

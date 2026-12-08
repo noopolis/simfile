@@ -1,7 +1,8 @@
 // Holds movers short of a declared conflict disc until it is clear.
 // The mover already inside finishes. Among those waiting, higher yield_priority goes first.
 // An alternating disc is a narrow passage: one way passes while the other waits, and the
-// turn passes to the waiting way after `alternate` ticks, once the passage has emptied.
+// turn passes to the waiting way after `alternate` ticks and once the passage has emptied,
+// or after another `alternate` ticks of emptying, so neither way starves.
 import { poseOnCourse, upperBound } from "../kernel/course.js";
 import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
 import type { FootJourney } from "./foot-journey.js";
@@ -92,11 +93,14 @@ function alternate(zone: ConflictZone, turns: Map<ConflictZone, ConflictTurn>, n
   const waiting = flows.find((f) => !along(f.way));
   const passing = flows.some((f) => along(f.way) && f.mover.inside);
   const coming = flows.some((f) => along(f.way) && !f.mover.inside);
-  if (!turn.draining && waiting && (tick - turn.since >= zone.alternate! || !coming)) turn = { ...turn, draining: true };
-  if (turn.draining && !passing && waiting) turn = start(waiting.way);
+  // One of the other way already inside cannot wait there, so the passage starts emptying for it at once.
+  const stranded = flows.some((f) => !along(f.way) && f.mover.inside);
+  if (!turn.draining && waiting && (tick - turn.since >= zone.alternate! || !coming || stranded)) turn = { ...turn, since: tick, draining: true };
+  // The passage empties for at most another `alternate` ticks, so a way that keeps feeding it cannot starve the other.
+  if (turn.draining && waiting && (!passing || tick - turn.since >= zone.alternate!)) turn = start(waiting.way);
   turns.set(zone, turn);
-  // The other way waits wherever it stands, even inside; while the passage empties, only those inside going its way move.
-  for (const f of flows) if (turn.draining ? !(f.mover.inside && along(f.way)) : !along(f.way)) hold(f.mover.trip);
+  // Whoever is inside finishes. Outside, the other way waits, and while the passage empties so does everyone.
+  for (const f of flows) if (!f.mover.inside && (turn.draining || !along(f.way))) hold(f.mover.trip);
 }
 
 // Every walk the discs see: a coarse one only counts for a passage that turns.
@@ -122,13 +126,26 @@ export function applyConflictYield(
     movers.push(mover);
     everyone.push(mover);
   }
+  // Movers sit in cells as wide as the widest approach, so a disc only looks at the cells around it.
+  const cell = Math.max(...world.conflicts.map((zone) => zone.approach), 1e-6);
+  const index = (i: number, j: number) => i * 1048576 + j, key = (x: number, z: number) => index(Math.floor(x / cell), Math.floor(z / cell));
+  const cells = (list: ConflictMover[]) => {
+    const grid = new Map<number, ConflictMover[]>();
+    for (const mover of list) {
+      const k = key(mover.at[0], mover.at[2]);
+      grid.get(k)?.push(mover) ?? grid.set(k, [mover]);
+    }
+    return grid;
+  };
+  const grids = { all: cells(everyone), detailed: cells(movers) };
   for (const zone of world.conflicts) {
     const node = world.nodes[zone.node];
     if (!node) continue;
     // A passage turns for every walker, coarse or not: one that would only join the crowd
     // once it met someone still takes up the passage when it does.
-    const near: ConflictMover[] = [];
-    for (const mover of zone.alternate ? everyone : movers) {
+    const grid = zone.alternate ? grids.all : grids.detailed, near: ConflictMover[] = [];
+    const cx = Math.floor(node[0] / cell), cz = Math.floor(node[2] / cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const mover of grid.get(index(cx + dx, cz + dz)) ?? []) {
       const distance = xz(mover.at, node);
       if (distance > zone.approach) continue;
       mover.inside = distance <= zone.radius;
