@@ -10,7 +10,8 @@ import type { HandoffVerification } from "./fidelity-handoff.js";
 import { FidelityController, type SeekOptions } from "./fidelity-session.js";
 import { clampAndRound } from "./numeric.js";
 import { GoalEngine, type ObserveResult } from "./goal-engine.js";
-import { groupFlowsFromSimfile } from "./group-flow-world.js";
+import { groupFlowsFromSimfile, type GroupFlowTick } from "./group-flow-world.js";
+import { groupFlowSample } from "./group-flow-sample.js";
 import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick, WORLD_ACTOR } from "./step-tick.js";
@@ -217,7 +218,7 @@ export const createSimfileTraceSession = (
   }
   const engine = new GoalEngine(simfile, runtime.travelOptions, options.seed, clock.simPerTickSeconds, planners, runtime.derived, members, streams, groups, restTracker, profileOf, speedOf);
   const groupFlows = groupFlowsFromSimfile(simfile, { members, travelOptions: runtime.travelOptions, planners, seed: options.seed, secondsPerTick: clock.simPerTickSeconds, services: runtime.clearance?.services });
-  let groupTick: { travelling: number; at: Readonly<Record<string, number>>; loads: Readonly<Record<string, number>> } | undefined;
+  let groupTick: GroupFlowTick | undefined;
   const goals = engine.size > 0 ? engine : undefined;
   engine.wakeEveryMember = options.diagnostics?.wakeEveryMember === true;
   const places = new Set(Object.keys(simfile.places));
@@ -267,16 +268,10 @@ export const createSimfileTraceSession = (
       ...counted,
       at,
       ...(groupTick && { travelling: counted.travelling + groupTick.travelling }),
+      ...(groupTick?.rides && Object.keys(groupTick.rides.parked).length > 0 && { parked: groupTick.rides.parked }),
       ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
-    const flowLoads = groupTick && Object.keys(groupTick.loads).length > 0 ? {
-      byProfile: { walk: groupTick.travelling },
-      byCorridor: { ...sample.flows?.byCorridor },
-      byLink: Object.fromEntries(Object.entries(groupTick.loads).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([link, load]) => {
-        const [from, to] = link.split(">").map(Number);
-        return [link, { link, corridor: link, from, to, load, capacity: load, byProfile: { walk: load } }];
-      }))
-    } : undefined;
+    const flowLoads = groupTick && groupFlowSample(groupTick, sample.flows?.byCorridor);
     const fullSample = { ...sample, crowd, ...(flowLoads && { flows: { ...sample.flows, ...flowLoads, byProfile: { ...sample.flows?.byProfile, ...flowLoads.byProfile } } }) };
     if (!recordedTrip) return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     return { sample: fullSample, events, recorded: {

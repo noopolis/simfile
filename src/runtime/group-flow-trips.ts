@@ -1,7 +1,7 @@
 // Gathers cohort members into travelling groups. Members who hold the same places for the day and
 // leave within the same few minutes travel as one count, led by one of them. Cohorts that would use
-// a private vehicle stay per person. The world's declared outings send a share of each start-and-away
-// pair out and back as further groups.
+// a private vehicle stay per person, unless that vehicle's profile rides in flow groups. The world's
+// declared outings send a share of each start-and-away pair out and back as further groups.
 
 import { memberId } from "../schema/cohorts.js";
 import type { Simfile } from "../schema/model.js";
@@ -25,12 +25,13 @@ export interface FlowGroupSpec {
   goals?: CompiledGoal[];
 }
 
-/** Whether a cohort travels as groups: a goal seeker that would not take a private vehicle. */
-export const travelsAsGroups = (simfile: Pick<Simfile, "cohorts" | "policies" | "services">, cohortId: string | undefined): boolean => {
+/** Whether a cohort travels as groups: a goal seeker that would take no private vehicle but one whose profile rides in flow groups. */
+export const travelsAsGroups = (simfile: Pick<Simfile, "cohorts" | "policies" | "services" | "movement_profiles">, cohortId: string | undefined): boolean => {
   const policy = simfile.policies?.[simfile.cohorts?.[cohortId ?? ""]?.policy ?? ""];
   if (policy?.kind !== "goal_seeker") return false;
   const services = new Set(Object.values(simfile.services ?? {}).map((service) => service.mode));
-  return !Object.entries(policy.modes ?? {}).some(([mode, weight]) => weight > 0 && mode !== "walk" && !services.has(mode));
+  const grouped = (mode: string): boolean => mode === "walk" || services.has(mode) || simfile.movement_profiles?.[mode]?.flow_groups === true;
+  return !Object.entries(policy.modes ?? {}).some(([mode, weight]) => weight > 0 && !grouped(mode));
 };
 
 /** The members who travel one by one: all of them, or with flow groups only those who would take a private vehicle. */

@@ -5,6 +5,23 @@ file declares. Package releases follow their own numbers.
 
 ## Simfile 0.2
 
+### Riding flow groups
+
+- `movement_profiles.<id>.flow_groups: true` lets a goal-seeking cohort whose
+  own profile is `<id>` travel as counted flow groups (it needs
+  `navigation.flow_groups: true` and `classes`). Its groups ride only links
+  whose classes the profile holds, at the profile's speed, by the shortest
+  length; they wait at every opening that applies to those classes. A ride
+  ends at the goal when the profile may rest there, else at the rest place
+  nearest the goal on foot, and the group walks on; its vehicles stay parked
+  there until it walks back to them. When its vehicles cannot make a trip the
+  group walks. Flow groups count parked vehicles but do not fill
+  `rest_capacity`.
+- Worlds with riding flow groups report each link's load under the profile on
+  it, the riders who entered each link (`flows.byLink.<link>.entered`), the
+  trips groups set off by mode (`flows.trips`) and the vehicles parked by
+  place and profile (`crowd.parked`). Walk-only flow worlds keep their shape.
+
 ### Conflict discs
 
 - `navigation.conflicts` is an optional list of `{ node, radius, approach }`.

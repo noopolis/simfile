@@ -2,7 +2,11 @@
 
 import type { Simfile } from "../schema/model.js";
 import type { CohortMembers } from "./cohort-members.js";
+import { holderAccessProfile } from "../schema/access.js";
+import { resolveProfileById } from "../schema/profiles.js";
 import { FlowJourneys } from "./group-flow-journeys.js";
+import { classGate, linkSpecClasses, profileNetworks } from "./group-flow-profiles.js";
+import { FlowRides } from "./group-flow-rides.js";
 import { flowGroups } from "./group-flow-trips.js";
 import { GroupFlows, linkBetween, usesGroupFlows, type FlowLink, type FlowNode, type FlowObserver, type FlowTick } from "./group-flows.js";
 import type { RoutePlanner } from "./route-planner.js";
@@ -19,9 +23,20 @@ export interface GroupFlowDeps {
   services?: ScheduledServices;
 }
 
+/** A tick of the travelling groups; worlds with riding profiles also split loads by profile and count trips and parked vehicles. */
+export interface GroupFlowTick extends FlowTick {
+  readonly rides?: {
+    readonly loads: Readonly<Record<string, Readonly<Record<string, number>>>>;
+    readonly entered: Readonly<Record<string, Readonly<Record<string, number>>>>;
+    readonly travelling: Readonly<Record<string, number>>;
+    readonly trips: Readonly<Record<string, number>>;
+    readonly parked: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  };
+}
+
 export interface GroupFlowWorld {
   readonly journeys: FlowJourneys;
-  step(tick: number): FlowTick;
+  step(tick: number): GroupFlowTick;
 }
 
 /** The travelling groups of a world with `navigation.flow_groups`, or nothing when it has none. */
@@ -35,6 +50,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   const adj: number[][] = nodes.map(() => []);
   const links: FlowLink[] = [];
   const lengths = new Map<string, number>();
+  const walkBack: { to: number; length: number }[][] = nodes.map(() => []);
   for (const spec of nav.links) {
     if (!pedestrianLink(spec)) continue;
     const [from, to] = spec;
@@ -44,8 +60,9 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     links.push(link);
     lengths.set(`${from}>${to}`, link.length);
     adj[from]!.push(to);
+    walkBack[to]!.push({ to: from, length: link.length });
   }
-  const closed = walkGate(nav.openings ?? []);
+  const closed = classGate(nav.openings, (classes) => !classes || classes.length === 0 || classes.includes("w"));
   const flows = new GroupFlows({ nodes, links, packets: [], ...(closed && { closed }) });
   const radius = nav.detail_radius ?? 40;
   const nodeOf = (place: string): number | undefined => {
@@ -71,7 +88,16 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     walks.set(key, walk);
     return walk;
   };
-  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute }, specs);
+  const ridden = new Set<string>();
+  for (const cohort of deps.members.cohortIds) {
+    const own = holderAccessProfile(simfile, deps.members.cohort(cohort)!);
+    if (own !== undefined && simfile.movement_profiles?.[own]?.flow_groups === true) ridden.add(own);
+  }
+  const networks = profileNetworks(simfile, ridden, nodes, spacing);
+  const rideFlows = new Map([...networks].map(([id, network]) => [id, network.flows]));
+  const walkSpeed = resolveProfileById(simfile, "walk").speed ?? simfile.movement?.walk_speed ?? 1.34;
+  const rides = networks.size > 0 ? new FlowRides({ simfile, networks, walkSpeed, secondsPerTick: deps.secondsPerTick, walkBack, walkRoute }) : undefined;
+  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute, ...(rides && { rides, rideFlows }) }, specs);
   if (deps.services) {
     deps.services.crowd = journeys;
     journeys.boarding = true;
@@ -82,9 +108,25 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
     step(tick) {
       journeys.beforeWalk(tick);
       const walked = flows.step(tick);
+      const ridden = [...rideFlows].map(([id, ride]) => [id, ride.step(tick)] as const);
       journeys.afterWalk(flows.takeArrivals(), tick);
+      for (const [, ride] of rideFlows) journeys.afterWalk(ride.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();
-      return { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
+      const base = { ...walked, at, travelling: Math.max(0, walked.travelling + travelling) };
+      if (!rides) return base;
+      const loads = { ...walked.loads };
+      let riding = 0;
+      for (const [, tickOf] of ridden) { Object.assign(loads, tickOf.loads); riding += tickOf.travelling; }
+      const { trips, parked } = journeys.takeTrips();
+      return {
+        ...base, loads, travelling: base.travelling + riding, queue: walked.queue + ridden.reduce((sum, [, t]) => sum + t.queue, 0),
+        rides: {
+          loads: Object.fromEntries(ridden.map(([id, t]) => [id, t.loads])),
+          entered: Object.fromEntries(ridden.map(([id, t]) => [id, t.entered ?? {}])),
+          travelling: Object.fromEntries(ridden.map(([id, t]) => [id, t.travelling])),
+          trips, parked
+        }
+      };
     }
   };
 };
@@ -98,23 +140,6 @@ export const pedestrianLink = (spec: readonly unknown[]): boolean => {
   if (classes && classes.length > 0) return classes.includes("w");
   const section = typeof third === "string" ? third : undefined;
   return section === undefined || section.startsWith("walk/");
-};
-
-const walkGate = (openings: Simfile["navigation"] extends infer N ? N extends { openings?: infer O } ? O : never : never): ((node: number, tick: number) => boolean) | undefined => {
-  const byNode = new Map<number, { cycle_ticks: number; open_ticks: number; offset_ticks?: number; classes?: readonly string[] }[]>();
-  for (const opening of openings ?? []) {
-    if (opening.node === undefined) continue;
-    if (opening.classes && opening.classes.length > 0 && !opening.classes.includes("w")) continue;
-    const list = byNode.get(opening.node) ?? [];
-    list.push(opening);
-    byNode.set(opening.node, list);
-  }
-  if (byNode.size === 0) return undefined;
-  return (node, tick) => (byNode.get(node) ?? []).some((opening) => {
-    const offset = opening.offset_ticks ?? 0;
-    const phase = (((tick - offset) % opening.cycle_ticks) + opening.cycle_ticks) % opening.cycle_ticks;
-    return phase >= opening.open_ticks;
-  });
 };
 
 const shortest = (adj: readonly number[][], from: number, to: number): number[] | undefined => {
