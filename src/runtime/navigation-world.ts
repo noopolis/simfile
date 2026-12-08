@@ -3,6 +3,7 @@ import { linkAllowedForProfile } from "../schema/profiles.js";
 
 import type { CrowdDetail } from "./crowd-detail.js";
 import { FootTraffic } from "./foot-traffic.js";
+import type { ConflictTurn } from "./conflict-yield.js";
 
 export function segmentLength(a: BodyPose, b: BodyPose): number {
   const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
@@ -41,6 +42,9 @@ function dequeue(heap: Entry[]): Entry {
   return first;
 }
 
+// A declared conflict disc; `alternate` makes it a narrow passage that turns between its two ways.
+export interface ConflictZone { node: number; radius: number; approach: number; alternate?: number }
+
 export class NavigationWorld {
   readonly closed = new Set<string>();
   /** The event that last closed or opened each section, which a walker it holds can cite. */
@@ -66,7 +70,8 @@ export class NavigationWorld {
   private readonly openingsByNode = new Map<number, NavigationOpening[]>();
   private readonly routeOpenings = new WeakMap<NavigationGates, { progress: number; openings: NavigationOpening[] }[]>();
   readonly hasOpenings: boolean;
-  readonly conflicts: { node: number; radius: number; approach: number }[];
+  readonly conflicts: ConflictZone[];
+  readonly conflictTurns = new Map<ConflictZone, ConflictTurn>();
 
   constructor(spec: NavigationSpec, maxProfileDiameter = 0) {
     this.nodes = spec.nodes;
@@ -96,7 +101,8 @@ export class NavigationWorld {
     this.conflicts = (spec.conflicts ?? []).map((conflict) => ({
       node: conflict.node,
       radius: conflict.radius,
-      approach: conflict.approach ?? conflict.radius * 4
+      approach: conflict.approach ?? conflict.radius * 4,
+      ...(conflict.alternate !== undefined && { alternate: conflict.alternate })
     }));
     for (const opening of openings) {
       if (opening.section !== undefined) {
