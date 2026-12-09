@@ -35,8 +35,13 @@ export const travelsAsGroups = (simfile: Pick<Simfile, "cohorts" | "policies" | 
 };
 
 /** The members who travel one by one: all of them, or with flow groups only those who would take a private vehicle. */
-export const perPersonMembers = (simfile: Simfile, members: CohortMembers): Iterable<string> =>
-  simfile.navigation?.flow_groups === true ? [...members.ids()].filter((id) => !travelsAsGroups(simfile, members.cohortOf(id))) : members.ids();
+export function* perPersonMembers(simfile: Simfile, members: CohortMembers): Generator<string> {
+  const flows = simfile.navigation?.flow_groups === true;
+  for (const cohort of members.cohortIds) {
+    if (flows && travelsAsGroups(simfile, cohort)) continue;
+    for (let index = 0; index < members.cohort(cohort)!.count; index += 1) yield memberId(cohort, index);
+  }
+}
 
 const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
   const list = map.get(key);
@@ -51,17 +56,21 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
   const shares = (simfile.navigation?.outings ?? []).map(outingTrip);
   for (const cohort of members.cohortIds) {
     if (!travelsAsGroups(simfile, cohort)) continue;
-    const goals = members.goals(cohort);
+    const spec = members.cohort(cohort)!, goals = spec.goals.map((_, index) => index);
+    // The time a member's day is grouped by: its first `by`, else its first later `not_before`.
+    const byGoal = spec.goals.findIndex((goal) => goal.by !== undefined);
+    const timedGoal = byGoal >= 0 ? byGoal : spec.goals.findIndex((goal, i) => i > 0 && goal.not_before !== undefined);
+    const timedField = byGoal >= 0 ? "by" : "not_before";
     const groups = new Map<string, { at: number; id: string; start: string }[]>();
     const pairs = new Map<string, string[]>();
-    for (let index = 0; index < members.cohort(cohort)!.count; index += 1) {
-      const setup = members.setup(memberId(cohort, index))!;
-      const held = goals.map((goal) => members.goalOn(setup, goal.index, 0));
-      const timed = held.find((goal) => goal.by !== undefined) ?? held.find((goal, i) => i > 0 && goal.notBefore !== undefined);
-      const at = timed?.by ?? timed?.notBefore ?? 0;
-      push(groups, `${setup.start}|${held.map((goal) => goal.at).join("|")}|${Math.floor(at / BUCKET_SECONDS)}`, { at, id: setup.id, start: setup.start });
-      const away = held.find((goal) => goal.at !== setup.start)?.at;
-      if (away) push(pairs, `${setup.start}\u0000${away}`, setup.id);
+    for (let index = 0; index < spec.count; index += 1) {
+      // Only the draws grouping reads: the start, each goal's place and the one grouping time.
+      const id = memberId(cohort, index), start = members.start(id)!;
+      const places = goals.map((goal) => members.goalPlace(cohort, index, goal, 0));
+      const at = timedGoal >= 0 ? members.goalTime(cohort, index, timedGoal, 0, timedField) ?? 0 : 0;
+      push(groups, `${start}|${places.join("|")}|${Math.floor(at / BUCKET_SECONDS)}`, { at, id, start });
+      const away = places.find((place) => place !== start);
+      if (away) push(pairs, `${start}\u0000${away}`, id);
     }
     let n = 0;
     for (const list of groups.values()) {
