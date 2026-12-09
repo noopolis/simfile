@@ -86,8 +86,11 @@ the equivalence and opt-in scaling tests.
   noise, lookup ids, their two-snapshot retention, and an unhashed fast path
   for non-departing mechanical policy reads); `planner-graph.ts` caches
   speed-independent open graphs, mode-filtered declared-route adjacency lists,
-  and all-pairs walk-length matrices computed by single-source Dijkstra under
-  bounded LRU limits; `planner-search.ts` runs indexed earliest-arrival and
+  and all-pairs walk-length matrices under bounded LRU limits;
+  `planner-walk-lengths.ts` computes those matrices by single-source Dijkstra
+  and patches the matrix of an actor standing on its own nodes from one shared
+  base (only its moved places are searched again, bit for bit equal to a full
+  recomputation); `planner-search.ts` runs indexed earliest-arrival and
   latest-departure searches with early target termination and hub-pruned
   derived-walk expansion (one tick per change of way); `planner-closures.ts`
   filters declared walk, ride, clearance routes and service lines by snapshot

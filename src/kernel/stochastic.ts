@@ -1,4 +1,4 @@
-import { sha256Bytes, utf8Bytes } from "./sha256.js";
+import { sha256Words } from "./sha256.js";
 
 const TWO_POW_53 = 2 ** 53;
 
@@ -13,10 +13,10 @@ export interface UniformDrawInput {
 
 const normalizeSeed = (value: string): string => value.trim();
 
+// The digest's leading 53 bits as a unit fraction: its first word and the top 21 bits of its second.
 const sampleUnitInterval = (input: string): number => {
-  const digest = sha256Bytes(utf8Bytes(input));
-  const leading = new DataView(digest.buffer, digest.byteOffset, digest.byteLength).getBigUint64(0, false);
-  return Number(leading >> 11n) / TWO_POW_53;
+  const words = sha256Words(input);
+  return (words[0]! * 0x200000 + (words[1]! >>> 11)) / TWO_POW_53;
 };
 
 /** One unit draw in [0, 1) for a full stream key, such as a goal draw `run_seed:goal:<actor>:<goal>:<day>:<key>`. */

@@ -2,6 +2,9 @@
  * Synchronous, dependency-free SHA-256 (FIPS 180-4). The deterministic draw
  * and digest helpers use this one implementation in every host, so a browser
  * bundle and the Node CLI derive byte-identical values without `node:crypto`.
+ *
+ * Every seeded draw hashes a short key, so hashing reuses one message buffer,
+ * one schedule and one state, and encodes text straight into the buffer.
  */
 const ROUND_CONSTANTS = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -14,97 +17,93 @@ const ROUND_CONSTANTS = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]);
 
-const INITIAL_STATE = [
+const INITIAL_STATE = new Uint32Array([
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-] as const;
+]);
 
 const BLOCK_BYTES = 64;
 const HEX = "0123456789abcdef";
-
-const rotateRight = (value: number, bits: number): number => (value >>> bits) | (value << (32 - bits));
 
 const ENCODER = new TextEncoder();
 
 /** Encodes a string as well-formed UTF-8, matching Node's `Buffer.from(text, "utf8")`. */
 export const utf8Bytes = (text: string): Uint8Array => ENCODER.encode(text);
 
-const padMessage = (message: Uint8Array): Uint8Array => {
-  const paddedLength = Math.ceil((message.length + 9) / BLOCK_BYTES) * BLOCK_BYTES;
-  const padded = new Uint8Array(paddedLength);
-  padded.set(message);
-  padded[message.length] = 0x80;
-  const view = new DataView(padded.buffer);
-  const bitLength = message.length * 8;
-  view.setUint32(paddedLength - 8, Math.floor(bitLength / 2 ** 32), false);
-  view.setUint32(paddedLength - 4, bitLength >>> 0, false);
+// Hashing is synchronous and never re-entered, so one buffer, schedule and state serve every digest.
+let buffer = new Uint8Array(4 * BLOCK_BYTES);
+const SCHEDULE = new Uint32Array(64);
+const STATE = new Uint32Array(8);
+
+/** Room for `bytes` message bytes plus padding; returns the padded length. */
+const reserve = (bytes: number): number => {
+  const padded = Math.ceil((bytes + 9) / BLOCK_BYTES) * BLOCK_BYTES;
+  if (buffer.length < padded) buffer = new Uint8Array(Math.max(padded, buffer.length * 2));
   return padded;
 };
 
-const compressBlock = (state: Uint32Array, schedule: Uint32Array, view: DataView, offset: number): void => {
-  for (let index = 0; index < 16; index += 1) {
-    schedule[index] = view.getUint32(offset + index * 4, false);
+/** Pads the `length` message bytes already in the buffer, hashes them, and leaves the digest words in STATE. */
+const digestBuffer = (length: number, padded: number): void => {
+  const bytes = buffer;
+  bytes[length] = 0x80;
+  bytes.fill(0, length + 1, padded - 8);
+  const high = Math.floor(length / 0x20000000), low = (length * 8) >>> 0;
+  bytes[padded - 8] = high >>> 24; bytes[padded - 7] = high >>> 16; bytes[padded - 6] = high >>> 8; bytes[padded - 5] = high;
+  bytes[padded - 4] = low >>> 24; bytes[padded - 3] = low >>> 16; bytes[padded - 2] = low >>> 8; bytes[padded - 1] = low;
+  STATE.set(INITIAL_STATE);
+  const w = SCHEDULE, k = ROUND_CONSTANTS;
+  for (let offset = 0; offset < padded; offset += BLOCK_BYTES) {
+    for (let i = 0, at = offset; i < 16; i += 1, at += 4) {
+      w[i] = (bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const w15 = w[i - 15]!, w2 = w[i - 2]!;
+      const sigma0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+      const sigma1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+      w[i] = w[i - 16]! + sigma0 + w[i - 7]! + sigma1;
+    }
+    let a = STATE[0]!, b = STATE[1]!, c = STATE[2]!, d = STATE[3]!, e = STATE[4]!, f = STATE[5]!, g = STATE[6]!, h = STATE[7]!;
+    for (let i = 0; i < 64; i += 1) {
+      const sum1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const temp1 = (h + sum1 + ((e & f) ^ (~e & g)) + k[i]! + w[i]!) | 0;
+      const sum0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const temp2 = (sum0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + temp1) | 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+    }
+    STATE[0] = STATE[0]! + a; STATE[1] = STATE[1]! + b; STATE[2] = STATE[2]! + c; STATE[3] = STATE[3]! + d;
+    STATE[4] = STATE[4]! + e; STATE[5] = STATE[5]! + f; STATE[6] = STATE[6]! + g; STATE[7] = STATE[7]! + h;
   }
-  for (let index = 16; index < 64; index += 1) {
-    const w15 = schedule[index - 15]!;
-    const w2 = schedule[index - 2]!;
-    const sigma0 = rotateRight(w15, 7) ^ rotateRight(w15, 18) ^ (w15 >>> 3);
-    const sigma1 = rotateRight(w2, 17) ^ rotateRight(w2, 19) ^ (w2 >>> 10);
-    schedule[index] = (schedule[index - 16]! + sigma0 + schedule[index - 7]! + sigma1) >>> 0;
-  }
-
-  let a = state[0]!, b = state[1]!, c = state[2]!, d = state[3]!, e = state[4]!, f = state[5]!, g = state[6]!, h = state[7]!;
-  for (let index = 0; index < 64; index += 1) {
-    const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
-    const choice = (e & f) ^ (~e & g);
-    const temp1 = (h + sum1 + choice + ROUND_CONSTANTS[index]! + schedule[index]!) >>> 0;
-    const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
-    const majority = (a & b) ^ (a & c) ^ (b & c);
-    const temp2 = (sum0 + majority) >>> 0;
-    h = g;
-    g = f;
-    f = e;
-    e = (d + temp1) >>> 0;
-    d = c;
-    c = b;
-    b = a;
-    a = (temp1 + temp2) >>> 0;
-  }
-
-  state[0] = (state[0]! + a) >>> 0;
-  state[1] = (state[1]! + b) >>> 0;
-  state[2] = (state[2]! + c) >>> 0;
-  state[3] = (state[3]! + d) >>> 0;
-  state[4] = (state[4]! + e) >>> 0;
-  state[5] = (state[5]! + f) >>> 0;
-  state[6] = (state[6]! + g) >>> 0;
-  state[7] = (state[7]! + h) >>> 0;
 };
 
-// One schedule serves every digest: hashing is synchronous and never re-entered.
-const SCHEDULE = new Uint32Array(64);
+/** Hashes a string's UTF-8 bytes and returns the eight digest words; the array is reused by the next digest. */
+export const sha256Words = (text: string): Uint32Array => {
+  // UTF-8 takes at most three bytes per UTF-16 unit.
+  reserve(text.length * 3);
+  const { written } = ENCODER.encodeInto(text, buffer);
+  digestBuffer(written, Math.ceil((written + 9) / BLOCK_BYTES) * BLOCK_BYTES);
+  return STATE;
+};
 
 /** Returns the 32-byte SHA-256 digest of raw bytes. */
 export const sha256Bytes = (message: Uint8Array): Uint8Array => {
-  const padded = padMessage(message);
-  const view = new DataView(padded.buffer);
-  const state = new Uint32Array(INITIAL_STATE);
-  for (let offset = 0; offset < padded.length; offset += BLOCK_BYTES) {
-    compressBlock(state, SCHEDULE, view, offset);
-  }
-
+  const padded = reserve(message.length);
+  buffer.set(message);
+  digestBuffer(message.length, padded);
   const digest = new Uint8Array(32);
-  const digestView = new DataView(digest.buffer);
-  for (let index = 0; index < 8; index += 1) {
-    digestView.setUint32(index * 4, state[index]!, false);
+  for (let i = 0; i < 8; i += 1) {
+    const word = STATE[i]!;
+    digest[i * 4] = word >>> 24; digest[i * 4 + 1] = word >>> 16; digest[i * 4 + 2] = word >>> 8; digest[i * 4 + 3] = word;
   }
   return digest;
 };
 
 /** Returns the lowercase hex SHA-256 digest of a string's UTF-8 bytes. */
 export const sha256Hex = (text: string): string => {
+  const words = sha256Words(text);
   let hex = "";
-  for (const byte of sha256Bytes(utf8Bytes(text))) {
-    hex += HEX[byte >>> 4]! + HEX[byte & 0x0f]!;
+  for (let i = 0; i < 8; i += 1) {
+    const word = words[i]!;
+    for (let shift = 28; shift >= 0; shift -= 4) hex += HEX[(word >>> shift) & 0x0f]!;
   }
   return hex;
 };

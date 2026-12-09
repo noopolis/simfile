@@ -7,10 +7,15 @@ import { DERIVED_WALK } from "./goal-types.js";
 import { actorBoundSet, declaredRouteClosed, linkSections, type LinkSections } from "./planner-closures.js";
 import { OpeningDelayIndex } from "./planner-openings.js";
 import type { PlannerWay } from "./planner-search.js";
+import { computeBaseWalkLengths, computeWalkLengths, patchWalkLengths, type BaseWalkLengths, type WalkLengths } from "./planner-walk-lengths.js";
+
+export { computeWalkLengths, type WalkLengths } from "./planner-walk-lengths.js";
 
 const MAX_CLOSURE_STATES = 64;
 const MAX_ACTOR_GRAPHS = 64;
 const MAX_SPOT_MATRICES = 64;
+/** Cap on the base's place-to-extra-node distances (P x X); larger worlds recompute each actor's matrix. */
+const MAX_EXTRA_DISTANCES = 4_000_000;
 
 /** Pre-indexed declared way with place indices for adjacency lookups. */
 export interface IndexedWay {
@@ -25,17 +30,6 @@ export interface ModeAdjacency {
   readonly backward: readonly (readonly IndexedWay[])[];
   readonly forwardHubs: readonly number[];
   readonly backwardHubs: readonly number[];
-}
-
-/** All-pairs shortest open-graph walk distances between places, shared across walking speeds. */
-export interface WalkLengths {
-  readonly placeCount: number;
-  /** Flat P x P matrix of distances in metres; -1 when unreachable or sharing a standing node. */
-  readonly dist: Float64Array;
-  /** Optional expected cyclic timed-opening wait in ticks per pair (present only when openings exist). */
-  readonly wait?: Float64Array;
-  /** True when two distinct places stand on the same map node (omitting their direct derived walk). */
-  readonly hasSharedSpots: boolean;
 }
 
 /** Search inputs for indexed graph queries: places, mode-filtered declared adjacency, and optional walk distances. */
@@ -62,6 +56,7 @@ interface ClosureState {
   readonly adjGraphsByProfile: Map<string, readonly (readonly [number, number, number][])[]>;
   readonly declaredByActor: Map<string, DeclaredIndex>;
   readonly walksBySpots: Map<string, WalkLengths>;
+  readonly baseWalks: Map<string, BaseWalkLengths>;
 }
 
 const lruGet = <K, V>(map: Map<K, V>, key: K): V | undefined => {
@@ -100,100 +95,6 @@ export const buildModeAdjacency = (ways: readonly PlannerWay[], placeIndex: Read
   return { forward, backward, forwardHubs, backwardHubs };
 };
 
-/** Single-source Dijkstra distances on a directed node adjacency list with parallel array binary heap. */
-const singleSourceDistances = (outgoing: readonly (readonly [number, number, number?][])[],
-  start: number, dist: Float64Array, wait?: Float64Array, waitMetresPerTick = 0): void => {
-  dist.fill(Number.POSITIVE_INFINITY);
-  if (wait) wait.fill(0);
-  const score = wait ? new Float64Array(dist.length).fill(Number.POSITIVE_INFINITY) : dist;
-  dist[start] = 0;
-  score[start] = 0;
-  const heapDist: number[] = [0], heapNode: number[] = [start];
-  while (heapNode.length > 0) {
-    const d = heapDist[0]!, u = heapNode[0]!;
-    const lastD = heapDist.pop()!, lastU = heapNode.pop()!;
-    if (heapNode.length > 0) {
-      let i = 0;
-      const n = heapNode.length;
-      for (;;) {
-        let child = (i << 1) + 1;
-        if (child >= n) break;
-        if (child + 1 < n && heapDist[child + 1]! < heapDist[child]!) child += 1;
-        if (lastD <= heapDist[child]!) break;
-        heapDist[i] = heapDist[child]!;
-        heapNode[i] = heapNode[child]!;
-        i = child;
-      }
-      heapDist[i] = lastD;
-      heapNode[i] = lastU;
-    }
-    if (d !== score[u]) continue;
-    for (const [v, len, edgeWait] of outgoing[u]!) {
-      const nextScore = d + len + (edgeWait ?? 0) * waitMetresPerTick;
-      if (nextScore >= score[v]!) continue;
-      score[v] = nextScore;
-      dist[v] = dist[u]! + len;
-      if (wait) wait[v] = wait[u]! + (edgeWait ?? 0);
-      let i = heapNode.length;
-      heapDist.push(nextScore);
-      heapNode.push(v);
-      while (i > 0) {
-        const parent = (i - 1) >> 1;
-        if (nextScore >= heapDist[parent]!) break;
-        heapDist[i] = heapDist[parent]!;
-        heapNode[i] = heapNode[parent]!;
-        i = parent;
-      }
-      heapDist[i] = nextScore;
-      heapNode[i] = v;
-    }
-  }
-};
-
-/**
- * Computes all-pairs shortest walk distances between places in O(P) single-source Dijkstra passes
- * instead of O(P^2) pairwise searches. Matches `shortestWay` path lengths bit for bit.
- */
-export const computeWalkLengths = (nodeCount: number, outgoing: readonly (readonly [number, number, number?][])[],
-  places: readonly string[], spots: ReadonlyMap<string, number>, hasOpenings = false, waitMetresPerTick = 0): WalkLengths => {
-  const placeCount = places.length;
-  const placeNodes = new Int32Array(placeCount);
-  const byNode = new Map<number, number[]>();
-  let hasSharedSpots = false;
-  for (let i = 0; i < placeCount; i += 1) {
-    const node = spots.get(places[i]!);
-    if (node === undefined) {
-      placeNodes[i] = -1;
-      continue;
-    }
-    placeNodes[i] = node;
-    const list = byNode.get(node);
-    if (list) {
-      hasSharedSpots = true;
-      list.push(i);
-    } else byNode.set(node, [i]);
-  }
-  const matrix = new Float64Array(placeCount * placeCount).fill(-1);
-  const waitMatrix = hasOpenings ? new Float64Array(placeCount * placeCount) : undefined;
-  const scratch = new Float64Array(nodeCount);
-  const waitScratch = hasOpenings ? new Float64Array(nodeCount) : undefined;
-  for (const [startNode, fromIndices] of byNode) {
-    singleSourceDistances(outgoing, startNode, scratch, waitScratch, waitMetresPerTick);
-    for (let toIdx = 0; toIdx < placeCount; toIdx += 1) {
-      const endNode = placeNodes[toIdx]!;
-      if (endNode < 0 || endNode === startNode) continue;
-      const d = scratch[endNode]!;
-      if (!Number.isFinite(d)) continue;
-      for (const fromIdx of fromIndices) {
-        if (fromIdx === toIdx) continue;
-        matrix[fromIdx * placeCount + toIdx] = d;
-        if (waitMatrix && waitScratch) waitMatrix[fromIdx * placeCount + toIdx] = waitScratch[endNode]!;
-      }
-    }
-  }
-  return { placeCount, dist: matrix, ...(waitMatrix && { wait: waitMatrix }), hasSharedSpots };
-};
-
 /**
  * Bounded LRU cache of speed-independent planner graphs, keyed by closure set, actor binding,
  * mode and standing spots. Walk speeds scale cached lengths at search time so continuous member
@@ -210,6 +111,9 @@ export class PlannerGraphCache {
   private readonly openings: OpeningDelayIndex;
   private readonly sections: LinkSections;
   private readonly states = new Map<string, ClosureState>();
+  private readonly defaultSpots: ReadonlyMap<string, number>;
+  /** Standing nodes actors declare for themselves (`foot_starts`, `foot_places`), sorted. */
+  private readonly extraNodes: readonly number[];
 
   constructor(private readonly simfile: Simfile, private readonly secondsPerTick: number) {
     this.places = Object.keys(simfile.places).sort();
@@ -228,6 +132,14 @@ export class PlannerGraphCache {
     this.openings = new OpeningDelayIndex(simfile.navigation?.openings);
     this.sections = linkSections(simfile);
     this.actorBound = actorBoundSet(simfile);
+    this.defaultSpots = new Map(this.places.flatMap((place) => {
+      const at = simfile.places[place]!.at;
+      return at === undefined ? [] : [[place, at] as const];
+    }));
+    const navigation = simfile.navigation;
+    const extras = [...new Set([...Object.values(navigation?.foot_starts ?? {}),
+      ...Object.values(navigation?.foot_places ?? {}).flatMap((byPlace) => Object.values(byPlace))])].sort((a, b) => a - b);
+    this.extraNodes = extras.length * this.places.length <= MAX_EXTRA_DISTANCES ? extras : [];
   }
 
   /** Search graph for one actor, mode and closure state, reusing speed-independent indices. */
@@ -274,7 +186,7 @@ export class PlannerGraphCache {
     if (cached) return cached;
     const state: ClosureState = {
       closedSet: new Set(closed), openGraphsByProfile: new Map(), adjGraphsByProfile: new Map(),
-      declaredByActor: new Map(), walksBySpots: new Map()
+      declaredByActor: new Map(), walksBySpots: new Map(), baseWalks: new Map()
     };
     lruSet(this.states, closedKey, state, MAX_CLOSURE_STATES);
     return state;
@@ -342,19 +254,26 @@ export class PlannerGraphCache {
 
   private walksFor(state: ClosureState, spotsKey: string, spots: ReadonlyMap<string, number>,
     filterKey = "", classes?: ReadonlySet<string>, altitude?: readonly [number, number], refSpeed = 1): WalkLengths {
-    const key = !this.openings.hasOpenings
-      ? (filterKey === "" ? spotsKey : `${filterKey}\u0000${spotsKey}`)
-      : `${filterKey}\u0000${refSpeed}\u0000${spotsKey}`;
+    const prefix = !this.openings.hasOpenings
+      ? (filterKey === "" ? "" : `${filterKey}\u0000`)
+      : `${filterKey}\u0000${refSpeed}\u0000`;
+    const key = prefix + spotsKey;
     const cached = lruGet(state.walksBySpots, key);
     if (cached) return cached;
-    const lengths = computeWalkLengths(
-      this.positions.length,
-      this.adjGraphOf(state, filterKey, classes, altitude),
-      this.places,
-      spots,
-      this.openings.hasOpenings,
-      this.openings.hasOpenings ? refSpeed * this.secondsPerTick : 0
-    );
+    const adj = this.adjGraphOf(state, filterKey, classes, altitude);
+    const nodeCount = this.positions.length, hasOpenings = this.openings.hasOpenings;
+    const waitMetresPerTick = hasOpenings ? refSpeed * this.secondsPerTick : 0;
+    // Actors standing on their own nodes share one base: only the places they moved are searched again.
+    let base: BaseWalkLengths | undefined;
+    if (this.extraNodes.length > 0) {
+      base = lruGet(state.baseWalks, prefix);
+      if (!base) {
+        base = computeBaseWalkLengths(nodeCount, adj, this.places, this.defaultSpots, this.extraNodes, hasOpenings, waitMetresPerTick);
+        lruSet(state.baseWalks, prefix, base, MAX_SPOT_MATRICES);
+      }
+    }
+    const lengths = (base && patchWalkLengths(base, nodeCount, adj, this.places, spots, waitMetresPerTick))
+      ?? computeWalkLengths(nodeCount, adj, this.places, spots, hasOpenings, waitMetresPerTick);
     lruSet(state.walksBySpots, key, lengths, MAX_SPOT_MATRICES);
     return lengths;
   }
