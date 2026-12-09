@@ -101,6 +101,8 @@ export class GroupFlows {
   private readonly closed?: (node: number, tick: number) => boolean;
   private arrivals: number[] = [];
   private spent = 0;
+  /** People launched since the last step: they set off on the next one and are on their way meanwhile. */
+  private setOff = 0;
   private readonly entries?: Record<string, number>;
 
   constructor(build: FlowBuild) {
@@ -133,6 +135,12 @@ export class GroupFlows {
   launch(id: string, count: number, route: readonly number[], speed: number, spacing: number, owner: number): void {
     this.packets.push({ id, count, route: [...route], linkIndex: 0, offset: 0, speed, spacing, sensed: undefined, loop: false, departTick: this.now, owner });
     this.targetCross += count;
+    this.setOff += count;
+  }
+
+  /** People launched after the last step, as when one leg of a trip ends and the next begins: the next step moves them. */
+  get starting(): number {
+    return this.setOff;
   }
 
   /** Journeys whose walks ended since the last call, in walking order. */
@@ -155,6 +163,7 @@ export class GroupFlows {
   step(tick = this.now): FlowTick {
     const at = tick;
     this.now = at + 1;
+    this.setOff = 0;
     const loads: Record<string, number> = {};
     let travelling = 0;
     let queue = 0;
