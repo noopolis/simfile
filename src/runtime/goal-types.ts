@@ -98,6 +98,8 @@ export interface GoInput {
 
 /** Why a `go` could not start. Closed and versioned, like the other act refusals. */
 export type GoRefusal = "already_travelling" | "already_there" | "unknown_mode" | "no_way" | "lookup_mismatch";
+/** Why a board or leave act could not happen at its tick. */
+export type RideRefusal = "full" | "not_aboard" | "not_stopped" | "unknown_place";
 
 /** An act a policy returns: the same envelope an agent sends through `world_act`. */
 export interface GoAct {

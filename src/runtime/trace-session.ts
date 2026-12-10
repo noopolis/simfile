@@ -227,7 +227,7 @@ export const createSimfileTraceSession = (
     ranges: runtime.ranges,
     variableFedBy: runtime.variableFedBy,
     go: {
-      mayGo: (actor) => engine.mayGo(actor),
+      mayGo: (actor, affordance) => engine.mayGo(actor, affordance), lines: runtime.rides.lines,
       places,
       mayCite: (actor, lookup) => engine.mayCite(actor, lookup),
       routeReaches: (id, to) => {

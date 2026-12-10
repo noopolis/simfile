@@ -12,6 +12,7 @@ import { conditionVariableIds, ConditionEvaluator, type ConditionNode } from "./
 import { compileExpression, type CompiledExpression } from "./expression.js";
 import { compileGeneratorDraw, type GeneratorDraw } from "./generator-draws.js";
 import { planDirectProfileSwitches, type ProfileRestTracker } from "./profile-rest.js";
+import { rideStopsOf, type RideStops } from "./ride-acts.js";
 
 interface RangeSpec {
   min: number;
@@ -98,6 +99,8 @@ export interface CompiledTraceRuntime {
   initialState: Record<string, number>;
   placeIds: string[];
   services: Record<string, ServiceSpec>;
+  /** The stops each place boards and alights its lines at, for board and leave acts. */
+  rides: RideStops;
   ranges: Map<string, RangeSpec>;
   derivedOrder: string[];
   derivedExpressions: Map<string, DerivedSpec>;
@@ -361,6 +364,7 @@ export const compileRuntime = (
     initialState,
     placeIds: Object.keys(simfile.places).sort(compareIds),
     services: simfile.services ?? {},
+    rides: rideStopsOf(simfile),
     ranges,
     derivedOrder: order,
     derivedExpressions,

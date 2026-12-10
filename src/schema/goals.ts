@@ -16,7 +16,7 @@ export const clockTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u, 
 
 /** The senses and affordances of the behavior contract. Closed and versioned. */
 export const ACTOR_SENSES = ["sense:agenda", "sense:here"] as const;
-export const ACTOR_AFFORDANCES = ["affordance:go"] as const;
+export const ACTOR_AFFORDANCES = ["affordance:go", "affordance:board", "affordance:leave"] as const;
 /** A wired instrument is read as `sense:instrument/<id>`. */
 export const INSTRUMENT_SENSE_PREFIX = "sense:instrument/";
 export type InstrumentSense = `sense:instrument/${string}`;

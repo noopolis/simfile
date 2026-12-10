@@ -1,10 +1,10 @@
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import type { RangeSpec } from "./numeric.js";
 import { clampAndRound } from "./numeric.js";
-import type { GoAttempt } from "./goal-engine.js";
+import type { BodyAttempt } from "./ride-acts.js";
 import { throughEntrySchema, throughPlace } from "../schema/goals.js";
 import { DERIVED_WALK } from "./goal-types.js";
-import type { QueuedGoAct, QueuedWorldAct, RuntimeTraceEvent, WorldActResult, WorldActRejectionCode } from "./types.js";
+import type { QueuedBodyAct, QueuedWorldAct, RuntimeTraceEvent, WorldActResult, WorldActRejectionCode } from "./types.js";
 
 /** Simfile's single generic act kind. Its only action is `variable:set`. */
 export const WORLD_ACT_KIND = "world.act" as const;
@@ -26,17 +26,22 @@ const assertWellFormedQueuedWorldAct = (act: QueuedWorldAct): void => {
   if (!isNonEmptyString(act.act_id) || act.act_id.length > MAX_ACT_ID_LENGTH) {
     throw new Error("world.act act_id must be a non-empty string of at most 128 characters");
   }
-  if (act.action === "affordance:go") {
+  if (act.action === "affordance:go" || act.action === "affordance:board" || act.action === "affordance:leave") {
     const input = act.input as unknown;
-    if (typeof input !== "object" || input === null || Array.isArray(input) || !isNonEmptyString((input as QueuedGoAct["input"]).to)) {
-      throw new Error(`world.act affordance:go needs an input with a place in to for act ${act.act_id}`);
+    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+      throw new Error(`world.act ${act.action} needs an input object for act ${act.act_id}`);
     }
-    const { route, mode, lookup } = input as QueuedGoAct["input"];
-    if ([route, mode, lookup].some((value) => value !== undefined && !isNonEmptyString(value))) {
-      throw new Error(`world.act affordance:go route, mode and lookup must be non-empty strings for act ${act.act_id}`);
+    const named = input as Record<string, unknown>;
+    const needed = act.action === "affordance:go" ? "to" : act.action === "affordance:board" ? "line" : undefined;
+    if (needed !== undefined && !isNonEmptyString(named[needed])) {
+      throw new Error(`world.act ${act.action} needs an input with a non-empty ${needed} for act ${act.act_id}`);
+    }
+    const optional = act.action === "affordance:go" ? ["route", "mode", "lookup"] : act.action === "affordance:board" ? ["stop"] : ["to"];
+    if (optional.some((key) => named[key] !== undefined && !isNonEmptyString(named[key]))) {
+      throw new Error(`world.act ${act.action} ${optional.join(", ")} must be non-empty strings for act ${act.act_id}`);
     }
   } else if (act.action !== "variable:set") {
-    throw new Error(`world.act action must be variable:set or affordance:go, got ${String((act as { action: unknown }).action)}`);
+    throw new Error(`world.act action must be variable:set, affordance:go, affordance:board or affordance:leave, got ${String((act as { action: unknown }).action)}`);
   } else if (!isNonEmptyString(act.variable)) {
     throw new Error("world.act variable must be a non-empty string");
   } else if (typeof act.value !== "number") {
@@ -55,10 +60,12 @@ const assertWellFormedQueuedWorldAct = (act: QueuedWorldAct): void => {
   }
 };
 
-/** What a `go` act is checked against: who may go, the places, and the declared routes. */
+/** What a body act is checked against: who may go, board or leave, the places, the declared routes and lines. */
 export interface GoActAuthority {
-  mayGo(actor: string): boolean;
+  mayGo(actor: string, affordance?: string): boolean;
   places: ReadonlySet<string>;
+  /** Each service line's stops. */
+  lines?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Whether a way id reaches this place: a declared route that does, or the derived walk. */
   routeReaches(route: string, to: string): boolean | undefined;
   /** Whether a lookup id names a planner this actor is granted. */
@@ -100,6 +107,16 @@ export const validateWorldAct = (
 
   if (act.at_tick >= ctx.ticks || act.at_tick < (ctx.openTick ?? 0)) {
     return "run_closed";
+  }
+
+  if (act.action === "affordance:board" || act.action === "affordance:leave") {
+    if (!ctx.go?.mayGo(act.actor, act.action)) return "not_authorized";
+    const keys = act.action === "affordance:board" ? ["line", "stop"] : ["to"];
+    if (Object.keys(act.input).some((key) => !keys.includes(key))) return "invalid_input";
+    if (act.action === "affordance:leave") return act.input.to === undefined || ctx.go.places.has(act.input.to) ? undefined : "unknown_place";
+    const stops = ctx.go.lines?.get(act.input.line);
+    if (!stops) return "unknown_line";
+    return act.input.stop === undefined || stops.has(act.input.stop) ? undefined : "unknown_stop";
   }
 
   if (act.action === "affordance:go") {
@@ -233,8 +250,8 @@ export interface ApplyWorldActsContext {
   resultsByActId: ReadonlyMap<string, WorldActResult>;
   nextSeq: number;
   emit: (event: RuntimeTraceEvent) => void;
-  /** Tries to set an agent off; its departure events cite the act's event and come back unemitted. */
-  go?: (act: QueuedGoAct, eventId: string, seq: number) => GoAttempt;
+  /** Tries a body act (go, board, leave); its events cite the act's event and come back unemitted. */
+  body?: (act: QueuedBodyAct, eventId: string, seq: number) => BodyAttempt;
 }
 
 /**
@@ -257,16 +274,18 @@ export const applyWorldActsAtTick = (
 
   let seq = ctx.nextSeq;
   for (const act of queuedForTick) {
-    if (act.action === "affordance:go") {
+    if (act.action !== "variable:set") {
+      // A go targets its place, a boarding its line, a leaving the rider itself.
+      const target = act.action === "affordance:go" ? act.input.to : act.action === "affordance:board" ? act.input.line : act.actor;
       const event = createCanonicalEventEnvelope({
         runId: ctx.runId, seq, kind: WORLD_ACT_KIND, simTime, provenance: "agentic", actor: act.actor,
-        target: act.input.to, scope: act.input.to,
-        payload: { sim_time: simTime, provenance: "agentic" as const, actor: act.actor, target: act.input.to, scope: act.input.to,
+        target, scope: target,
+        payload: { sim_time: simTime, provenance: "agentic" as const, actor: act.actor, target, scope: target,
           act_id: act.act_id, action: act.action, value: { ...act.input } },
         streamId: DEFAULT_EMITTER_STREAM_ID, principalId: act.principal_id, causeEventIds: act.cause_event_ids ?? []
       }) as RuntimeTraceEvent;
       const result = ctx.resultsByActId.get(act.act_id);
-      const attempt: GoAttempt = ctx.go ? ctx.go(act, event.event_id, seq + 1) : { code: "no_way" };
+      const attempt: BodyAttempt = ctx.body ? ctx.body(act, event.event_id, seq + 1) : { code: "no_way" };
       // A go that cannot start is refused at its tick, like any other act refusal: no event.
       if (attempt.code) {
         if (result) Object.assign(result, { accepted: false, code: attempt.code, apply_tick: tick });
