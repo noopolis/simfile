@@ -4,57 +4,8 @@ import { FootJourney, footFields, footMotion, footSlices, setFoot, type FootInte
 import type { ServiceCrowd } from "./group-flow-journeys.js";
 import type { LinkedGroups } from "./linked-groups.js";
 import type { NavigationWorld } from "./navigation-world.js";
-import type { BodySample, FootPose, TransitState } from "./types.js";
-
-interface Line {
-  spec: ServiceSpec;
-  index: Map<string, number>;
-  offsets: number[];
-  duration: number;
-  hours?: { from: number; to: number; depot: number };
-}
-const daySeconds = 86400;
-const secondsOf = (time: string) => Number(time.slice(0, 2)) * 3600 + Number(time.slice(3, 5)) * 60;
-// A service with hours runs from their start until their end, wrapping past midnight.
-function open(line: Line, simTime?: number): boolean {
-  if (!line.hours || simTime === undefined) return true;
-  const t = ((simTime % daySeconds) + daySeconds) % daySeconds, { from, to } = line.hours;
-  return from < to ? t >= from && t < to : t >= from || t < to;
-}
-interface Run {
-  id: string;
-  line: string;
-  lapStop: number;
-  visitedLapStop: boolean;
-  index: number;
-  lap: number;
-  since: number;
-  moving: boolean;
-  fraction: number;
-  motion?: { origin: number; steps: number[] };
-  passengers: Set<string>;
-  closed?: boolean;
-  parked?: boolean;
-}
-interface Booking {
-  binding: RideSpec;
-  board: number;
-  alight: number;
-  duration: number;
-  departure: number;
-  exit?: number;
-  reverse: boolean;
-  walk?: FootJourney;
-  run?: Run;
-}
-interface Transition extends Partial<FootPose> {
-  kind: "service.boarded" | "service.alighted";
-  causes?: readonly string[];
-  agent: string;
-  body: string;
-  service: string;
-  stop: string;
-}
+import type { BodySample, TransitState } from "./types.js";
+import { open, secondsOf, type Booking, type Line, type Run, type Transition } from "./service-model.js";
 
 export class ScheduledServices {
   private readonly lines = new Map<string, Line>();
@@ -65,6 +16,8 @@ export class ScheduledServices {
   private readonly groupBoardings = new Map<string, { run: Run | null; allowed: Set<string>; waitCompanion?: boolean }>();
   private readonly groupReserved = new Map<string, Set<string>>();
   private readonly waitQueues = new StopWaitQueues();
+  // Doors held this tick: riders asking to get off, and line/stop bays someone asks to board at.
+  private held: { riders: ReadonlySet<string>; bays: ReadonlySet<string> } = { riders: new Set(), bays: new Set() };
   groups?: LinkedGroups;
   /** Riders travelling as counts, who alight and board standing bodies just before bodies leave. */
   crowd?: ServiceCrowd;
@@ -96,12 +49,13 @@ export class ScheduledServices {
     return distance < 0 ? distance + line.duration : distance;
   }
 
-  register(binding: RideSpec, reverse: boolean, riders: string[], tick: number, transit: Map<string, TransitState>, causes: readonly string[]): void {
+  /** Books riders onto a line. An open ride has no alight stop: the rider stays aboard until `alightHere`. */
+  register(binding: RideSpec, reverse: boolean, riders: string[], tick: number, transit: Map<string, TransitState>, causes: readonly string[], open = false): void {
     const trip = reverse ? { ...binding, board: binding.alight, alight: binding.board,
       access_ticks: binding.exit_ticks, exit_ticks: binding.access_ticks, access: binding.exit, exit: binding.access } : binding;
     const line = this.lines.get(trip.line)!;
-    const board = line.index.get(trip.board)!, alight = line.index.get(trip.alight)!;
-    const duration = this.travelTime(line, board, alight);
+    const board = line.index.get(trip.board)!, alight = open ? -1 : line.index.get(trip.alight)!;
+    const duration = open ? line.duration : this.travelTime(line, board, alight);
     const registered: { id: string; booking: Booking; state: TransitState }[] = [];
     for (const id of riders) {
       const booking: Booking = { binding: trip, board, alight, duration, departure: tick, reverse };
@@ -109,7 +63,7 @@ export class ScheduledServices {
       this.waitQueues.remove(id);
       this.bookings.set(id, booking);
       const state = transit.get(id)!;
-      Object.assign(state, { service: trip.line, board: trip.board, alight: trip.alight,
+      Object.assign(state, { service: trip.line, board: trip.board, ...(!open && { alight: trip.alight }),
         departedAt: tick, stage: "access", stageProgress: 0, progress: 0 });
       registered.push({ id, booking, state });
     }
@@ -279,6 +233,38 @@ export class ScheduledServices {
     return { previous, footInterval };
   }
 
+  /** Holds the doors for one tick: a body does not leave a stop while a rider aboard asks to get off or someone asks to board there. */
+  holdDoors(held: { riders: ReadonlySet<string>; bays: ReadonlySet<string> }): void { this.held = held; }
+
+  /** Free seats on each body of `line` standing at `stop` now, doors open; empty when none stands there. */
+  seatsAt(line: string, stop: string): number[] {
+    const spec = this.lines.get(line), index = spec?.index.get(stop);
+    if (!spec || index === undefined) return [];
+    return [...this.runs.values()].filter((run) => run.line === line && !run.moving && !run.closed && run.index === index)
+      .map((run) => (spec.spec.capacity ?? Infinity) - this.occupiedSeats(run));
+  }
+
+  /** Where a rider aboard a body is: its line and the stop the body stands at, or "moving" between stops. */
+  aboard(id: string, state: TransitState): { line: string; stop: string } | "moving" | undefined {
+    const booking = this.bookings.get(id), run = booking?.run;
+    if (!booking || !run || state.stage !== "riding") return undefined;
+    return run.moving ? "moving" : { line: run.line, stop: this.lines.get(run.line)!.spec.stops[run.index]!.id };
+  }
+
+  /** Ends a ride early, or an open one, at the stop the rider's body stands at: it alights there and walks to `place`. */
+  alightHere(id: string, state: TransitState, exit: { place: string; course?: RideSpec["exit"]; ticks: number; reverse: boolean }): boolean {
+    const booking = this.bookings.get(id), run = booking?.run;
+    if (!booking || !run || run.moving || state.stage !== "riding") return false;
+    const line = this.lines.get(run.line)!, stop = line.spec.stops[run.index]!.id;
+    const { exit: _previous, ...binding } = booking.binding;
+    booking.binding = { ...binding, alight: stop, exit_ticks: exit.ticks, ...(exit.course && { exit: exit.course }) };
+    // A full lap back to the boarding stop rides the whole line.
+    const ridden = this.travelTime(line, booking.board, run.index);
+    Object.assign(booking, { alight: run.index, duration: ridden === 0 ? line.duration : ridden, reverse: exit.reverse });
+    Object.assign(state, { alight: stop, to: exit.place });
+    return true;
+  }
+
   /** The walk of a rider still walking to its stop or waiting there, which it can leave the ride from. */
   footOf(id: string, state: TransitState): FootJourney | undefined {
     const booking = this.bookings.get(id);
@@ -360,7 +346,8 @@ export class ScheduledServices {
       if (run.moving) continue;
       const { stops } = this.lines.get(run.line)!.spec, stop = stops[run.index];
       if (tick - run.since < stop.dwell_ticks) continue;
-      if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index)) continue;
+      if ([...run.passengers].some(id => this.bookings.get(id)?.alight === run.index || this.held.riders.has(id))) continue;
+      if (this.held.bays.has(run.line + "/" + stop.id)) continue;
       // Out of hours, a run that has reached its depot empty stays there, parked in its stall.
       if (run.closed && run.index === this.lines.get(run.line)!.hours!.depot && !run.passengers.size) {
         if (!run.parked) park(run.id);
@@ -380,6 +367,7 @@ export class ScheduledServices {
       run.moving = depart(run.id, stop.id, next.id, stop.path, stop.travel_ticks, stop.via, onward);
       if (run.moving) this.departures.set(bay, tick);
     }
+    this.held = { riders: new Set(), bays: new Set() };
   }
 
   flowMeta(id: string): { service: string; mode: string } | undefined {

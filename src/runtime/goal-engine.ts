@@ -82,7 +82,7 @@ export class GoalEngine {
   }
 
   get size(): number { return this.actors.size; }
-  mayGo(actor: string): boolean { const entry = this.actors.get(actor); return !!entry?.agent && entry.affordances.includes("affordance:go"); }
+  mayGo(actor: string, affordance = "affordance:go"): boolean { const entry = this.actors.get(actor); return !!entry?.agent && entry.affordances.includes(affordance); }
   mayCite(actor: string, lookup: string): boolean {
     const match = /^(.+):[1-9][0-9]*:[0-9a-f]{16}$/u.exec(lookup);
     return !!match && this.planners.has(match[1]!) && !!this.actors.get(actor)?.senses.has(`${INSTRUMENT_SENSE_PREFIX}${match[1]}`);

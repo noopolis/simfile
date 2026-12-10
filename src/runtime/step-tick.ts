@@ -16,6 +16,7 @@ import type { LinkedGroups } from "./linked-groups.js";
 import type { ProfileRestTracker } from "./profile-rest.js";
 import { publishSnapshots, type RoutePlanner } from "./route-planner.js";
 import { applyWorldActsAtTick } from "./world-act.js";
+import { boardLine, doorsHeldBy, leaveLine } from "./ride-acts.js";
 import { ledgerSlot, type TripStreams } from "./trip-streams.js";
 import { occupancyFor, transitFor } from "./tick-sample.js";
 
@@ -222,6 +223,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     emitTickEvent(event);
     return event.event_id;
   });
+  ctx.runtime.clearance?.services?.holdDoors(doorsHeldBy(ctx.worldActsForTick, presence, ctx.runtime.rides));
   if (coarse) ctx.runtime.clearance?.advanceCoarse(tick, transit, simTime);
   else ctx.runtime.clearance?.advance(tick, transit, simTime, presence);
   if (transitions?.length) emitServiceTransitions();
@@ -283,7 +285,8 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
 
   const tickState: Record<string, number> = { ...ctx.state };
   seq = applyWorldActsAtTick(tick, simTime, ctx.worldActsForTick, tickState, {
-    ...(goals && { go: (act, eventId, next) => goals.go(goalStep, next, act.actor, act.input, [eventId], { act_id: act.act_id }) }),
+    ...(goals && { body: (act, eventId, next) => act.action === "affordance:go" ? goals.go(goalStep, next, act.actor, act.input, [eventId], { act_id: act.act_id })
+      : act.action === "affordance:board" ? boardLine(goalStep, next, ctx.runtime.rides, act, [eventId]) : leaveLine(goalStep, next, ctx.runtime.rides, act) }),
     runId: ctx.runId,
     precision: ctx.precision,
     ranges: ctx.runtime.ranges,

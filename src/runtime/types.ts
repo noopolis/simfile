@@ -32,12 +32,41 @@ export interface QueuedGoAct {
   cause_event_ids?: string[];
 }
 
-export type QueuedWorldAct = QueuedVariableSetAct | QueuedGoAct;
+/** An agent actor boards `line` at a stop serving the place it stands at, and rides until it leaves. */
+export interface QueuedBoardAct {
+  at_tick: number;
+  act_id: string;
+  action: "affordance:board";
+  input: { line: string; stop?: string };
+  actor: string;
+  principal_id: string;
+  cause_event_ids?: string[];
+}
+
+/** An agent actor riding a line gets off at the stop its body stands at, toward `to` when several places share it. */
+export interface QueuedLeaveAct {
+  at_tick: number;
+  act_id: string;
+  action: "affordance:leave";
+  input: { to?: string };
+  actor: string;
+  principal_id: string;
+  cause_event_ids?: string[];
+}
+
+/** The acts the goal engine serves for an agent actor's body. */
+export type QueuedBodyAct = QueuedGoAct | QueuedBoardAct | QueuedLeaveAct;
+export type QueuedWorldAct = QueuedVariableSetAct | QueuedBodyAct;
 
 /** Rejection codes for a queued world.act, in ingestion check order. */
 export type WorldActRejectionCode =
   | "unknown_variable"
   | "unknown_place"
+  | "unknown_line"
+  | "unknown_stop"
+  | "full"
+  | "not_aboard"
+  | "not_stopped"
   | "unknown_route"
   | "invalid_input"
   | "already_travelling"

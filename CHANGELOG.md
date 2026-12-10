@@ -5,6 +5,23 @@ file declares. Package releases follow their own numbers.
 
 ## Simfile 0.2
 
+### Boarding and leaving a line
+
+- Agent actors may hold two more body affordances beside `affordance:go`.
+  `affordance:board` with `{ line, stop? }` boards a chosen service line at a
+  stop that serves the place the actor stands at (a declared ride route boards
+  or alights there). The ride is open: the rider stays aboard past every stop
+  until it leaves. A body of that line standing at the stop with no free seat
+  refuses it (`full`); with none there yet the rider waits for one with a seat.
+- `affordance:leave` with `{ to? }` gets a rider off at the stop its body
+  stands at, open ride or planned one, and it walks to the place that stop
+  serves (`to` picks one when several share it). It is refused while the body
+  is moving (`not_stopped`) or the actor rides nothing (`not_aboard`).
+- A board or leave act queued for a tick holds the doors of the body it names
+  for that tick, so the body the agent saw standing waits for it. Simfile names
+  no vehicle kinds and never picks who acts. New refusal codes: `unknown_line`,
+  `unknown_stop`, `full`, `not_aboard`, `not_stopped`.
+
 ### Riding flow groups
 
 - `movement_profiles.<id>.flow_groups: true` lets a goal-seeking cohort whose

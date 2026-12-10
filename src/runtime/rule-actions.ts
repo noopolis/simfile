@@ -113,6 +113,8 @@ export interface PartyDeparture {
   group?: string;
   /** Extra fields for each `presence.left` payload. */
   extra?: Record<string, unknown>;
+  /** A ride with no alight stop yet: the rider stays aboard until it leaves at a stop. */
+  openRide?: boolean;
 }
 
 /**
@@ -145,7 +147,7 @@ export const departParty = (
   const chosen = {
     ...(departure.named || travel.mode ? { route: travel.id } : {}),
     ...(travel.mode ? { mode: travel.mode } : {}), ...body,
-    ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, alight: travel.reverse ? ride.board : ride.alight })
+    ...(ride && { service: ride.line, board: travel.reverse ? ride.alight : ride.board, ...(!departure.openRide && { alight: travel.reverse ? ride.board : ride.alight }) })
   };
   const through = travel.through && { through: travel.through.map((mark) => mark.place) };
   const coarse = !!spatial.clearance?.navigation?.coarseMode;
@@ -173,7 +175,7 @@ export const departParty = (
       spatial.clearance!.trackCoarseWalk(journey, groupRiders, tick, spatial.transit);
     }
   }
-  if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, [...riders], tick, spatial.transit, causeEventIds);
+  if (ride) spatial.clearance!.services!.register(ride, !!travel.reverse, [...riders], tick, spatial.transit, causeEventIds, departure.openRide);
   let next = seq;
   for (const id of riders) {
     const slot = ledgerSlot(spatial.streams, id, "presence.left", next);

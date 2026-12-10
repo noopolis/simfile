@@ -69,6 +69,12 @@ the equivalence and opt-in scaling tests.
   party at its slowest member's pace. `trace-compile.ts` exposes it through the
   `travel` resolver: a named route, else a declared route for the pair, else
   a derived walk. A world with no walking speed derives nothing.
+- `ride-acts.ts` serves the `affordance:board` and `affordance:leave` body
+  acts: the stops each place boards and alights each line at (from declared
+  ride routes), an open ride booked through `departParty`, leaving at the
+  stop the body stands at through `ScheduledServices.alightHere`, and the
+  doors a tick's queued acts hold. `service-model.ts` holds the shapes
+  `ScheduledServices` keeps per line, run and booking.
 - Goals (`docs/GOALS_AND_TRIPS.md`, reference `reference/goals`): `goal-types.ts`
   is the behavior contract (situation, senses, notices, the `go` act);
   `goal-time.ts` the one clock's days, openings, deadlines and outcomes;
