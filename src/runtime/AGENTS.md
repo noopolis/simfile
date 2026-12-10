@@ -108,8 +108,9 @@ the equivalence and opt-in scaling tests.
   or `cohort:<id>` for a crowd trip not recorded) and its own seq through
   `ledgerSlot`; every site that mints a traveller's event takes a slot.
   `trace-session.ts` adds `sample.crowd` and the recorded view `trip_detail`
-  keeps; `run-streams.ts` declares written and withheld streams in the manifest
-  with a recompute recipe, and verifies a recompute. `tick-sample.ts` builds a
+  keeps; `stream-declaration.ts` (browser-safe) declares written and withheld
+  streams in the manifest with a recompute recipe and verifies a recompute;
+  `run-streams.ts` adds the Node-only engine identity that recipe pins. `tick-sample.ts` builds a
   sample's occupancy and transit.
 - Flow groups (`navigation.flow_groups`): `group-flow-trips.ts` gathers the
   members of cohorts that would take no private vehicle into travelling groups
@@ -222,7 +223,9 @@ the equivalence and opt-in scaling tests.
   Node builtins. Do not import `run-record.ts`, `causalRecording.ts`, or the
   `trace.ts` barrel from it.
 - `trace-run.ts` is the batch loop over that session: ingest every queued act
-  up front, step each tick, then `finish()`. The session's `finish()` does the
+  up front, step each tick, then `finish()`. `trace-recorder.ts` gathers the
+  stepped ticks into the `RuntimeTrace`; a recorded browser world uses the same
+  recorder. The session's `finish()` does the
   one thing a live per-tick call can't: a post-hoc
   `scanMarkers` pass over the whole run's events, minting `marker.seen`
   events causing from the marker hit's own source event. Every event's
@@ -241,8 +244,12 @@ the equivalence and opt-in scaling tests.
   limits, and version while `causalRecording.ts` owns construction and validation.
 - `emit-causal-fixture.ts` is the thin `npm run emit-causal-fixture` entry
   point: prints one schema-shaped JSONL record per line to stdout, no banner.
-- `run-record.ts` writes sealed run-record artifacts and re-exports the
-  causal-fixture builder for a single import surface.
+- `run-record-build.ts` builds a run record from a trace without Node: report,
+  telemetry, viewer trace, manifest and the validated ledger lines, and
+  `runRecordFiles` returns every file's exact text. `run-record.ts` runs the
+  trace and streams the same contents to disk (`run-writer.ts`), and re-exports
+  the causal-fixture builder for a single import surface. Both hosts build from
+  `run-record-build.ts`, so a browser record and `simfile run --local` match.
 - `viewer-plan.ts` adds the street plan (nodes, links with widths, service
   tracks and stops, body sizes, place positions) and per-sample walker and
   body poses with their in-tick trails to the viewer trace of a world with

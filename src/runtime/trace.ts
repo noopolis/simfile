@@ -3,6 +3,7 @@ export * from "./condition.js";
 export * from "./dynamics-guard.js";
 export * from "./expression.js";
 export * from "./run-record.js";
+export { engineIdentity, type EngineIdentity } from "./run-streams.js";
 export * from "./step-tick.js";
 export * from "./trace-export.js";
 export * from "./trace-run.js";
