@@ -12,16 +12,19 @@ import { runSimfileTrace } from "../runtime/trace-run.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import type * as BrowserEntry from "./index.js";
 import { actsByTick, WALK_ACTS, WALK_SOURCE, WALK_TICKS } from "./browserWorld.test-helper.js";
+import { createBrowserWorld } from "./browserWorld.js";
 
 const packageRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 
-/** The only source the browser entry may pull in: the pure trace engine. */
+/** The only source the browser entry may pull in: the pure trace engine and the run record it is written as. */
 const ALLOWED_SOURCE = [
-  /^src\/browser\/(index|browserWorld)\.ts$/,
-  /^src\/runtime\/(clearance-deadlock|clearance-geometry|clearance-grid|clearance-step-js|clearance-world|coarse-bodies|conflict-yield|coarse-encounters|coarse-movement|coarse-services|crowd-detail|fidelity-handoff|fidelity-schedule|fidelity-session|foot-exit|foot-ground|foot-interest|foot-jams|foot-journey|foot-lanes|foot-right-of-way|foot-steering|foot-space|foot-traffic|foot-walker|linked-groups|private-foot|profile-rest|profile-yield|navigation-world|navigation-trip|clock|cohort-members|condition|derived-walk|dynamics-guard|goal-actors|goal-agenda|goal-engine|goal-seeker|goal-senses|goal-time|goal-types|group-flow-journey-types|group-flow-journeys|group-flow-profiles|group-flow-rides|group-flow-sample|group-flow-trip-tally|group-flow-trips|group-flow-world|group-flows|place-spots|planner-closures|planner-graph|planner-openings|planner-search|planner-timetable|planner-walk-lengths|replan|route-planner|expression|generator-draws|numeric|rule-actions|scheduled-services|seeded-random|step-tick|tick-sample|trace-compile|trace-session|trip-streams|world-act)\.ts$/,
+  /^src\/browser\/(index|browserWorld|browserRecord)\.ts$/,
+  /^src\/runtime\/(clearance-deadlock|clearance-geometry|clearance-grid|clearance-step-js|clearance-world|coarse-bodies|conflict-yield|coarse-encounters|coarse-movement|coarse-services|crowd-detail|fidelity-handoff|fidelity-schedule|fidelity-session|foot-exit|foot-ground|foot-interest|foot-jams|foot-journey|foot-lanes|foot-right-of-way|foot-steering|foot-space|foot-traffic|foot-walker|linked-groups|private-foot|profile-rest|profile-yield|navigation-world|navigation-trip|clock|cohort-members|condition|derived-walk|dynamics-guard|goal-actors|goal-agenda|goal-engine|goal-seeker|goal-senses|goal-time|goal-types|group-flow-journey-types|group-flow-journeys|group-flow-profiles|group-flow-rides|group-flow-sample|group-flow-trip-tally|group-flow-trips|group-flow-world|group-flows|place-spots|planner-closures|planner-graph|planner-openings|planner-search|planner-timetable|planner-walk-lengths|replan|route-planner|expression|generator-draws|numeric|rule-actions|run-record-build|scheduled-services|seeded-random|step-tick|stream-declaration|tick-sample|trace-compile|trace-export|trace-recorder|trace-session|trip-streams|viewer-plan|viewer-spatial|viewer-trace|world-act)\.ts$/,
   /^src\/schema\/(access|access-semantic|actors|cohorts|cohorts-semantic|data|event-atoms|fidelity|goals|goals-semantic|identifier|instruments|meta|model|movement|navigation|parse|profiles|profiles-semantic|semantic|version|version-text|walking|map-courses|map-geojson|map-grammar|map-graph|map-joins|map-json|map-lower|map-model|map-shortest)\.ts$/,
   /^src\/kernel\/(course|duration|range|sha256|stochastic)\.ts$/,
-  /^src\/ledger\/(markers|stable)\.ts$/,
+  /^src\/ledger\/(markers|stable|validation)\.ts$/,
+  /^src\/report\/(probeArtifact|probes|transcripts)\.ts$/,
+  /^src\/viewer-extension\/emptyDeclaration\.ts$/,
   /^src\/dynamics\/(buildInput|canonicalJson|limits)\.ts$/,
   /^src\/wasm\/(clearance-bridge|clearance-step|loader)\.ts$/,
   /^src\/world\/addresses\.ts$/
@@ -107,6 +110,14 @@ describe("simfile/browser bundle probe", () => {
     assert.deepEqual(events, native.events.map(stableStringify));
     assert.deepEqual(samples, native.samples.map(stableStringify));
     assert.deepEqual(actResults, native.actResults.map(stableStringify));
+
+    // A recorded run builds its record files in the realm too, as the unbundled entry builds them.
+    const record = (world: ReturnType<typeof entry.createBrowserWorld>) => {
+      while (!world.done) world.step(grouped.get(world.tick));
+      world.finish();
+      return JSON.stringify(world.record({ sourcePath: "Simfile" }));
+    };
+    assert.equal(record(entry.createBrowserWorld(WALK_SOURCE, { ...options, record: true })), record(createBrowserWorld(WALK_SOURCE, { ...options, record: true })));
 
     const wasmSession = entry.createBrowserWorld(WALK_SOURCE, { ...options, wasmCore: true });
     const wasmEvents: string[] = [];

@@ -5,6 +5,8 @@ import type { HandoffVerification } from "../runtime/fidelity-handoff.js";
 import { createSimfileTraceSession, type SeekOptions } from "../runtime/trace-session.js";
 import type { ObserveResult } from "../runtime/goal-engine.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
+import type { RunRecordFile } from "../runtime/run-record-build.js";
+import { createBrowserRecording, type BrowserRunRecordOptions } from "./browserRecord.js";
 
 /** Largest Simfile source the browser entry will parse, in UTF-16 code units. */
 export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
@@ -34,6 +36,12 @@ export interface BrowserWorldOptions {
   fidelitySchedule?: readonly FidelityTickSpan[];
   /** Opt-in WebAssembly clearance body sweep core (default `false`). Call `await initWasmCore(source)` first in browsers. */
   wasmCore?: boolean;
+  /**
+   * Keeps the run for `record()`: the files `simfile run --local` writes for the same Simfile, seed,
+   * ticks and acts. A recorded world steps every tick in full and refuses `seek` and `scheduleNavigation`,
+   * which a batch run cannot reproduce.
+   */
+  record?: boolean;
 }
 
 export interface BrowserWorldSeek {
@@ -92,9 +100,11 @@ export interface BrowserWorldSession {
   observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
   /** After the last tick: the run's post-hoc `marker.seen` events. Idempotent. */
   finish(): RuntimeTraceEvent[];
+  /** After `finish`, on a world created with `record: true`: the run record's files, byte for byte as `simfile run --local` writes them. */
+  record(options: BrowserRunRecordOptions): RunRecordFile[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -124,7 +134,10 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
       throw new TypeError(`createBrowserWorld options has unknown key ${JSON.stringify(key)}`);
     }
   }
-  const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = options;
+  const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record } = options;
+  if (record !== undefined && typeof record !== "boolean") {
+    throw new TypeError("createBrowserWorld record must be a boolean when provided");
+  }
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
   }
@@ -149,7 +162,8 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     runId, seed, ticks, files,
     ...(tripDetail && { tripDetail }),
     ...(validatedSchedule && { fidelitySchedule: validatedSchedule }),
-    ...(wasmCore !== undefined && { wasmCore })
+    ...(wasmCore !== undefined && { wasmCore }),
+    ...(record && { record })
   };
 };
 
@@ -174,7 +188,7 @@ const readSource = (source: string): string => {
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
@@ -183,6 +197,13 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     ...(fidelitySchedule && { fidelitySchedule }),
     ...(wasmCore && { wasmCore })
   }, RUNTIME_NAME);
+  const recording = record ? createBrowserRecording({
+    simfile, session, sourceText: text, ...(files && { sourceFiles: files }), runId, seed, ticks,
+    ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule }), ...(wasmCore && { wasmCore })
+  }) : undefined;
+  const unrecorded = (call: string): void => {
+    if (recording) throw new Error(`a recorded browser world cannot ${call}: simfile run --local could not reproduce it`);
+  };
   let faulted = false;
 
   const guard = <T>(run: () => T): T => {
@@ -208,12 +229,13 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     // advances, so a rejected call leaves the session exactly as it was.
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = session.step({ recordedOnly: true }).recorded;
+      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true })).recorded;
       return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
     });
   };
 
   const seek = (targetTick: number, seekOptions: SeekOptions = {}): BrowserWorldSeek => {
+    unrecorded("seek");
     if (!Number.isInteger(targetTick) || targetTick < session.nextTick || targetTick > session.ticks) {
       throw new RangeError(`browser world seek targetTick must be an integer between ${session.nextTick} and ${session.ticks}`);
     }
@@ -269,6 +291,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     seek,
     observe: (actor, sense, since, input) => session.observe(actor, sense, since, input),
     scheduleNavigation(changes) {
+      unrecorded("schedule navigation changes");
       if (faulted) throw new Error("browser world session faulted on an earlier call; create a fresh session");
       return session.scheduleNavigation(changes);
     },
@@ -276,7 +299,15 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
       if (session.nextTick < session.ticks) {
         throw new Error(`run still open: ${session.ticks - session.nextTick} ticks have not been stepped`);
       }
-      return guard(() => session.finish());
+      return guard(() => {
+        const markers = session.finish();
+        recording?.finish(markers);
+        return markers;
+      });
+    },
+    record(recordOptions) {
+      if (!recording) throw new Error("create the browser world with record: true to take its record");
+      return recording.files(recordOptions);
     }
   };
 };
