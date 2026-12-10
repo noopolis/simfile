@@ -55,6 +55,7 @@ export class NavigationWorld {
   coarseMode = false;
   private readonly narrow: Set<string>;
   private readonly footPlaces?: NavigationSpec["foot_places"];
+  private readonly footStarts?: NavigationSpec["foot_starts"];
   version = 0;
   private readonly sections = new Set<string>();
   private readonly changes = new Map<number, Map<string, boolean>>();
@@ -71,6 +72,7 @@ export class NavigationWorld {
   constructor(spec: NavigationSpec, maxProfileDiameter = 0) {
     this.nodes = spec.nodes;
     this.footPlaces = spec.foot_places;
+    this.footStarts = spec.foot_starts;
     this.narrow = new Set(spec.single_file);
     if (spec.foot_spacing) this.feet = new FootTraffic(spec.foot_spacing, spec.foot_starts, spec.nodes, spec.foot_clearance, spec.foot_detail, spec.foot_interest, maxProfileDiameter);
     this.outgoing = this.nodes.map(() => new Map());
@@ -117,6 +119,16 @@ export class NavigationWorld {
     if (node === undefined || !this.feet) return;
     const at = this.nodes[node]!;
     return this.feet.arrive(actor, at, this.feet.nodeSize(node)) ? at : false;
+  }
+
+  /**
+   * Whether a walker who ends its walk at `node` keeps standing there on the street: only at its own
+   * declared spot (`foot_starts`, `foot_places`). Anywhere else, a place's shared point, it goes in,
+   * so one arrival never fills the door for the next.
+   */
+  keepsSpot(actor: string, node: number): boolean {
+    if (this.indoors?.(actor)) return false;
+    return this.footStarts?.[actor] === node || Object.values(this.footPlaces?.[actor] ?? {}).includes(node);
   }
 
   restingNodeOf(actor: string, place: string): number | undefined {

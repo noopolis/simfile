@@ -47,6 +47,8 @@ function world() {
       nodes,
       links,
       foot_starts: { first: 0, host: 1, second: 5 },
+      // The host's own spot at the desk: a walker keeps standing only at a spot declared for it.
+      foot_places: { host: { desk: 3 } },
       foot_spacing: 0.65,
       changes: [
         { tick: 5, section: "signal", closed: true },

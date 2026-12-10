@@ -21,7 +21,11 @@ The tick records boarding, alighting, each body's poses and passenger IDs.
 
 With `navigation.foot_spacing`, `foot-traffic.ts` reserves pedestrian sweeps
 on the shared tick clock. Initial and arrived occupants retain their physical
-spots until departure. Walking, service transfers and private parking transfers
+spots until departure, but only at their own declared spot (`foot_starts`,
+`foot_places`): a walker ending at a place's shared point goes in
+(`NavigationWorld.keepsSpot`), so every arrival gets through one door, up to
+the place's `rest_capacity`; one over it waits outside, held as `full`.
+`place-entry.test.ts` covers it. Walking, service transfers and private parking transfers
 share the same space index. The timed trail carries any crowd-induced holds.
 
 `foot-jams.ts` repairs mutual holds. A walker with no headway for three ticks

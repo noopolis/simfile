@@ -82,7 +82,7 @@ export class FootJourney {
       ...(filterKey !== "" && { filterKey, moverClasses: profile?.classes, altitude: profile?.altitude })
     };
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
-    this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && !world.indoors?.(actor));
+    this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && world.keepsSpot(actor, via.at(-1)![1]));
     const crowd = world.crowdDetail;
     const footScale = !world.coarseMode && !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
     if (footScale && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
