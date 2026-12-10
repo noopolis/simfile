@@ -274,9 +274,8 @@ export const handoffCoarseToFull = (ctx: HandoffContext): HandoffVerification =>
         ...Object.keys(presence).sort()
       ]) {
         const place = presence[actor]!;
-        if (nav.indoors?.(actor)) continue;
-        const node = nav.restingNodeOf(actor, place) ?? (place === simfile.presence[actor] ? simfile.navigation?.foot_starts?.[actor] : undefined) ?? simfile.places[place]?.at;
-        if (node !== undefined && nav.nodes[node] && placeRestingActor(feet, actor, nav.nodes[node]!, feet.nodeSize(node))) materializedResting += 1;
+        const node = nav.restingNodeOf(actor, place) ?? (place === simfile.presence[actor] ? simfile.navigation?.foot_starts?.[actor] : undefined);
+        if (node !== undefined && nav.keepsSpot(actor, node) && nav.nodes[node] && placeRestingActor(feet, actor, nav.nodes[node]!, feet.nodeSize(node))) materializedResting += 1;
       }
 
       if (crowd) {
