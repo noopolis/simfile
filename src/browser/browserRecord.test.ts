@@ -15,7 +15,9 @@ import { createBrowserWorld, type BrowserWorldOptions, type RunRecordFile } from
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 
 /** What `simfile run --local` writes for the same run, read back from disk. */
-const localRecord = async (source: string, options: BrowserWorldOptions, acts: readonly QueuedWorldAct[]): Promise<RunRecordFile[]> => {
+interface TextFile { path: string; text: string }
+
+const localRecord = async (source: string, options: BrowserWorldOptions, acts: readonly QueuedWorldAct[]): Promise<TextFile[]> => {
   const outDir = await mkdtemp(path.join(tmpdir(), "simfile-browser-record-"));
   try {
     const { simfile } = parseSimfileSource(source, { files: options.files });
@@ -31,12 +33,13 @@ const localRecord = async (source: string, options: BrowserWorldOptions, acts: r
 };
 
 /** The same run stepped in the browser world, acts handed in at their ticks. */
-const browserRecord = (source: string, options: BrowserWorldOptions, acts: readonly QueuedWorldAct[]): RunRecordFile[] => {
+const browserRecord = (source: string, options: BrowserWorldOptions, acts: readonly QueuedWorldAct[]): TextFile[] => {
   const world = createBrowserWorld(source, { ...options, record: true });
   const grouped = actsByTick(acts);
   while (!world.done) world.step(grouped.get(world.tick));
   world.finish();
-  return world.record({ sourcePath: "Simfile", engine: engineIdentity() }).sort((a, b) => (a.path < b.path ? -1 : 1));
+  const files: RunRecordFile[] = world.record({ sourcePath: "Simfile", engine: engineIdentity() });
+  return files.map((file) => ({ path: file.path, text: file.chunks.join("") })).sort((a, b) => (a.path < b.path ? -1 : 1));
 };
 
 describe("browser world record", () => {

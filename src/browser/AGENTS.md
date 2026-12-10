@@ -12,7 +12,8 @@ step a Simfile one tick at a time over the native trace engine.
   through the batch run's trace recorder, refuses `seek` and
   `scheduleNavigation`, and `record()` returns the files `simfile run --local`
   writes for the same Simfile, seed, ticks and acts
-  (`../runtime/run-record-build.ts`). A crowd run's recompute recipe pins the
+  (`../runtime/run-record-build.ts`), each as text chunks of about a megabyte,
+  since a long run's artifacts exceed the longest string a JS engine holds. A crowd run's recompute recipe pins the
   engine identity, which the caller computes in Node (`engineIdentity()`).
 - `browserRecord.test.ts` proves those files equal the CLI's on disk, byte for
   byte, for a plain world with acts and a crowd world.

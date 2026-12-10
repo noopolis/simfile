@@ -1,23 +1,14 @@
 import { open } from "node:fs/promises";
 
 import { ledgerLines } from "./run-record-build.js";
+import { chunkText, prettyJsonParts } from "./run-text.js";
 import type { RuntimeTraceEvent } from "./types.js";
 
-const CHUNK = 1 << 20;
-
-/** Appends text to a file in chunks of about a megabyte, so no artifact is held whole as one string. */
-const chunked = async (path: string, write: (push: (text: string) => Promise<void>) => Promise<void>): Promise<void> => {
+/** Writes text parts to a file in pieces of about a megabyte, so no artifact is held whole as one string. */
+const writeParts = async (path: string, parts: Iterable<string>): Promise<void> => {
   const file = await open(path, "w");
   try {
-    let buffer = "";
-    await write(async (text) => {
-      buffer += text;
-      if (buffer.length >= CHUNK) {
-        await file.write(buffer, null, "utf8");
-        buffer = "";
-      }
-    });
-    if (buffer) await file.write(buffer, null, "utf8");
+    for (const piece of chunkText(parts)) await file.write(piece, null, "utf8");
   } finally {
     await file.close();
   }
@@ -29,34 +20,16 @@ const chunked = async (path: string, write: (push: (text: string) => Promise<voi
  */
 export const writeLedgerJsonl = async (path: string, events: readonly RuntimeTraceEvent[], runId: string): Promise<number> => {
   let bytes = 0;
-  await chunked(path, async (push) => {
+  const counted = function* (): Generator<string> {
     for (const line of ledgerLines(events, runId)) {
       bytes += Buffer.byteLength(line);
-      await push(line);
+      yield line;
     }
-  });
+  };
+  await writeParts(path, counted());
   return bytes;
 };
 
-/**
- * Writes `JSON.stringify(value, null, 2)` and a newline, byte for byte, streaming each element of
- * the object's top-level arrays instead of building the whole text.
- */
-export const writePrettyJson = async (path: string, value: Record<string, unknown>): Promise<void> => {
-  const nested = (item: unknown, indent: string) => JSON.stringify(item, null, 2).replace(/\n/gu, `\n${indent}`);
-  await chunked(path, async (push) => {
-    const entries = Object.entries(value).filter(([, item]) => item !== undefined && typeof item !== "function");
-    if (entries.length === 0) return push("{}\n");
-    await push("{\n");
-    for (const [index, [key, item]] of entries.entries()) {
-      await push(`  ${JSON.stringify(key)}: `);
-      if (Array.isArray(item) && item.length > 0) {
-        await push("[\n");
-        for (const [at, element] of item.entries()) await push(`    ${element === undefined ? "null" : nested(element, "    ")}${at < item.length - 1 ? "," : ""}\n`);
-        await push("  ]");
-      } else await push(nested(item, "  "));
-      await push(index < entries.length - 1 ? ",\n" : "\n");
-    }
-    await push("}\n");
-  });
-};
+/** Writes `JSON.stringify(value, null, 2)` and a newline, byte for byte, without building the whole text. */
+export const writePrettyJson = (path: string, value: Record<string, unknown>): Promise<void> =>
+  writeParts(path, prettyJsonParts(value));
