@@ -15,6 +15,7 @@ import type { FidelityTickSpan } from "../schema/fidelity.js";
 import type { Simfile } from "../schema/model.js";
 import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js";
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/emptyDeclaration.js";
+import { chunkText, prettyJsonParts } from "./run-text.js";
 import { declareStreams, type EngineIdentity } from "./stream-declaration.js";
 import type { QueuedWorldAct, RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
@@ -292,24 +293,27 @@ export const manifestYaml = (contents: RunRecordContents): string => YAML.string
 /** `JSON.stringify(value, null, 2)` and a newline: the bytes of every pretty JSON artifact. */
 export const prettyJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
+/** One run record file as text pieces of about a megabyte: a long run's artifacts exceed the longest string a JS engine holds. */
 export interface RunRecordFile {
   path: string;
-  text: string;
+  chunks: readonly string[];
 }
 
 /**
- * The run record's files, each the very bytes `writeRunRecord` puts on disk, for a host that
- * keeps them in memory (a browser world).
+ * The run record's files, each the very bytes `writeRunRecord` puts on disk (join a file's chunks),
+ * for a host that keeps them in memory (a browser world).
  */
 export const runRecordFiles = (input: RunRecordInput, trace: RuntimeTrace): RunRecordFile[] => {
   const contents = buildRunRecord(input, trace);
+  const file = (path: string, parts: Iterable<string>): RunRecordFile => ({ path, chunks: [...chunkText(parts)] });
+  const pretty = (value: object) => prettyJsonParts(value as Record<string, unknown>);
   return [
-    { path: "ledger.jsonl", text: [...ledgerLines(contents.written.events, input.runId)].join("") },
-    { path: "manifest.yaml", text: manifestYaml(contents) },
-    { path: "report.json", text: prettyJson(contents.report) },
-    { path: "telemetry.json", text: prettyJson(contents.telemetry) },
-    { path: "viewer-trace.json", text: prettyJson(contents.viewerTrace) },
-    { path: "viewer-extensions.json", text: new TextDecoder().decode(contents.viewerExtensions) },
-    ...(contents.moltnet ? [{ path: contents.moltnet.path, text: prettyJson(contents.moltnet.artifact) }] : [])
+    file("ledger.jsonl", ledgerLines(contents.written.events, input.runId)),
+    file("manifest.yaml", [manifestYaml(contents)]),
+    file("report.json", [prettyJson(contents.report)]),
+    file("telemetry.json", pretty(contents.telemetry)),
+    file("viewer-trace.json", pretty(contents.viewerTrace)),
+    file("viewer-extensions.json", [new TextDecoder().decode(contents.viewerExtensions)]),
+    ...(contents.moltnet ? [file(contents.moltnet.path, [prettyJson(contents.moltnet.artifact)])] : [])
   ];
 };
