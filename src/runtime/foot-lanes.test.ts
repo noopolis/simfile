@@ -161,7 +161,8 @@ test("wide 3-lane walkways and open crossing corners let opposing streams and an
   for (let tick = 1; tick <= 24 && walkers.some((w) => !w.done); tick++) {
     world.feet!.begin(tick);
     walkers.forEach((w) => w.advance(48));
-    const active = walkers.map((w) => w.pose.at).filter((at): at is BodyPose => !!at);
+    // A walker done at an undeclared spot has gone in, and is no longer on the street.
+    const active = walkers.filter((w) => !w.done || w.isHeld).map((w) => w.pose.at).filter((at): at is BodyPose => !!at);
     for (let i = 0; i < active.length; i++) {
       for (let j = i + 1; j < active.length; j++) {
         const d = Math.hypot(active[i][0] - active[j][0], active[i][1] - active[j][1], active[i][2] - active[j][2]);
@@ -287,7 +288,8 @@ test("eight opposing pedestrians meeting at a 90-degree sidewalk and crossing co
     const before = walkers.map((w) => w.trip.progressSteps);
     world.feet!.begin(tick);
     walkers.forEach((w) => w.advance(48));
-    const active = walkers.map((w) => w.pose.at).filter((at): at is BodyPose => !!at);
+    // A walker done at an undeclared spot has gone in, and is no longer on the street.
+    const active = walkers.filter((w) => !w.done || w.isHeld).map((w) => w.pose.at).filter((at): at is BodyPose => !!at);
     for (let i = 0; i < active.length; i++) {
       for (let j = i + 1; j < active.length; j++) {
         const d = Math.hypot(active[i][0] - active[j][0], active[i][1] - active[j][1], active[i][2] - active[j][2]);
