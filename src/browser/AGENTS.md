@@ -8,6 +8,14 @@ step a Simfile one tick at a time over the native trace engine.
 - `browserWorld.ts` validates the caller's source and options, parses with the
   native schema, and wraps one `createSimfileTraceSession`
   (`../runtime/trace-session.ts`). It adds no mechanics of its own.
+- `browserRecord.ts` backs `record: true`: the world steps every tick in full
+  through the batch run's trace recorder, refuses `seek` and
+  `scheduleNavigation`, and `record()` returns the files `simfile run --local`
+  writes for the same Simfile, seed, ticks and acts
+  (`../runtime/run-record-build.ts`). A crowd run's recompute recipe pins the
+  engine identity, which the caller computes in Node (`engineIdentity()`).
+- `browserRecord.test.ts` proves those files equal the CLI's on disk, byte for
+  byte, for a plain world with acts and a crowd world.
 - `index.ts` is the public barrel: `createBrowserWorld`, `initWasmCore`,
   `getWasmCoreFallbackReason`, its limits, and the session, act, sample, and
   event types a browser caller needs. Call `await initWasmCore(source)` before

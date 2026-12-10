@@ -2,10 +2,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { stableStringify } from "../ledger/stable.js";
+import { emptyProjectViewerExtensionsBytes, PROJECT_VIEWER_EXTENSIONS_VERSION } from "./emptyDeclaration.js";
+
+export { emptyProjectViewerExtensionsBytes, PROJECT_VIEWER_EXTENSIONS_VERSION };
 import { loadViewerExtensionDescriptors } from "./descriptor.js";
 
-export const PROJECT_VIEWER_EXTENSIONS_VERSION =
-  "simfile.project-viewer-extensions.v1" as const;
 
 export interface ProjectViewerExtensionDeclaration {
   readonly asset_tree_sha256?: string;
@@ -100,11 +101,6 @@ export const parseProjectViewerExtensions = (
   });
 };
 
-export const emptyProjectViewerExtensionsBytes = (): Uint8Array =>
-  Buffer.from(`${stableStringify({
-    version: PROJECT_VIEWER_EXTENSIONS_VERSION,
-    extensions: [],
-  })}\n`, "utf8");
 
 const isMissing = (error: unknown): boolean =>
   isObject(error) && error.code === "ENOENT";

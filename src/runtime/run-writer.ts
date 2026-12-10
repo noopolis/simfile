@@ -1,7 +1,6 @@
 import { open } from "node:fs/promises";
 
-import { stableStringify } from "../ledger/stable.js";
-import { createCanonicalLedgerEventValidator } from "../ledger/validation.js";
+import { ledgerLines } from "./run-record-build.js";
 import type { RuntimeTraceEvent } from "./types.js";
 
 const CHUNK = 1 << 20;
@@ -29,14 +28,11 @@ const chunked = async (path: string, write: (push: (text: string) => Promise<voi
  * per-stream seq, causes already written), exactly as reading the whole file back would.
  */
 export const writeLedgerJsonl = async (path: string, events: readonly RuntimeTraceEvent[], runId: string): Promise<number> => {
-  const validator = createCanonicalLedgerEventValidator({ runId });
   let bytes = 0;
   await chunked(path, async (push) => {
-    for (const event of events) {
-      const line = stableStringify(event);
-      validator.validate(JSON.parse(line) as unknown);
-      bytes += Buffer.byteLength(line) + 1;
-      await push(`${line}\n`);
+    for (const line of ledgerLines(events, runId)) {
+      bytes += Buffer.byteLength(line);
+      await push(line);
     }
   });
   return bytes;
