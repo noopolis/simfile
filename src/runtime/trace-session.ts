@@ -151,7 +151,7 @@ export const createSimfileTraceSession = (
       simfile,
       simfile.presence,
       (id) => baseProfileOf(id).id,
-      [...(members?.ids() ?? [])].map((id) => [id, members!.setup(id)!.start] as const)
+      members ? [...members.ids()].map((id) => [id, members.start(id)!] as const) : []
     )
     : undefined;
   const profileOf = (id: string): ResolvedMovementProfile => {

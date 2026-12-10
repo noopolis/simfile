@@ -33,38 +33,72 @@ const clockSeconds = (value: string): number => {
 const read = (form: Form, value: string | number): number =>
   typeof value === "number" ? value : form === "clock" && value.includes(":") ? clockSeconds(value) : parseDurationSeconds(value);
 
+/** A value read once, drawing from one unit draw when it is a distribution. */
+export type ValueDraw = (unit: () => number) => number;
+
 /**
  * One value from a fixed value or a frozen distribution, read in the field's own form, from one
- * unit draw, clamped to the field's bounds. Times are whole seconds.
+ * unit draw, clamped to the field's bounds. Times are whole seconds. The text is read once, so a
+ * cohort's members draw without parsing it again.
  */
-export const drawValue = (value: Value, form: Form, unit: () => number, bounds: { min: number; max: number }): number => {
-  let drawn: number;
-  if (typeof value === "string" || typeof value === "number") drawn = read(form, value);
-  else if ("uniform" in value) {
-    const [low, high] = value.uniform.map((end) => read(form, end));
-    drawn = low! + (high! - low!) * unit();
-  } else if ("normal" in value) {
-    const [mean, spread] = value.normal;
-    drawn = read(form, mean) + read(form === "clock" ? "duration" : form, spread) * normalQuantile(unit());
-  } else drawn = -read(form, value.exponential) * Math.log(1 - unit());
-  const clamped = Math.min(bounds.max, Math.max(bounds.min, drawn));
-  return form === "number" ? clamped : Math.round(clamped);
+export const valueDraw = (value: Value, form: Form, bounds: { min: number; max: number }): ValueDraw => {
+  const clamp = (drawn: number): number => {
+    const clamped = Math.min(bounds.max, Math.max(bounds.min, drawn));
+    return form === "number" ? clamped : Math.round(clamped);
+  };
+  if (typeof value === "string" || typeof value === "number") {
+    const fixed = clamp(read(form, value));
+    return () => fixed;
+  }
+  if ("uniform" in value) {
+    const [low, high] = value.uniform.map((end) => read(form, end)) as [number, number];
+    return (unit) => clamp(low + (high - low) * unit());
+  }
+  if ("normal" in value) {
+    const mean = read(form, value.normal[0]), spread = read(form === "clock" ? "duration" : form, value.normal[1]);
+    return (unit) => clamp(mean + spread * normalQuantile(unit()));
+  }
+  const scale = read(form, value.exponential);
+  return (unit) => clamp(-scale * Math.log(1 - unit()));
+};
+
+/** One value from a fixed value or a frozen distribution (see `valueDraw`). */
+export const drawValue = (value: Value, form: Form, unit: () => number, bounds: { min: number; max: number }): number =>
+  valueDraw(value, form, bounds)(unit);
+
+type Weighted = { places: string[]; weights: number[]; total: number };
+
+const weighted = (places: WeightedPlaces): Weighted => {
+  const entries: [string, number][] = Array.isArray(places) ? places.map((place) => [place, 1]) : Object.entries(places);
+  return { places: entries.map(([place]) => place), weights: entries.map(([, weight]) => weight), total: entries.reduce((sum, [, weight]) => sum + weight, 0) };
+};
+
+const pickIndex = ({ weights, total }: Weighted, unit: number): number => {
+  let left = unit * total;
+  for (let i = 0; i < weights.length; i += 1) {
+    if (left < weights[i]!) return i;
+    left -= weights[i]!;
+  }
+  return weights.length - 1;
 };
 
 /** A place drawn from weighted places: equal weights for a list, in the order written. */
 export const pickPlace = (places: WeightedPlaces, unit: number): string => {
-  const entries: [string, number][] = Array.isArray(places) ? places.map((place) => [place, 1]) : Object.entries(places);
-  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
-  let left = unit * total;
-  for (const [place, weight] of entries) {
-    if (left < weight) return place;
-    left -= weight;
-  }
-  return entries.at(-1)![0];
+  const options = weighted(places);
+  return options.places[pickIndex(options, unit)]!;
 };
 
 const DAY = { min: 0, max: SECONDS_PER_DAY - 1 };
 const SPAN = { min: 0, max: Number.POSITIVE_INFINITY };
+
+interface CompiledCohortGoal {
+  base: CompiledGoal;
+  spec: CohortGoal;
+  at?: Weighted;
+  by?: ValueDraw;
+  notBefore?: ValueDraw;
+  stay?: ValueDraw;
+}
 
 interface CohortEntry {
   id: string;
@@ -72,8 +106,16 @@ interface CohortEntry {
   seed: string;
   start: string;
   /** Each goal with its fixed fields compiled; `at`, `by`, `not_before` and `stay` resolved per member per day. */
-  goals: { base: CompiledGoal; spec: CohortGoal }[];
+  goals: CompiledCohortGoal[];
+  anchors: Map<string, Weighted>;
+  params: Partial<Record<keyof typeof PARAM_BOUNDS, ValueDraw>>;
+  /** Each anchor's drawn place per member, as an index into its places (-1: not drawn yet). */
+  picks: Map<string, Int32Array>;
+  /** Each member's group leader index, for cohorts that travel in groups. */
+  leaders?: Int32Array;
 }
+
+const PARAM_FORMS: Record<keyof typeof PARAM_BOUNDS, Form> = { margin: "duration", walk_speed: "number", speed: "number", learn: "number" };
 
 /**
  * Every cohort's members, expanded from the run seed on demand. Setup draws key
@@ -86,7 +128,6 @@ export class CohortMembers {
   private readonly setups = new Map<string, MemberSetup>();
   private readonly seed: string;
   readonly cohortGroups: readonly LinkedGroupSpec[];
-  private readonly leaderByMember = new Map<string, string>();
 
   constructor(simfile: Pick<Simfile, "cohorts">, seed: string) {
     this.seed = seed.trim();
@@ -94,13 +135,25 @@ export class CohortMembers {
     for (const id of Object.keys(simfile.cohorts ?? {}).sort()) {
       const spec = simfile.cohorts![id]!;
       const cohortSeed = spec.seed ?? id;
-      this.cohorts.set(id, {
+      const params: CohortEntry["params"] = {};
+      for (const name of Object.keys(PARAM_FORMS) as (keyof typeof PARAM_BOUNDS)[]) {
+        const value = spec.params[name];
+        if (value !== undefined) params[name] = valueDraw(value, PARAM_FORMS[name], PARAM_BOUNDS[name]);
+      }
+      const entry: CohortEntry = {
         id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
         goals: spec.goals.map((goal, index) => ({
           spec: goal,
-          base: compileGoal({ ...goal, at: typeof goal.at === "string" ? goal.at : "", by: undefined, not_before: undefined, stay: undefined }, index)
-        }))
-      });
+          base: compileGoal({ ...goal, at: typeof goal.at === "string" ? goal.at : "", by: undefined, not_before: undefined, stay: undefined }, index),
+          ...(typeof goal.at !== "string" && { at: weighted(goal.at) }),
+          ...(goal.by !== undefined && { by: valueDraw(goal.by, "clock", DAY) }),
+          ...(goal.not_before !== undefined && { notBefore: valueDraw(goal.not_before, "clock", DAY) }),
+          ...(goal.stay !== undefined && { stay: valueDraw(goal.stay, "duration", SPAN) })
+        })),
+        anchors: new Map(Object.entries(spec.anchors).map(([name, places]) => [name, weighted(places)])),
+        params, picks: new Map()
+      };
+      this.cohorts.set(id, entry);
       if (spec.group_size !== undefined) {
         let cursor = 0, groupIndex = 0;
         while (cursor < spec.count) {
@@ -120,7 +173,8 @@ export class CohortMembers {
               split: spec.split ?? "never",
               rejoin: spec.rejoin ?? "at_destination"
             });
-            for (const m of members) this.leaderByMember.set(m, leader);
+            entry.leaders ??= Int32Array.from({ length: spec.count }, (_, index) => index);
+            entry.leaders.fill(cursor, cursor, cursor + size);
           }
           cursor += size;
           groupIndex += 1;
@@ -163,29 +217,69 @@ export class CohortMembers {
     return drawUnitForKey(`${this.seed}:${kind}:${key}:${name}`);
   }
 
+  private member(id: string): { cohort: CohortEntry; index: number } | undefined {
+    const parsed = parseMemberId(id), cohort = parsed && this.cohorts.get(parsed.cohort);
+    return cohort && parsed!.index < cohort.spec.count ? { cohort, index: parsed!.index } : undefined;
+  }
+
+  /** The member whose anchors and goal draws a member holds: its group's leader, else itself. */
+  private source(cohort: CohortEntry, index: number): number {
+    return cohort.leaders ? cohort.leaders[index]! : index;
+  }
+
+  /** The place a member's anchor `name` holds, drawn once and kept: its group leader's, if it has one. */
+  private anchorOf(cohort: CohortEntry, index: number, name: string): string | undefined {
+    const places = cohort.anchors.get(name);
+    if (!places) return undefined;
+    let picks = cohort.picks.get(name);
+    if (!picks) cohort.picks.set(name, picks = new Int32Array(cohort.spec.count).fill(-1));
+    const source = this.source(cohort, index);
+    if (picks[source]! < 0) picks[source] = pickIndex(places, this.unit("anchor", `${cohort.seed}:${source}`, name));
+    return places.places[picks[source]!];
+  }
+
+  /** Where a member starts, without drawing the rest of its setup. */
+  start(id: string): string | undefined {
+    const known = this.setups.get(id);
+    if (known) return known.start;
+    const member = this.member(id);
+    return member && this.anchorOf(member.cohort, member.index, member.cohort.start);
+  }
+
   /** A member's setup draws, made once and kept. */
   setup(id: string): MemberSetup | undefined {
     const known = this.setups.get(id);
     if (known) return known;
-    const parsed = parseMemberId(id), cohort = parsed && this.cohorts.get(parsed.cohort);
-    if (!cohort || parsed!.index >= cohort.spec.count) return undefined;
-    const key = `${cohort.seed}:${parsed!.index}`;
-    const leaderId = this.leaderByMember.get(id);
-    const leaderSetup = leaderId !== undefined && leaderId !== id ? this.setup(leaderId) : undefined;
-    const anchors = leaderSetup
-      ? leaderSetup.anchors
-      : new Map(Object.entries(cohort.spec.anchors).map(([name, places]) => [name, pickPlace(places, this.unit("anchor", key, name))]));
-    const params = cohort.spec.params;
-    const param = (name: keyof typeof PARAM_BOUNDS, form: Form) => {
-      const value = params[name];
-      return value === undefined ? undefined : drawValue(value, form, () => this.unit("param", key, name), PARAM_BOUNDS[name]);
-    };
-    const margin = param("margin", "duration"), walkSpeed = param("walk_speed", "number"), speed = param("speed", "number"), learn = param("learn", "number");
-    const setup: MemberSetup = { id, cohort: cohort.id, index: parsed!.index, key, start: anchors.get(cohort.start)!, anchors,
+    const found = this.member(id);
+    if (!found) return undefined;
+    const { cohort, index } = found;
+    const key = `${cohort.seed}:${index}`;
+    const anchors = new Map([...cohort.anchors.keys()].map((name) => [name, this.anchorOf(cohort, index, name)!]));
+    const param = (name: keyof typeof PARAM_BOUNDS) => cohort.params[name]?.(() => this.unit("param", key, name));
+    const margin = param("margin"), walkSpeed = param("walk_speed"), speed = param("speed"), learn = param("learn");
+    const setup: MemberSetup = { id, cohort: cohort.id, index, key, start: anchors.get(cohort.start)!, anchors,
       ...(margin !== undefined && { margin }), ...(walkSpeed !== undefined && { walkSpeed }),
       ...(speed !== undefined && { speed }), ...(learn !== undefined && { learn }) };
     this.setups.set(id, setup);
     return setup;
+  }
+
+  private goalUnit(cohort: CohortEntry, index: number, goal: number, day: number, name: string): () => number {
+    return () => drawUnitForKey(`${this.seed}:goal:${cohort.seed}:${this.source(cohort, index)}:${goal}:${day}:${name}`);
+  }
+
+  /** Where member `index` of a cohort holds goal `goal` on `day`, drawing nothing else. */
+  goalPlace(cohortId: string, index: number, goal: number, day: number): string {
+    const cohort = this.cohorts.get(cohortId)!, { spec, at } = cohort.goals[goal]!;
+    if (at) return at.places[pickIndex(at, this.goalUnit(cohort, index, goal, day, "at")())]!;
+    return this.anchorOf(cohort, index, spec.at as string) ?? (spec.at as string);
+  }
+
+  /** A member's `by` or `not_before` time for goal `goal` on `day`, drawing nothing else. */
+  goalTime(cohortId: string, index: number, goal: number, day: number, field: "by" | "not_before"): number | undefined {
+    const cohort = this.cohorts.get(cohortId)!, compiled = cohort.goals[goal]!;
+    const draw = field === "by" ? compiled.by : compiled.notBefore;
+    return draw?.(this.goalUnit(cohort, index, goal, day, field));
   }
 
   /** Every place a member's goals can name on any day: its own anchors, weighted places and places written. */
@@ -213,14 +307,11 @@ export class CohortMembers {
 
   /** A member's goal `goal` as it holds it on `day`: its own anchors, and spreads drawn for that day. */
   goalOn(member: MemberSetup, goal: number, day: number): CompiledGoal {
-    const leaderId = this.leaderByMember.get(member.id);
-    const source = leaderId !== undefined && leaderId !== member.id ? this.setup(leaderId)! : member;
-    const { base, spec } = this.cohorts.get(source.cohort)!.goals[goal]!;
-    const unit = (name: string) => () => drawUnitForKey(`${this.seed}:goal:${source.key}:${goal}:${day}:${name}`);
-    const at = typeof spec.at !== "string" ? pickPlace(spec.at, unit("at")()) : source.anchors.get(spec.at) ?? spec.at;
-    const by = spec.by === undefined ? undefined : drawValue(spec.by, "clock", unit("by"), DAY);
-    const notBefore = spec.not_before === undefined ? undefined : drawValue(spec.not_before, "clock", unit("not_before"), DAY);
-    const stay = spec.stay === undefined ? 0 : drawValue(spec.stay, "duration", unit("stay"), SPAN);
+    const cohort = this.cohorts.get(member.cohort)!, { base, stay: drawStay } = cohort.goals[goal]!;
+    const at = this.goalPlace(member.cohort, member.index, goal, day);
+    const by = this.goalTime(member.cohort, member.index, goal, day, "by");
+    const notBefore = this.goalTime(member.cohort, member.index, goal, day, "not_before");
+    const stay = drawStay ? drawStay(this.goalUnit(cohort, member.index, goal, day, "stay")) : 0;
     return { ...base, at, stay, ...(by !== undefined && { by }), ...(notBefore !== undefined && { notBefore }) };
   }
 }
