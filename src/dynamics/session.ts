@@ -2,7 +2,7 @@ import { cloneDynamicsJson, cloneDynamicsJsonObject } from "./canonicalJson.js";
 import { cloneDynamicsActionIdempotencyRecord, createDynamicsActionIdempotencyRecord,
   createDynamicsActionIngressEvidenceBuffer, dynamicsActionIdempotencyRecordCodeUnits,
   dynamicsActionKey, sameDynamicsActionAttempt } from "./actionRetention.js";
-import { type DynamicsBuildReceipt } from "./buildReceipt.js";
+import type { DynamicsBuildReceipt } from "./buildReceipt.js";
 import { DYNAMICS_ACTION_RETENTION_LIMITS, DYNAMICS_LIMITS } from "./limits.js";
 import { issueDynamicsRetainedActionCapacityError } from "./retainedCapacity.js";
 import { createDynamicsActionSequenceIndex } from "./sequenceWatermark.js";
@@ -20,7 +20,7 @@ import {
   type DynamicsCommitmentOutcome, type DynamicsEvent, type DynamicsInitializeContext,
   type DynamicsJsonObject, type DynamicsJsonValue,
   type DynamicsObservation, type DynamicsProvider, type DynamicsProvenance, type DynamicsQueuedAction,
-  type DynamicsSessionSnapshot, type DynamicsSpatialFrame, type DynamicsStepResult,
+  type DynamicsSessionSnapshot, type DynamicsSpatialFrame, type DynamicsStepInput, type DynamicsStepResult,
   type ReadonlyDynamicsJsonObject
 } from "./types.js";
 import { parseDynamicsActionAttempt, parseDynamicsIntegration, parseDynamicsObservation,
@@ -31,7 +31,8 @@ export type { DynamicsSession } from "./sessionContract.js";
 export { isDynamicsRetryableStepFailure, readCheckedDynamicsSession } from "./sessionIssuance.js";
 
 class CheckedDynamicsSession implements DynamicsSession {
-  readonly #buildReceipt: DynamicsBuildReceipt;
+  readonly #buildReceipt?: DynamicsBuildReceipt;
+  readonly #composition: CreateDynamicsSessionOptions["composition"];
   readonly #provider: DynamicsProvider;
   readonly #integration: DynamicsJsonObject;
   readonly #provenance: DynamicsProvenance;
@@ -49,12 +50,13 @@ class CheckedDynamicsSession implements DynamicsSession {
   #retainedActionCodeUnits = 0;
   #resolvedActionSequences = createDynamicsActionSequenceIndex();
 
-  constructor(provider: DynamicsProvider, options: CreateDynamicsSessionOptions) {
+  constructor(provider: DynamicsProvider, options: Omit<CreateDynamicsSessionOptions, "buildReceipt"> & { buildReceipt?: DynamicsBuildReceipt }) {
     const seed = parseDynamicsSeed(options.seed);
     if (!Number.isFinite(options.simSecondsPerTick) || options.simSecondsPerTick <= 0) {
       throw new Error("dynamics simSecondsPerTick must be a positive finite number");
     }
     this.#buildReceipt = options.buildReceipt;
+    this.#composition = options.composition;
     this.#provider = provider;
     this.#integration = freezeJson(parseDynamicsIntegration(provider.integration));
     this.#provenance = parseDynamicsProvenance(options.provenance);
@@ -97,6 +99,7 @@ class CheckedDynamicsSession implements DynamicsSession {
 
   get buildReceipt(): DynamicsBuildReceipt {
     this.#assertOpen();
+    if (!this.#buildReceipt) throw new Error("injected dynamics have no local build receipt");
     return this.#buildReceipt;
   }
 
@@ -176,12 +179,7 @@ class CheckedDynamicsSession implements DynamicsSession {
       this.#ingressEvidence.emit(attempt, receipt);
       return cloneReceipt(receipt);
     }
-    /*
-     * Per-tick queue pressure is an ordinary, retryable ingress failure and must
-     * stay one: it is not a retention-capacity fault, and an attempt that fails
-     * here leaves no idempotency record and no ingress evidence behind, so the
-     * identical request can be retried on a later tick.
-     */
+    // Per-tick pressure is retryable and leaves no ingress record.
     if (this.#pendingActions.length >= DYNAMICS_LIMITS.actions_per_tick) {
       throw new Error("dynamics pending action limit reached for this tick");
     }
@@ -241,7 +239,7 @@ class CheckedDynamicsSession implements DynamicsSession {
     }
   }
 
-  step(): DynamicsStepResult {
+  step(world?: DynamicsStepInput["world_context"]): DynamicsStepResult {
     this.#assertOpen();
     if (this.#nextTick >= Number.MAX_SAFE_INTEGER) throw new Error("dynamics tick counter exhausted");
     if (this.#nextEventSequence >= Number.MAX_SAFE_INTEGER) throw new Error("dynamics event sequence counter exhausted");
@@ -251,10 +249,14 @@ class CheckedDynamicsSession implements DynamicsSession {
     const commands = actions.map(providerCommand);
     try {
       let raw: unknown;
-      try { raw = this.#provider.step(Object.freeze({ actions: Object.freeze(commands), dt_seconds: this.#simSecondsPerTick, sim_time: simTime, tick: this.#nextTick })); }
-      catch (error) { return this.#rollback(before, error, true); }
+      try {
+        raw = this.#provider.step(Object.freeze({
+          ...(world && { world_context: freezeJson(world) }), actions: Object.freeze(commands),
+          dt_seconds: this.#simSecondsPerTick, sim_time: simTime, tick: this.#nextTick
+        }));
+      } catch (error) { return this.#rollback(before, error, true); }
       const checkedRaw = requireSynchronous(raw, "step");
-      const parsed = parseDynamicsStepResult(checkedRaw, this.#nextTick, commands, this.#nextActionSequence);
+      const parsed = parseDynamicsStepResult(checkedRaw, this.#nextTick, commands, this.#nextActionSequence, world && this.#composition);
       if (this.#nextEventSequence + parsed.events.length > Number.MAX_SAFE_INTEGER) {
         throw new Error("dynamics event sequence counter exhausted");
       }
@@ -306,16 +308,11 @@ class CheckedDynamicsSession implements DynamicsSession {
       this.#retainedActionCodeUnits = [...this.#actionIngress.values()]
         .reduce((total, record) => total + dynamicsActionIdempotencyRecordCodeUnits(record), 0);
       this.#actionIngressFloor = this.#nextActionSequence;
-      /*
-       * The tick boundary is the retention horizon for every live ingress
-       * structure, evidence included. A run drains and acknowledges evidence
-       * before each step, so this is a no-op there; for a host that never reads
-       * evidence it is what stops an undrained buffer from accumulating across
-       * ticks and turning a per-tick bound into a session-lifetime action cap.
-       */
+      // Retain ingress evidence only until the tick boundary, even for hosts that never drain it.
       this.#ingressEvidence.acknowledge(this.#ingressEvidence.ordinal);
       return {
         action_results: actionResults,
+        ...(parsed.variable_updates && { variable_updates: parsed.variable_updates }),
         ...(commitmentOutcomes === undefined ? {} : {
           commitment_outcomes: commitmentOutcomes,
         }),
@@ -394,3 +391,8 @@ export const createDynamicsSession = (
   registerCheckedDynamicsSession(session);
   return session;
 };
+
+// Browser injection never issues a sealed local session or a build receipt.
+export const createInjectedDynamics = (
+  provider: DynamicsProvider, options: Omit<CreateDynamicsSessionOptions, "buildReceipt">
+): Omit<DynamicsSession, "buildReceipt"> => new CheckedDynamicsSession(provider, options);

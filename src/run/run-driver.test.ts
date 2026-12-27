@@ -255,7 +255,7 @@ actors:
     }
   });
 
-  it("T-guard rejects mixed declarations in sorted order before output", async () => {
+  it("reports mixed declarations in sorted order when provider loading fails before output", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "simfile-run-driver-mixed-"));
     try {
       const simfilePath = path.join(root, "Simfile");
@@ -282,7 +282,7 @@ generators:
     }
   });
 
-  it("T-guard-phases rejects non-empty dynamics phases before output", async () => {
+  it("routes dynamics with phases through composed provider loading before output", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "simfile-run-driver-phases-"));
     try {
       const simfilePath = path.join(root, "Simfile");

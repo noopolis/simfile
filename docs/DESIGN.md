@@ -578,6 +578,46 @@ which is re-derivable by definition.
 
 Anything richer should be modeled as a Spawnfile agent.
 
+### Composed Dynamics
+
+In 0.2 a world may combine trace mechanics with one synchronous dynamics
+provider. After clock and arrival processing, the tick order is
+`applyWorldActsAtTick` → generators → provider `step(t)` → measured and
+derived recomputation → rules → speech flush. The provider receives the
+tick's commands and a read-only `world_context` with current occupancy,
+variables and simulated seconds. It performs pure mechanics. It may resolve
+commands, emit typed events and return `variable_updates`. It never wakes
+agents or controls their execution.
+
+- `dynamics.writes` lists exclusively owned plain state variables. Each must
+  exist and have no `measure`, `derive`, `fed_by`, generator or rule writer.
+  Each step may assign up to 256 finite, in-range values to these names.
+  An omitted variable retains its value.
+- `dynamics.event_kinds` lists distinct custom names matching
+  `^[a-z][a-z0-9_-]*(?:[.:][a-z][a-z0-9_-]*)*$`. Built-in kinds are reserved.
+  Both lists default to empty. Undeclared effects fail the composed step.
+  The host stamps each event into the world ledger in provider order using
+  its source as actor, its target and payload, global scope and mechanical
+  provenance. Rules see it through the same tick's condition evaluator.
+  Markers and probes see it through the same ledger.
+- Local composed runs load the checked module. Worlds without trace
+  declarations keep the standalone dynamics writer. Browsers only accept
+  an explicitly supplied instance. A trace host without a provider must
+  refuse declared dynamics. An optional `browser-bundle` provenance record
+  carries the caller's lowercase SHA-256 digest and optional label into
+  both manifests. Without it the host makes no bundle integrity claim.
+- `correlate_by` pairs `after` and `when` events by equal `actor`, `target`
+  or scalar `payload.<field>`. Missing keys never match. The interval
+  includes both zero and `within`. With `expect: always` (or `{ always: true }`),
+  every trigger must have a matching fulfillment, including repeated
+  triggers for one entity. With no triggers the obligation holds. Omitting
+  correlation preserves the strictly later, uncorrelated semantics.
+- A `simfile.trace-snapshot.v1` checkpoint binds the world, run identity,
+  seed and tick to state, presence, transit, condition holds, rule latches,
+  act history, markers, ledger cursors and the checked provider snapshot.
+  Restore into a compatible session to resume or fork. Stateful movement
+  and policy engines rebuild private queues by deterministic input replay.
+
 ### Rules
 
 Rules connect conditions to data-record effects. They do not parse strings,

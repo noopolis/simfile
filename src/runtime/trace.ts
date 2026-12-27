@@ -7,5 +7,6 @@ export { engineIdentity, type EngineIdentity } from "./run-streams.js";
 export * from "./step-tick.js";
 export * from "./trace-export.js";
 export * from "./trace-run.js";
+export { createSimfileTraceSession, type SimfileTraceSession, type SimfileTraceSessionOptions, type TraceSnapshot } from "./trace-session.js";
 export * from "./viewer-trace.js";
 export * from "./world-act.js";

@@ -1,4 +1,13 @@
-import type { Simfile } from "./model.js";
+import { simfileEventKinds, type Simfile } from "./model.js";
+
+export const admittedEventKinds = (simfile: Simfile): ReadonlySet<string> => {
+  const kinds = new Set<string>(simfileEventKinds);
+  for (const kind of simfile.dynamics?.event_kinds ?? []) {
+    if (kinds.has(kind)) throw new Error(`duplicate or reserved dynamics event kind ${kind}`);
+    kinds.add(kind);
+  }
+  return kinds;
+};
 
 /** One `event:` leaf of a `when:` tree: a kind and its optional filters. */
 export interface EventAtom {

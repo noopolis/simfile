@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 
+import { loadDynamicsCore } from "../dynamics/loadCore.js";
+import type { DynamicsActionAttempt } from "../dynamics/types.js";
 import { type MoltnetArtifactKind, writeRunRecord } from "../runtime/trace.js";
 import type { QueuedWorldAct } from "../runtime/types.js";
 import type { FidelityTickSpan, Simfile } from "../schema/model.js";
@@ -39,7 +41,7 @@ export interface SimfileRunDriverResult {
 
 const loadQueuedWorldActs = async (
   actsPath?: string
-): Promise<QueuedWorldAct[] | undefined> => {
+): Promise<(QueuedWorldAct | DynamicsActionAttempt)[] | undefined> => {
   if (!actsPath) {
     return undefined;
   }
@@ -47,13 +49,11 @@ const loadQueuedWorldActs = async (
   if (!Array.isArray(raw)) {
     throw new Error(`--acts file must contain a JSON array: ${actsPath}`);
   }
-  return raw as QueuedWorldAct[];
+  return raw as (QueuedWorldAct | DynamicsActionAttempt)[];
 };
 
-export const assertDynamicsSimfileHasNoTraceDeclarations = (
-  simfile: Simfile
-): void => {
-  const offenders: string[] = [];
+const traceDeclarations = (simfile: Simfile): string[] => {
+  const sections: string[] = [];
   for (const [name, declarations] of [
     ["places", simfile.places],
     // Actors the world server seats (an entity, no body, no goals) are a dynamics world's participants.
@@ -61,6 +61,11 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
       || actor.goals !== undefined || actor.walk_speed !== undefined || (actor.policy !== undefined && actor.policy !== "agent")))],
     ["policies", simfile.policies ?? {}],
     ["instruments", simfile.instruments ?? {}],
+    ["cohorts", simfile.cohorts ?? {}],
+    ["bodies", simfile.bodies ?? {}],
+    ["navigation", simfile.navigation ?? {}],
+    ["groups", simfile.groups ?? {}],
+    ["services", simfile.services ?? {}],
     ["routes", simfile.routes],
     ["presence", simfile.presence],
     ["variables", simfile.variables],
@@ -69,21 +74,22 @@ export const assertDynamicsSimfileHasNoTraceDeclarations = (
     ["markers", simfile.markers],
     ["probes", simfile.probes]
   ] as const) {
-    if (Object.keys(declarations).length > 0) offenders.push(name);
+    if (Object.keys(declarations).length > 0) sections.push(name);
   }
-  if (simfile.ledger !== undefined) offenders.push("ledger");
-  if (simfile.telemetry !== undefined) offenders.push("telemetry");
-  if (simfile.fidelity !== undefined) offenders.push("fidelity");
+  if (simfile.ledger !== undefined) sections.push("ledger");
+  if (simfile.telemetry !== undefined) sections.push("telemetry");
+  if (simfile.fidelity !== undefined) sections.push("fidelity");
   if (Object.keys(simfile.clock.phases).length > 0) {
-    offenders.push("clock.phases");
+    sections.push("clock.phases");
   }
-  offenders.sort();
-  if (offenders.length > 0) {
-    throw new Error(
-      "simfile run cannot execute a dynamics Simfile that also declares "
-      + `trace mechanics (${offenders.join(", ")}); engine composition is a `
-      + "separate item (whole-world checkpoints); split the Simfile"
-    );
+  return sections.sort();
+};
+
+const loadComposed = async (options: SimfileRunDriverOptions, sections: string[]) => {
+  try {
+    return await loadDynamicsCore(options.simfile, { simfilePath: options.simfilePath, seed: options.seed });
+  } catch (cause) {
+    throw new Error(`cannot load dynamics for trace mechanics (${sections.join(", ")}): ${String(cause)}`, { cause });
   }
 };
 
@@ -92,8 +98,18 @@ export const executeSimfileRun = async (
 ): Promise<SimfileRunDriverResult> => {
   const viewerExtensions = await loadProjectViewerExtensions(options.simfilePath);
   const recordedViewerExtensions = await bindProjectViewerExtensions(viewerExtensions);
-  if (options.simfile.dynamics === undefined) {
-    const worldActs = await loadQueuedWorldActs(options.actsPath);
+  const sections = traceDeclarations(options.simfile);
+  if (options.simfile.dynamics === undefined || sections.length) {
+    const submitted = await loadQueuedWorldActs(options.actsPath);
+    const loaded = options.simfile.dynamics && await loadComposed(options, sections);
+    const worldActs: QueuedWorldAct[] = [];
+    const dynamicsActions: DynamicsActionAttempt[] = [];
+    for (const act of submitted ?? []) {
+      if (act && typeof act === "object" && "origin" in act) {
+        if (!loaded) throw new Error("dynamics actions require a composed Simfile");
+        dynamicsActions.push(act);
+      } else worldActs.push(act);
+    }
     const record = await writeRunRecord({
       moltnetArtifact: options.moltnetArtifact,
       outDir: options.outDir,
@@ -108,6 +124,7 @@ export const executeSimfileRun = async (
       ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
       ...(options.wasmCore && { wasmCore: options.wasmCore }),
       viewerExtensionsBytes: recordedViewerExtensions,
+      ...(loaded && { dynamicsSession: loaded.session, dynamicsActions }),
       worldActs
     });
     return {
@@ -118,7 +135,6 @@ export const executeSimfileRun = async (
     };
   }
 
-  assertDynamicsSimfileHasNoTraceDeclarations(options.simfile);
   if (options.actsPath !== undefined) {
     throw new Error(
       "--acts supplies trace-protocol variable acts; a dynamics run accepts "

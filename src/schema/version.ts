@@ -62,6 +62,12 @@ export interface Version01Plan {
 
 /** Refuses 0.2 keys in a file that declares 0.1, and says whether it holds any 0.1 grants to lower. */
 const inspect01 = (raw: Raw): boolean => {
+  for (const key of ["writes", "event_kinds"])
+    if (isObject(raw.dynamics) && Object.hasOwn(raw.dynamics, key))
+      throw new Error(`dynamics.${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
+  if (isObject(raw.probes)) for (const [id, probe] of Object.entries(raw.probes))
+    if (isObject(probe) && Object.hasOwn(probe, "correlate_by"))
+      throw new Error(`probes.${id}.correlate_by is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
   for (const key of ["access", "movement_profiles", "groups", "fidelity", "data"] as const)
     if (Object.hasOwn(raw, key)) throw new Error(`${key} is a 0.2 key; this file declares simfile_version "0.1" (run simfile migrate)`);
   for (const key of ["detail_radius", "openings", "conflicts"] as const)

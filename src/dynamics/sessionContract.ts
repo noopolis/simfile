@@ -7,11 +7,13 @@ import type {
   DynamicsSessionSnapshot,
   DynamicsSpatialFrame,
   DynamicsStepResult,
+  DynamicsStepInput,
   ReadonlyDynamicsJsonObject,
 } from "./types.js";
 
 export interface CreateDynamicsSessionOptions {
   buildReceipt: DynamicsBuildReceipt;
+  composition?: { writes?: readonly string[]; event_kinds?: readonly string[] };
   config: Record<string, unknown>;
   provenance: DynamicsProvenance;
   seed: string;
@@ -36,5 +38,5 @@ export interface DynamicsSession {
   snapshot(): DynamicsSessionSnapshot;
   /** `undefined` when the provider declares no spatial projection. */
   spatial(): DynamicsSpatialFrame | undefined;
-  step(): DynamicsStepResult;
+  step(world?: DynamicsStepInput["world_context"]): DynamicsStepResult;
 }

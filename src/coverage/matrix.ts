@@ -5,6 +5,7 @@ export const systemViewTopLevelKeys = [
   "clock",
   "variables",
   "generators",
+  "dynamics",
   "rules",
   "ledger",
   "telemetry",
@@ -25,9 +26,7 @@ export const coveragePrimitives = [
 export type TopLevelKey = typeof systemViewTopLevelKeys[number];
 export type CoveragePrimitive = typeof coveragePrimitives[number];
 
-export type CoverageStatus =
-  | "implemented"
-  | "deferred";
+export type CoverageStatus = "implemented" | "deferred";
 
 // Authoring forms are ways of writing existing primitives that lower to them before a run.
 export type CoverageSubject =
@@ -44,7 +43,6 @@ export interface CoverageRow {
 }
 
 export const matrix: CoverageRow[] = [
-  // Frozen top-level rows.
   {
     subject: { kind: "top-level", key: "simfile_version" },
     claim: 'Top-level `simfile_version` is structurally validated as `"0.2"`, or `"0.1"`, which is lowered to 0.2 as it is read.',
@@ -88,6 +86,12 @@ export const matrix: CoverageRow[] = [
     evidence: "src/schema/parse.test.ts"
   },
   {
+    subject: { kind: "top-level", key: "dynamics" },
+    claim: "Composed providers update owned state and emit declared events for rules and correlated probes.",
+    specRef: "docs/DESIGN.md#composed-dynamics",
+    status: "implemented", evidence: "src/run/composed-world.test.ts"
+  },
+  {
     subject: { kind: "top-level", key: "rules" },
     claim: "Top-level `rules` is structurally parsed as an id-keyed map.",
     specRef: "docs/SYSTEMS_VIEW.md#every-top-level-key",
@@ -122,7 +126,6 @@ export const matrix: CoverageRow[] = [
     status: "implemented",
     evidence: "src/report/probes.test.ts"
   },
-  // Frozen primitive rows.
   {
     subject: { kind: "primitive", primitive: "clock" },
     claim: "Clock duration, simulated time, phases, and tick resolution execute deterministically.",

@@ -92,25 +92,29 @@ test("activation watcher releases only on exact owner marker bytes", async () =>
     topology_request_digest: requestDigest,
     version: "spawnfile.world-service-activation.v1",
   })}\n`;
+  const publish = async () => {
+    const temporaryMarker = markerPath + ".tmp";
+    await writeFile(temporaryMarker, marker, { flag: "wx", mode: 0o644 });
+    await rename(temporaryMarker, markerPath);
+  };
   const authority = await openWorldSidecarRoot(evidenceRoot, true);
   try {
     const watcher = watchWorldSidecarActivation(authority, {
       bundle_digest: bundleDigest,
       run_id: "run-1",
     });
-    await mkdir(markerDirectory, { mode: 0o755 });
-    await writeFile(markerPath, marker, { flag: "wx", mode: 0o644 });
-    await watcher.ready;
-    await watcher.close();
+    try {
+      await Promise.all([watcher.ready, mkdir(markerDirectory, { mode: 0o755 }).then(publish)]);
+    } finally { await watcher.close(); }
 
     await rm(markerPath);
     const rejected = watchWorldSidecarActivation(authority, {
       bundle_digest: bundleDigest,
       run_id: "another-run",
     });
-    await writeFile(markerPath, marker, { flag: "wx", mode: 0o644 });
-    await assert.rejects(rejected.ready, /activation failed/u);
-    await rejected.close();
+    try {
+      await Promise.all([assert.rejects(rejected.ready, /activation failed/u), publish()]);
+    } finally { await rejected.close(); }
   } finally {
     await closeWorldSidecarRoot(authority);
     await rm(root, { recursive: true, force: true });

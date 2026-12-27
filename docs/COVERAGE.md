@@ -12,6 +12,7 @@ This matrix uses seven audit buckets. In `docs/DESIGN.md`, telemetry and markers
 | top-level · `clock` | Top-level `clock` is structurally parsed and required. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
 | top-level · `variables` | Top-level `variables` is structurally parsed as an id-keyed map. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
 | top-level · `generators` | Top-level `generators` is structurally parsed as an id-keyed map. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
+| top-level · `dynamics` | Composed providers update owned state and emit declared events for rules and correlated probes. | `docs/DESIGN.md#composed-dynamics` | `implemented` | `src/run/composed-world.test.ts` |
 | top-level · `rules` | Top-level `rules` is structurally parsed as an id-keyed map. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
 | top-level · `ledger` | Top-level `ledger` storage configuration is structurally parsed. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/schema/parse.test.ts` |
 | top-level · `telemetry` | Top-level `telemetry` snapshot configuration is structurally parsed. | `docs/SYSTEMS_VIEW.md#every-top-level-key` | `implemented` | `src/runtime/run-record.test.ts` |

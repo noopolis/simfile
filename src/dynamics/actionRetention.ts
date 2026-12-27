@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../kernel/sha256.js";
 
 import { canonicalDynamicsJson } from "./canonicalJson.js";
 import { DYNAMICS_ACTION_RETENTION_LIMITS } from "./limits.js";
@@ -21,9 +21,7 @@ export const digestDynamicsActionAttempt = (
   attempt: Omit<DynamicsActionAttempt, "input"> & {
     readonly input: ReadonlyDynamicsJsonObject;
   }
-): string => createHash("sha256")
-  .update(canonicalDynamicsJson(attempt, "dynamics action attempt"))
-  .digest("hex");
+): string => sha256Hex(canonicalDynamicsJson(attempt, "dynamics action attempt"));
 
 export const createDynamicsActionIdempotencyRecord = (
   attempt: DynamicsActionAttempt,

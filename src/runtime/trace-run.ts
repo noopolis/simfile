@@ -1,3 +1,4 @@
+import type { DynamicsActionAttempt } from "../dynamics/types.js";
 import type { Simfile } from "../schema/model.js";
 import "../wasm/register-embedded.js";
 import { createTraceRecorder } from "./trace-recorder.js";
@@ -17,7 +18,15 @@ export const runSimfileTrace = (simfile: Simfile, options: RuntimeOptions): Runt
   const session = createSimfileTraceSession(simfile, options, "runSimfileTrace");
   session.ingestWorldActs(options.worldActs ?? []);
 
+  const actions = new Map<number, DynamicsActionAttempt[]>();
+  for (const action of options.dynamicsActions ?? []) {
+    if (!Number.isSafeInteger(action.at_tick) || action.at_tick < 0 || action.at_tick >= options.ticks)
+      throw new Error("dynamics action outside run");
+    const batch = actions.get(action.at_tick) ?? [];
+    batch.push(action);
+    actions.set(action.at_tick, batch);
+  }
   const recorder = createTraceRecorder(simfile, session, options);
-  for (let tick = 0; tick < options.ticks; tick += 1) recorder.add(session.step());
+  for (let tick = 0; tick < options.ticks; tick += 1) recorder.add(session.step({ dynamicsActions: actions.get(tick) }));
   return recorder.finish(session.finish());
 };

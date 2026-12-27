@@ -1,3 +1,5 @@
+import type { DynamicsActionAttempt, DynamicsStepResult } from "../dynamics/types.js";
+import type { ComposedDynamics } from "./composed-dynamics.js";
 import { createCanonicalEventEnvelope, DEFAULT_EMITTER_STREAM_ID, DEFAULT_PRINCIPAL_ID, type LedgerEventEnvelopeInput } from "../ledger/stable.js";
 import type { FidelityLevel } from "../schema/fidelity.js";
 import type { ClockRuntime } from "./clock.js";
@@ -26,7 +28,7 @@ export const WORLD_ACTOR = "@world";
 
 /** Shared canonical-envelope constructor for simfile-native trace events. */
 export const createTraceEvent = (
-  runId: string, seq: number, kind: SimfileEventKind, simTime: number, actor: string, target: string, scope: string,
+  runId: string, seq: number, kind: string, simTime: number, actor: string, target: string, scope: string,
   payload: LedgerEventEnvelopeInput["payload"], causeEventIds: readonly string[] = [], streamId: string = DEFAULT_EMITTER_STREAM_ID
 ): RuntimeTraceEvent => createCanonicalEventEnvelope({
   runId, seq, kind, simTime, provenance: "mechanical", actor, target, scope, payload, streamId, principalId: DEFAULT_PRINCIPAL_ID, causeEventIds
@@ -57,7 +59,7 @@ const runRule = (
   candidates: ConditionEventMatch[], precision: number, ranges: Map<string, RangeSpec>, runId: string, nextSeq: number,
   emitTickEvent: (event: RuntimeTraceEvent) => void, nextVariables: Record<string, number>, clockSyncEventId: string,
   presence: Record<string, string>, transit: Map<string, TransitState>, travel: TravelResolver,
-  clearance?: ClearanceWorld, groups?: LinkedGroups, restTracker?: ProfileRestTracker
+  clearance?: ClearanceWorld, groups?: LinkedGroups, restTracker?: ProfileRestTracker, speech?: ((seq: number) => number)[]
 ): number => {
   const matches = rule.when.evaluator.evaluate(rule.when.node, { tick, simTime, phase, variables: tickState, eventsAtTick: candidates });
 
@@ -83,29 +85,16 @@ const runRule = (
   candidates.push({ kind: fired.kind, actor: fired.actor, target: fired.target, scope: fired.scope });
 
   return runRuleActions(
-    runId,
-    nextSeq + 1,
-    rule.id,
-    tick,
-    simTime,
-    phase,
-    rule.spec.do,
-    tickState,
-    precision,
-    ranges,
-    nextVariables,
-    [fired.event_id],
-    rule.variableIds,
-    {
-      presence,
-      transit,
-      travel, clearance, ...(groups && { groups }), ...(restTracker && { restTracker })
-    },
-    emitTickEvent
+    runId, nextSeq + 1, rule.id, tick, simTime, phase, rule.spec.do, tickState, precision, ranges,
+    nextVariables, [fired.event_id], rule.variableIds,
+    { presence, transit, travel, clearance, ...(groups && { groups }), ...(restTracker && { restTracker }) },
+    emitTickEvent, speech
   );
 };
 
 export interface StepSimfileTickContext {
+  dynamics?: ComposedDynamics;
+  dynamicsActions?: readonly DynamicsActionAttempt[];
   runId: string;
   seed: string;
   precision: number;
@@ -149,6 +138,7 @@ export interface StepSimfileTickContext {
 }
 
 export interface StepSimfileTickResult {
+  dynamics?: DynamicsStepResult;
   events: RuntimeTraceEvent[];
   sample: RuntimeVariableSample;
   nextSeq: number;
@@ -309,6 +299,13 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     tickState[generator.target] = clampAndRound(tickState[generator.target] ?? 0, range, ctx.precision);
   }
 
+  const dynamics = ctx.dynamics?.advance(tick, simTime, occupancyFor(ctx.runtime.placeIds, presence),
+    tickState, ctx.runtime.ranges, ctx.precision, ctx.dynamicsActions);
+  for (const event of dynamics?.events ?? []) {
+    emitTickEvent(createTraceEvent(ctx.runId, seq++, event.kind, simTime, event.source, event.target,
+      "global", event.payload, [clockSync.event_id]));
+  }
+
   for (const variableId of ctx.runtime.derivedOrder) {
     const spec = ctx.runtime.derivedExpressions.get(variableId);
     const range = ctx.runtime.ranges.get(variableId);
@@ -332,30 +329,20 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
     }
   }
 
+  // Composed worlds flush speech after all rules, preserving legacy trace event order elsewhere.
+  const speech: ((seq: number) => number)[] | undefined = dynamics ? [] : undefined;
   const nextVariables = { ...tickState };
   for (const rule of ctx.runtime.rules) {
     seq = runRule(
-      rule,
-      tick,
-      simTime,
-      phase,
-      tickState,
-      candidates,
-      ctx.precision,
-      ctx.runtime.ranges,
-      ctx.runId,
-      seq,
-      emitTickEvent,
-      nextVariables,
-      clockSync.event_id,
-      presence,
-      transit,
-      ctx.runtime.travel, ctx.runtime.clearance, ctx.groups, ctx.restTracker
+      rule, tick, simTime, phase, tickState, candidates, ctx.precision, ctx.runtime.ranges,
+      ctx.runId, seq, emitTickEvent, nextVariables, clockSync.event_id, presence, transit,
+      ctx.runtime.travel, ctx.runtime.clearance, ctx.groups, ctx.restTracker, speech
     );
     if (transitions?.length) emitServiceTransitions();
     emitLifecycle();
   }
 
+  if (speech) for (const flush of speech) seq = flush(seq);
   goals?.decide(tick, simTime, presence, transit, coarse);
 
   for (const [id, value] of Object.entries(nextVariables)) {
@@ -377,6 +364,7 @@ export const stepSimfileTick = (tick: number, ctx: StepSimfileTickContext): Step
 
   return {
     events: tickEvents,
+    ...(dynamics && { dynamics }),
     sample: {
       ...(ctx.fidelityTag !== undefined && { fidelity: ctx.fidelityTag }),
       ...(navigation && { closedSections: [...navigation.closed].sort() }),

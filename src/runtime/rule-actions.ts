@@ -265,7 +265,8 @@ export const runRuleActions = (
   causeEventIds: readonly string[],
   variableIds: readonly string[],
   spatial: SpatialActionContext,
-  emit: (event: RuntimeTraceEvent) => void
+  emit: (event: RuntimeTraceEvent) => void,
+  speech?: ((seq: number) => number)[]
 ): number => {
   let nextSeq = seq;
   for (const action of actions) {
@@ -287,21 +288,12 @@ export const runRuleActions = (
       continue;
     }
 
-    nextSeq = emitRuleActionEvents(
-      runId,
-      nextSeq,
-      ruleId,
-      tick,
-      simTime,
-      phase,
-      action,
-      templateVariables,
-      precision,
-      causeEventIds,
-      variableIds,
-      spatial,
-      emit
+    const apply = (sequence: number) => emitRuleActionEvents(
+      runId, sequence, ruleId, tick, simTime, phase, action, templateVariables, precision,
+      causeEventIds, variableIds, spatial, emit
     );
+    if (speech && (action.action === "moltnet:message" || action.action === "moltnet:dm")) speech.push(apply);
+    else nextSeq = apply(nextSeq);
   }
   return nextSeq;
 };

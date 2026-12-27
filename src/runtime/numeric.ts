@@ -13,5 +13,5 @@ export const clampAndRound = (value: number, range: RangeSpec, precision: number
   if (rounded > range.max) {
     return range.max;
   }
-  return rounded === -0 ? 0 : rounded;
+  return rounded === 0 ? 0 : rounded;
 };
