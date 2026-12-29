@@ -18,13 +18,15 @@ export interface FootLane {
   gates: FootGate[];
   size(progress: number): number;
   sweepSize(from: number, to: number, startDiameter: number, endDiameter: number): [number, number];
+  sideSpan(progress: number): number;
+  halfWidth(progress: number): number;
   side(lane: number): ClearanceCourse;
 }
 const length = (a: BodyPose, b: BodyPose) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 
 // Walking lanes stay centered at the actual source, destination and narrow passages.
 // Long open links have a right-hand lane each way; bends have one shared, continuous knot.
-export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiameter?: number): FootLane {
+export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiameter?: number, social = false): FootLane {
   const via = trip.navigation!.via,
     source = trip.path;
   const points = source.map(fromStation),
@@ -86,14 +88,16 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiam
     }
     let offset = 0;
     if (!section && flat) {
+      // The legacy 1.15 cap cannot fit four abreast even on a plaza.
+      const cap = social && (profile?.width ?? 0) >= 4.6 * diameter ? 1.35 : 1.15;
       const byLanes =
         profile?.lanes !== undefined
           ? profile.lanes === 2
             ? diameter * 0.65
-            : diameter * Math.min(1.15, 0.55 * (profile.lanes - 1))
+            : diameter * Math.min(cap, 0.55 * (profile.lanes - 1))
           : undefined;
       const byWidth =
-        profile?.width !== undefined ? Math.min(profile.width * 0.5, diameter * 1.15) : undefined;
+        profile?.width !== undefined ? Math.min(profile.width * 0.5, diameter * cap) : undefined;
       const raw =
         byLanes !== undefined && byWidth !== undefined
           ? Math.min(byLanes, byWidth)
@@ -214,7 +218,11 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiam
       );
     return lanes.get(factor)!;
   }
-  return { path, gates, size, side, sweepSize };
+  function sideSpan(p: number): number {
+    const a = poseOnCourse(center, p), b = poseOnCourse(path, p);
+    return Math.hypot(b[0] - a[0], b[2] - a[2]);
+  }
+  return { path, gates, size, side, sweepSize, sideSpan, halfWidth: p => sideSpan(p) * 1.85 };
 }
 
 export function footPosition(course: ClearanceCourse, progress: number): BodyPose {

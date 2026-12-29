@@ -103,6 +103,7 @@ const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, Tran
   transit.has(target) || (target.startsWith("agent:") && transit.has(target.slice("agent:".length)));
 
 export interface PartyDeparture {
+  with?: readonly string[];
   /** The leading actor first, then its companions. */
   riders: readonly string[];
   to: string;
@@ -139,7 +140,7 @@ export const departParty = (
   if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) return stay;
   if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return stay;
   const walk = travel.walk && !("blocked" in travel.walk)
-    ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
+    ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders, departure.with) : undefined;
   const binding = travel.clearance?.[agent];
   if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, departure.to, tick, travel.ticks, riders)) return stay;
   const body = binding && "body" in binding ? { body: binding.body, driver: agent } : undefined;

@@ -54,6 +54,10 @@ export interface FootAccount {
   hold: boolean;
   diameter: number;
   yieldPriority?: number;
+  walkWith?: readonly string[];
+  soloReroute?: boolean;
+  preferredSide?: number;
+  pace?: number;
   side: number;
   crowded?: boolean;
   yieldsTo?: object;
