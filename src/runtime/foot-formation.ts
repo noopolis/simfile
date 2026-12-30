@@ -26,7 +26,12 @@ export function prepareFormations(movers: readonly Walker[]): void {
 
 export function formationSide(w: Walker): number {
   const { side, preferredSide } = w.token;
-  return w.coarse || preferredSide === undefined ? side : side + Math.max(-0.35, Math.min(0.35, preferredSide - side));
+  if (!w.coarse && preferredSide !== undefined) return side + Math.max(-0.35, Math.min(0.35, preferredSide - side));
+  // Passing can leave a solo walker in a different lane. Once lanes meet on a narrow section,
+  // start the next wide path on the normal side. The physical position is identical here and
+  // FootTraffic still checks the complete next sweep before accepting this lane.
+  if (side !== 1 && w.step > 0 && w.lane.sideSpan(w.step / w.trip.totalSteps) < 1e-9) return 1;
+  return side;
 }
 
 export function planWalkFormations(movers: readonly Walker[]): void {

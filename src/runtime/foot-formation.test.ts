@@ -161,3 +161,23 @@ test("opposite-direction walkers across a gate never bond or stall", () => {
   }
   assert.ok(fwd.done && rev.done && ticks <= 24, "opposite walkers stalled at tick " + ticks);
 });
+
+test("resumes the normal lane after passing a person and crossing a single-file section", () => {
+  const nodes: BodyPose[] = [[0, 0, 0, 0], [12, 0, 0, 0], [17, 0, 0, 0], [29, 0, 0, 0], [5, 0, 1.25, 0]];
+  const links: NavigationSpec["links"] = [[0, 1], [1, 2, { lanes: 1 }], [2, 3]];
+  const world = new NavigationWorld({ nodes, links, foot_spacing: 1, foot_starts: { standing: 4 } });
+  const via: [number, number][] = [[0, 0], [12 / 29, 1], [17 / 29, 2], [1, 3]];
+  const walk = new FootJourney(world, { via }, false, 29, "walker", "release");
+  const positions: BodyPose[] = [];
+  for (let i = 1; i <= 40 && !walk.done; i++) {
+    world.feet!.begin(i);
+    const step = walk.advance(48);
+    for (const [x, , z] of step.pose?.trail ?? []) assert.ok(Math.hypot(x - 5, z - 1.25) >= 1 - 1e-6);
+    if (walk.pose.at) positions.push(walk.pose.at);
+  }
+  const side = (x: number) => positions.find(p => Math.abs(p[0] - x) < 0.3)?.[2];
+  assert.ok(walk.done);
+  assert.equal(side(5), 0);
+  assert.equal(side(15), 0);
+  assert.equal(side(23), side(3));
+});
