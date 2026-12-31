@@ -30,7 +30,7 @@ function simulate(k: number, lanes: number[], stranger = false, stagger = false)
   function join(id: string, reverse = false) {
     const via = nodes.map((_, i): [number, number] => [i / lanes.length, reverse ? lanes.length - i : i]);
     walks.push(new FootJourney(world, { via }, false, 10 * lanes.length, id, "release", undefined, undefined,
-      reverse || (stagger && id === ids[1]) ? undefined : ids.filter(other => other !== id)));
+      reverse ? undefined : ids.filter(other => other !== id)));
   }
   ids.slice(0, stagger ? 1 : k).forEach(id => join(id));
   if (stranger) join("visitor", true);
@@ -130,6 +130,22 @@ const go = (actor: string, at_tick: number, input: QueuedGoAct["input"]): Queued
 function trace(worldActs: QueuedGoAct[]) {
   return runSimfileTrace(parseSimfileSource(source).simfile, { runId: "formation", seed: "social", ticks: 45, worldActs });
 }
+test("a companion request cannot change an independent walk in either direction", () => {
+  for (const delay of [0, 3]) {
+    const sample = (a: boolean, b: boolean) => trace([
+      go("a", 1, { to: "work", ...(a && { with: ["b"] }) }),
+      go("b", 1 + delay, { to: "work", ...(b && { with: ["a"] }) })
+    ]).samples.map(s => s.transit.map(t => t.at));
+    const alone = sample(false, false);
+    assert.ok(alone.some(frame => frame.length === 2 && frame.every(Boolean)));
+    assert.notDeepEqual(sample(true, true), alone, "reciprocal choices should change the pace");
+    for (const oneway of [sample(true, false), sample(false, true)]) {
+      assert.equal(oneway.length, alone.length);
+      oneway.forEach((frame, i) => assert.deepEqual(frame, alone[i], `unrequested movement at step ${i} with delay ${delay}`));
+    }
+  }
+});
+
 test("a solo replan leaves the other two walking together", () => {
   const ids = ["a", "b", "c"];
   const result = trace([...ids.map(id => go(id, 1, { to: "work", with: ids.filter(i => i !== id) })),

@@ -14,14 +14,16 @@ export function formationRows(k: number, capacity: number): number[] {
 }
 
 export function prepareFormations(movers: readonly Walker[]): void {
-  const named = new Set<string>();
-  for (const { token } of movers) {
-    // A one-sided invitation can disappear when its sender finishes.
+  const named = new Map<string, Walker>();
+  for (const w of movers) {
+    const { token } = w;
     if (token.pace !== undefined) token.pace = token.preferredSide = undefined;
-    for (const id of token.walkWith ?? []) named.add(id);
+    if (token.walkWith?.length && !token.soloReroute) named.set(token.actor, w);
   }
-  if (named.size) for (const w of movers)
-    if (w.token.walkWith?.length || named.has(w.token.actor)) w.coarse = false;
+  for (const w of named.values()) {
+    if (w.token.walkWith?.some(id => id !== w.token.actor && named.get(id)?.token.walkWith?.includes(w.token.actor)))
+      w.coarse = false;
+  }
 }
 
 export function formationSide(w: Walker): number {
@@ -49,7 +51,9 @@ export function planWalkFormations(movers: readonly Walker[]): void {
   const goalOf = (w: Walker) => poseOnCourse(w.lane.side(0), 1);
   for (const a of active.values()) for (const id of a.token.walkWith ?? []) {
     const b = active.get(id);
-    if (!b || a === b) continue;
+    // A request is per journey. Following someone gives no control over
+    // the other walker's lane or speed, even on the same route.
+    if (!b || a === b || !b.token.walkWith?.includes(a.token.actor)) continue;
     const p = a.at!, q = b.at!;
     const dist = Math.hypot(p[0] - q[0], p[2] - q[2]), dMax = Math.max(a.token.diameter, b.token.diameter);
     const endA = goalOf(a), endB = goalOf(b);
