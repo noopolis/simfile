@@ -3,6 +3,7 @@ export const DYNAMICS_LIMITS = Object.freeze({
   actions_per_tick: 128,
   causes_per_event: 128,
   events_per_tick: 256,
+  variable_updates_per_tick: 256,
   identifier_code_units: 256,
   json_code_units: 65_536,
   json_depth: 24,

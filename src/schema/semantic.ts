@@ -1,6 +1,7 @@
 import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
-import { simfileEventKinds, type Simfile } from "./model.js";
+import { admittedEventKinds } from "./event-atoms.js";
+import type { Simfile } from "./model.js";
 import { validateGoals } from "./goals-semantic.js";
 import { validateCohorts } from "./cohorts-semantic.js";
 import { validateAccess } from "./access-semantic.js";
@@ -14,7 +15,6 @@ type SimfileWhenNode = Simfile["rules"][string]["when"];
 const EXPRESSION_IDENTIFIER_PATTERN = /[a-zA-Z_][a-zA-Z0-9_-]*/gu;
 const PLACEHOLDER_PATTERN = /\{([a-z][a-z0-9_-]*)\}/gu;
 const RESERVED_EXPRESSION_NAMES = new Set(["abs", "ceil", "clamp", "cos", "e", "exp", "floor", "lerp", "log", "max", "min", "mod", "pi", "pow", "sin", "smoothstep", "sqrt", "step", "t", "tick"]);
-const SIMFILE_EVENT_KIND_SET = new Set<string>(simfileEventKinds);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,23 +25,24 @@ const validateWhenNode = (
   node: SimfileWhenNode,
   location: string,
   variableIds: ReadonlySet<string>,
-  phaseIds: ReadonlySet<string>
+  phaseIds: ReadonlySet<string>,
+  eventKinds: ReadonlySet<string>
 ): void => {
   if (!isRecord(node)) {
     throw new Error(`${location} must be a condition object`);
   }
   if ("all" in node) {
     if (!Array.isArray(node.all)) throw new Error(`${location}.all must be a list`);
-    node.all.forEach((child) => validateWhenNode(child, location, variableIds, phaseIds));
+    node.all.forEach((child) => validateWhenNode(child, location, variableIds, phaseIds, eventKinds));
     return;
   }
   if ("any" in node) {
     if (!Array.isArray(node.any)) throw new Error(`${location}.any must be a list`);
-    node.any.forEach((child) => validateWhenNode(child, location, variableIds, phaseIds));
+    node.any.forEach((child) => validateWhenNode(child, location, variableIds, phaseIds, eventKinds));
     return;
   }
   if ("not" in node) {
-    validateWhenNode(node.not, location, variableIds, phaseIds);
+    validateWhenNode(node.not, location, variableIds, phaseIds, eventKinds);
     return;
   }
   if ("variable" in node) {
@@ -60,8 +61,8 @@ const validateWhenNode = (
   }
   if ("event" in node) {
     const eventKind = stringValue(node.event);
-    if (eventKind === undefined || !SIMFILE_EVENT_KIND_SET.has(eventKind)) {
-      throw new Error(`${location} references unknown event ${String(node.event)}`);
+    if (eventKind === undefined || !eventKinds.has(eventKind)) {
+      throw new Error(`${location} references unknown event ${String(node.event)}. Expected one of ${[...eventKinds].join(", ")}`);
     }
   }
 };
@@ -215,6 +216,15 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
   const canTravel = possibleTravel(simfile.routes);
   const variableIds = new Set(Object.keys(simfile.variables));
+  const eventKinds = admittedEventKinds(simfile);
+  const owned = new Set<string>();
+  for (const id of simfile.dynamics?.writes ?? []) {
+    if (!variableIds.has(id)) throw new Error(`dynamics.writes references unknown variable ${id}`);
+    const spec = simfile.variables[id];
+    if (owned.has(id) || spec.measure || spec.derive || spec.fed_by)
+      throw new Error(`dynamics.writes requires a unique plain state variable: ${id}`);
+    owned.add(id);
+  }
   const phaseIds = new Set(Object.keys(simfile.clock.phases));
   const fedVariableIds = new Set(
     Object.entries(simfile.variables)
@@ -270,11 +280,12 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
     if (!variableIds.has(generator.variable)) {
       throw new Error(`generator ${generatorId} references unknown variable ${generator.variable}`);
     }
+    if (owned.has(generator.variable)) throw new Error(`generator ${generatorId} targets dynamics-owned variable ${generator.variable}`);
     if (fedVariableIds.has(generator.variable)) {
       throw new Error(`generator ${generatorId} targets fed variable ${generator.variable}; fed variables have exactly one writer (fed_by)`);
     }
     if (generator.when) {
-      validateWhenNode(generator.when, `generator ${generatorId} when`, variableIds, phaseIds);
+      validateWhenNode(generator.when, `generator ${generatorId} when`, variableIds, phaseIds, eventKinds);
     }
     if (generator.kind === "deterministic") {
       if (generator.delta_eq) {
@@ -289,7 +300,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
 
   for (const [ruleId, rule] of Object.entries(simfile.rules)) {
-    validateWhenNode(rule.when, `rule ${ruleId} when`, variableIds, phaseIds);
+    validateWhenNode(rule.when, `rule ${ruleId} when`, variableIds, phaseIds, eventKinds);
     for (const action of rule.do) {
       if (action.action === "move") {
         if (action.route) {
@@ -319,6 +330,8 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
         && fedVariableIds.has(action.variable)) {
         throw new Error(`rule ${ruleId} action ${action.action} targets fed variable ${action.variable}; fed variables have exactly one writer (fed_by)`);
       }
+      if ("variable" in action && owned.has(action.variable))
+        throw new Error(`rule ${ruleId} targets dynamics-owned variable ${action.variable}`);
       if ("content" in action) {
         validatePlaceholders(action.content, `rule ${ruleId} action ${action.action}`, variableIds);
       }
@@ -326,9 +339,9 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
   }
 
   for (const [probeId, probe] of Object.entries(simfile.probes)) {
-    validateWhenNode(probe.when, `probe ${probeId} when`, variableIds, phaseIds);
+    validateWhenNode(probe.when, `probe ${probeId} when`, variableIds, phaseIds, eventKinds);
     if (probe.after) {
-      validateWhenNode(probe.after, `probe ${probeId} after`, variableIds, phaseIds);
+      validateWhenNode(probe.after, `probe ${probeId} after`, variableIds, phaseIds, eventKinds);
     }
   }
 

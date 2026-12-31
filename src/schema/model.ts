@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { cloneDynamicsJsonObject } from "../dynamics/canonicalJson.js";
 import { DYNAMICS_BUILD_CONTRACT } from "../dynamics/buildInput.js";
+import { NAME_PATTERN } from "../dynamics/validation.js";
 import { DYNAMICS_LIMITS } from "../dynamics/limits.js";
 import type { DynamicsJsonObject } from "../dynamics/types.js";
 import { simfileIdentifierPattern, simfileIdentifierSchema } from "./identifier.js";
@@ -75,7 +76,7 @@ export const simfileEventKinds = [
   "encounter.met", "encounter.talked", "encounter.delayed"
 ] as const;
 
-const simfileEventKindSchema = z.enum(simfileEventKinds);
+const simfileEventKindSchema = z.string().max(DYNAMICS_LIMITS.identifier_code_units).regex(NAME_PATTERN);
 
 const simfileWhenLeafSchema = z.union([
   z.object({
@@ -188,6 +189,8 @@ const simfileProjectModuleSchema = (label: string, extensions: readonly string[]
 
 export const simfileDynamicsSchema = z.object({
   module: simfileDynamicsModuleSchema,
+  writes: z.array(simfileIdentifierSchema).optional(),
+  event_kinds: z.array(simfileEventKindSchema).optional(),
   config: simfileDynamicsConfigSchema.default({})
 }).strict();
 
@@ -317,28 +320,27 @@ const simfileProbeExpectationSchema = z.union([
   z.object({ at_end: z.literal(true) }).strict()
 ]).superRefine((expectation, context) => {
   const keys = Object.keys(expectation);
-  if (keys.length !== 1) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "expect must contain one of at_least, at_most, always, or at_end",
-      path: []
-    });
-  }
+  if (keys.length !== 1) context.addIssue({
+    code: "custom", message: "expect must contain one of at_least, at_most, always, or at_end"
+  });
 });
 
 export const simfileProbeSchema = z.object({
   when: simfileWhenSchema,
-  expect: simfileProbeExpectationSchema,
+  expect: z.union([simfileProbeExpectationSchema, z.literal("always")]),
   after: simfileWhenSchema.optional(),
+  correlate_by: z.string().regex(/^(?:actor|target|payload\.[a-zA-Z_][a-zA-Z0-9_-]*)$/u).optional(),
   within: simfileDurationSchema.optional()
 }).superRefine((value, context) => {
+  if (value.expect === "always" && !value.correlate_by) context.addIssue({ code: "custom", message: "use { always: true }" });
+  if (value.correlate_by && !value.after) context.addIssue({ code: "custom", message: "correlate_by requires after" });
   if (value.within !== undefined && value.after === undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "within requires after", path: ["within"] });
   }
   if (value.after !== undefined && value.within === undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "after requires within", path: ["after"] });
   }
-}).strict();
+}).strict().transform(value => ({ ...value, expect: value.expect === "always" ? { always: true as const } : value.expect }));
 
 export const simfileSchema = z.object({
   simfile_version: z.enum(SIMFILE_VERSIONS),

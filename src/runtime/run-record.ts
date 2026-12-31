@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { composedCausalLines, composedCausalPath, composedManifest } from "./composed-record.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -6,7 +9,7 @@ import { buildRunRecord, manifestYaml, type MoltnetArtifactKind, type RunRecordI
 import { runSimfileTrace } from "./trace-run.js";
 import type { RuntimeTrace } from "./types.js";
 import type { ViewerContractTrace } from "./viewer-trace.js";
-import { writeLedgerJsonl, writePrettyJson } from "./run-writer.js";
+import { writeLedgerJsonl, writeParts, writePrettyJson } from "./run-writer.js";
 
 // Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
@@ -46,6 +49,8 @@ export interface RunRecordResult {
 
 export const writeRunRecord = async (options: RunRecordOptions): Promise<RunRecordResult> => {
   const trace = runSimfileTrace(options.simfile, {
+    dynamicsProvider: options.dynamicsProvider, dynamicsProvenance: options.dynamicsProvenance,
+    dynamicsSession: options.dynamicsSession, dynamicsActions: options.dynamicsActions,
     precision: options.precision,
     runId: options.runId,
     seed: options.seed,
@@ -74,6 +79,19 @@ export const writeRunRecord = async (options: RunRecordOptions): Promise<RunReco
   await writeFile(viewerExtensionsPath, contents.viewerExtensions);
   if (contents.moltnet && moltnetArtifactPath) {
     await writeFile(moltnetArtifactPath, `${JSON.stringify(contents.moltnet.artifact, null, 2)}\n`, "utf8");
+  }
+
+  if (options.simfile.dynamics) {
+    await mkdir(join(options.outDir, "raw/world"), { recursive: true });
+    await writeParts(join(options.outDir, composedCausalPath), composedCausalLines(contents.written));
+    const paths = ["manifest.yaml", "ledger.jsonl", "report.json", "telemetry.json", "viewer-trace.json",
+      "viewer-extensions.json", composedCausalPath, ...(contents.moltnet ? [contents.moltnet.path] : [])];
+    const artifacts = await Promise.all(paths.map(async path => {
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(join(options.outDir, path))) hash.update(chunk);
+      return { path, sha256: hash.digest("hex") };
+    }));
+    await writeFile(join(options.outDir, "manifest.json"), composedManifest(contents.written, artifacts));
   }
 
   return {

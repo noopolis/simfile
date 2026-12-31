@@ -1,20 +1,9 @@
 /**
- * Accident ratchet over src/run/ production sources, not a security boundary
- * and not a claim about deliberate evasion. The production scan is recursive
- * over src/run/. The walk does not follow directory symlinks, so it terminates;
- * code reachable only through a symlinked directory is out of model. It catches
- * ordinary global capability use, off-list imports, enumeration, clocks, timers,
- * and unsafe buffer allocation.
- *
- * Syntactically recognized participant-hook calls named onTick, notify,
- * awaitParticipant, nextParticipant, runParticipantTurn, or pollParticipant
- * may appear only as discarded expression statements. This hook rule is
- * syntactic: laundering through an alias (`const fn = host.notify; await
- * fn();`), dynamic dispatch, an ambient declaration, or a differently named
- * wrapper remains out of model. Type-only aliases plus @ts-ignore, Object
- * constructor recovery, and allowlisted reads from device paths can also
- * bypass this scan. Review and artifact-level determinism tests are the
- * backstops for those named risks and for the unscanned seam closure.
+ * Scan production sources recursively, omitting symlinks. Flag ordinary global
+ * capability use, off-list imports, enumeration, clocks, timers and unsafe buffers.
+ * Participant hooks must be discarded expression statements. The scan cannot
+ * catch deliberate evasion via aliases, dynamic dispatch, type-only bindings,
+ * or wrappers. Review and artifact-level tests also cover the imported modules.
  */
 import assert from "node:assert/strict";
 import {
@@ -42,7 +31,7 @@ const permittedModules = new Set([
   "./dynamics-run-commitment-outcomes.js",
   "./dynamics-run-contract-versions.js", "./dynamics-run-replay.js",
   "./dynamics-run-frames.js", "../runtime/trace.js",
-  "../dynamics/loadRunActionSource.js",
+  "../dynamics/loadRunActionSource.js", "../dynamics/loadCore.js",
   "../dynamics/runActionSource.js", "../dynamics/canonicalJson.js",
   "../dynamics/session.js", "../dynamics/types.js",
   "../dynamics/buildReceipt.js", "../world/controllerAuthority.js",

@@ -73,7 +73,7 @@ export interface GoActAuthority {
 }
 
 /** The keys a `go` input takes. */
-const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query", "through", "replan", "group"]);
+const GO_INPUT_KEYS: ReadonlySet<string> = new Set(["to", "route", "mode", "lookup", "query", "through", "replan", "group", "with"]);
 const GO_GROUP_MODES: ReadonlySet<string> = new Set(["together", "split", "rejoin"]);
 
 export interface WorldActValidationContext {
@@ -122,6 +122,9 @@ export const validateWorldAct = (
   if (act.action === "affordance:go") {
     if (!ctx.go?.mayGo(act.actor)) return "not_authorized";
     if (Object.keys(act.input).some((key) => !GO_INPUT_KEYS.has(key))) return "invalid_input";
+    const companions = act.input.with;
+    if (companions !== undefined && (!Array.isArray(companions) || !companions.length ||
+      Array.from(companions).some(id => typeof id !== "string" || !id.trim()))) return "invalid_input";
     if (act.input.replan !== undefined && act.input.replan !== true) return "invalid_input";
     if (act.input.group !== undefined && (typeof act.input.group !== "string" || !GO_GROUP_MODES.has(act.input.group))) return "invalid_input";
     const through = act.input.through;

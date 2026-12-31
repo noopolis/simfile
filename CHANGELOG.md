@@ -5,6 +5,13 @@ file declares. Package releases follow their own numbers.
 
 ## Simfile 0.2
 
+### Composed dynamics
+
+- Declare provider-owned state in `dynamics.writes` and custom mechanical
+  events in `dynamics.event_kinds`. Rules and probes see them in the same tick.
+- Use `probes.<id>.correlate_by` to check deadlines independently for each
+  actor, target or payload key. See [Composed Dynamics](docs/DESIGN.md#composed-dynamics).
+
 ### Boarding and leaving a line
 
 - Agent actors may hold two more body affordances beside `affordance:go`.

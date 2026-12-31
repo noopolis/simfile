@@ -79,6 +79,7 @@ export interface Notice {
 export const DERIVED_WALK = "walk";
 
 export interface GoInput {
+  with?: readonly string[];
   to: string;
   /** A declared route id, or `walk` for the walk derived from the map. */
   route?: string;

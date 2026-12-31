@@ -211,7 +211,7 @@ export class GoalEngine {
     const answered = typeof lookup === "object" ? buildAnsweredEvent(this.streams, ctx.runId, ctx.tick, ctx.simTime, seq, actorId, from, lookup) : undefined;
     const events: RuntimeTraceEvent[] = answered ? [answered.event] : [];
     const result = departParty(ctx.runId, answered ? answered.slot.next : seq, ctx.tick, ctx.simTime,
-      { riders: party.riders, to: targetTo, named: input.route !== undefined, travel: picked.travel,
+      { riders: party.riders, to: targetTo, named: input.route !== undefined, travel: picked.travel, with: input.with,
         ...(party.groupId && { group: party.groupId }), extra: { ...extra, ...(answered && { lookup: input.lookup }) } },
       answered ? [...causes, answered.event.event_id] : causes, ctx.spatial, (event) => events.push(event));
     if (!result.departed) {
@@ -241,7 +241,7 @@ export class GoalEngine {
     if (input.replan !== true || (input.route ?? DERIVED_WALK) !== DERIVED_WALK || (input.mode !== undefined && input.mode !== "walk" && input.mode !== profileId)) return { code: "already_travelling" };
     let slot: LedgerSlot | undefined;
     const event = rerouteOnFoot(ctx.spatial.clearance, this.derived, ctx.spatial.transit,
-      { runId: ctx.runId, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, causes, extra,
+      { runId: ctx.runId, tick: ctx.tick, simTime: ctx.simTime, actor: actorId, to: input.to, through: input.through, with: input.with, causes, extra,
         slot: () => slot = ledgerSlot(this.streams, actorId, "presence.rerouted", seq) });
     if (!event) return { code: "already_travelling" };
     // A trip changed on the way teaches no habit.

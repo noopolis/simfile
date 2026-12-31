@@ -178,6 +178,11 @@ export interface DynamicsCommitmentOutcome
 }
 
 export interface DynamicsStepInput {
+  readonly world_context?: {
+    occupancy: Record<string, string[]>;
+    variables: Record<string, number>;
+    sim_time: number;
+  };
   readonly actions: readonly DynamicsCommand[];
   readonly dt_seconds: number;
   readonly sim_time: number;
@@ -185,6 +190,7 @@ export interface DynamicsStepInput {
 }
 
 export interface DynamicsProviderStepResult {
+  variable_updates?: Record<string, number>;
   action_results: DynamicsActionResolution[];
   commitment_outcomes?: DynamicsCommitmentOutcomeDraft[];
   events: DynamicsEventDraft[];
@@ -192,6 +198,7 @@ export interface DynamicsProviderStepResult {
 }
 
 export interface DynamicsStepResult {
+  variable_updates?: Record<string, number>;
   action_results: DynamicsActionResult[];
   commitment_outcomes?: DynamicsCommitmentOutcome[];
   events: DynamicsEvent[];

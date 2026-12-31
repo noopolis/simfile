@@ -154,6 +154,7 @@ export const loadDynamicsCore = async <Extension = undefined>(
     };
     const session = createDynamicsSession(provider, {
       buildReceipt,
+      composition: simfile.dynamics,
       config,
       provenance,
       seed,

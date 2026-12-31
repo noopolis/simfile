@@ -65,7 +65,7 @@ export class FootJourney {
   private linkCursor?: { via: NavigationGates; idx: number };
   // `origin` starts the walk where a walker already on its way stands, before its first gate.
   constructor(world: NavigationWorld, binding: WalkingCourse, reverse: boolean, duration: number, actor = "", end: "release" | "wait" | "rest" = "release",
-    origin?: BodyPose, profile?: ResolvedMovementProfile) {
+    origin?: BodyPose, profile?: ResolvedMovementProfile, private readonly walkWith?: readonly string[]) {
     binding = binding.by_agent?.[actor] ?? binding;
     const via: NavigationGates = reverse ? binding.reverse_via ?? reverseGates(binding.via)! : binding.via;
     const path: ClearanceCourse = via.map(([p, node]) => [p, ...world.nodes[node]]);
@@ -85,15 +85,16 @@ export class FootJourney {
     this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && world.keepsSpot(actor, via.at(-1)![1]));
     const crowd = world.crowdDetail;
     const footScale = !world.coarseMode && !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
-    if (footScale && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
-      this.account = world.feet!.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority);
+    if (footScale && (walkWith?.length || !crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
+      this.account = world.feet!.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority, walkWith);
+      if (origin && !walkWith) this.account.soloReroute = true;
     }
   }
   private courseAccess(): { trip: GuidedTrip; lane: FootLane } {
     const t = this.trip;
     if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     if (this.lane?.source !== t.path) {
-      const lane = footLane(t, this.world, this.profile?.diameter);
+      const lane = footLane(t, this.world, this.profile?.diameter, !!this.walkWith?.length);
       if (this.lane && this.account?.at) lane.path[0] = [0, ...this.account.at];
       this.lane = { source: t.path, lane };
     }
@@ -132,13 +133,13 @@ export class FootJourney {
     const limit = effectiveStopAt(t) ?? t.totalSteps;
     const endFrac = Math.min(limit, t.progressSteps + footSlices) / t.totalSteps;
     const observed = crowd.isObservedCourse(this.actor, t.path, startFrac, endFrac, this.account?.at);
-    if (observed) {
+    if (observed || this.walkWith?.length) {
       if (this.done) {
         if (this.hold && !this.account && !this.stationaryHeld) {
           this.stationaryHeld = feet.holdStationary(this.actor, t.path, this.profile?.diameter ?? feet.spacing);
         }
       } else if (!this.account) {
-        this.account = feet.join(this.actor, this.hold, () => this.courseAccess(), this.profile?.yieldPriority);
+        this.account = feet.join(this.actor, this.hold, () => this.courseAccess(), this.profile?.yieldPriority, this.walkWith);
       }
       return;
     }

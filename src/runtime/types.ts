@@ -1,3 +1,5 @@
+import type { DynamicsSession } from "../dynamics/session.js";
+import type { DynamicsActionAttempt, DynamicsActionResult, DynamicsCommitmentOutcome, DynamicsProvider, DynamicsProvenance } from "../dynamics/types.js";
 import type { ThroughEntry } from "../schema/goals.js";
 import type { FidelityLevel, FidelityTickSpan } from "../schema/fidelity.js";
 import type { LedgerEventEnvelope } from "../ledger/stable.js";
@@ -26,7 +28,7 @@ export interface QueuedGoAct {
   at_tick: number;
   act_id: string;
   action: "affordance:go";
-  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown>; through?: ThroughEntry[]; replan?: true; group?: "together" | "split" | "rejoin" };
+  input: { to: string; route?: string; mode?: string; lookup?: string; query?: Record<string, unknown>; through?: ThroughEntry[]; with?: readonly string[]; replan?: true; group?: "together" | "split" | "rejoin" };
   actor: string;
   principal_id: string;
   cause_event_ids?: string[];
@@ -91,7 +93,21 @@ export interface WorldActResult {
   warning?: "lookup_expired";
 }
 
-export interface RuntimeOptions {
+export interface BrowserDynamicsProvenance {
+  kind: "browser-bundle";
+  sha256: string;
+  label?: string;
+}
+
+export interface DynamicsOptions {
+  dynamicsActions?: readonly DynamicsActionAttempt[];
+  dynamicsProvider?: DynamicsProvider;
+  dynamicsProvenance?: BrowserDynamicsProvenance;
+  /** A verified local load. Browser callers can only inject a provider. */
+  dynamicsSession?: DynamicsSession;
+}
+
+export interface RuntimeOptions extends DynamicsOptions {
   runId: string;
   seed: string;
   ticks: number;
@@ -260,6 +276,9 @@ export interface TransitState extends Omit<TransitSample, "ticksRemaining"> {
 }
 
 export interface RuntimeTrace {
+  dynamicsProvenance?: DynamicsProvenance | BrowserDynamicsProvenance;
+  dynamicsResults?: DynamicsActionResult[];
+  commitmentOutcomes?: DynamicsCommitmentOutcome[];
   runId: string;
   seed: string;
   ticks: number;

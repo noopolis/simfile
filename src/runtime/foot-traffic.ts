@@ -1,5 +1,6 @@
 import { poseOnCourse } from "../kernel/course.js";
 import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
+import { prepareFormations, planWalkFormations, formationSide } from "./foot-formation.js";
 import { footSweep } from "./foot-lanes.js";
 import { claimFootGates, openFootGates } from "./foot-right-of-way.js";
 import { protectExit } from "./foot-exit.js";
@@ -78,10 +79,10 @@ export class FootTraffic {
     return false;
   }
 
-  join(actor: string, hold: boolean, course: FootAccount["course"], yieldPriority?: number): FootAccount {
+  join(actor: string, hold: boolean, course: FootAccount["course"], yieldPriority?: number, walkWith?: readonly string[]): FootAccount {
     const previous = this.stationary.get(actor);
     this.vacate(actor);
-    const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, ...(yieldPriority !== undefined && { yieldPriority }), side: 1, held: [] };
+    const token: FootAccount = { actor, hold, course, walkWith, born: this.tick, diameter: this.spacing, ...(yieldPriority !== undefined && { yieldPriority }), side: 1, held: [] };
     const w = this.walker(token), frac = w.step / w.trip.totalSteps, center = pose(w, w.step);
     for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
     token.diameter = w.lane.size(frac);
@@ -166,6 +167,7 @@ export class FootTraffic {
       w.token.plan = w.knots;
     }
     if (this.detail === "adaptive") assignDetail(movers, this.stationary.values(), this.maximum, this.margin);
+    prepareFormations(movers);
     for (const w of movers) {
       this.tracker.recordTick(w.token.actor, !!w.coarse);
       if (w.coarse) w.start = { diameter: w.token.diameter, here: w.token.here };
@@ -174,7 +176,7 @@ export class FootTraffic {
     this.stepSlices(movers, false);
     for (const w of movers) {
       const t = w.token;
-      t.stuck = !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
+      t.stuck = (t.pace ?? 1) >= 0.4 && !w.done && !t.retreat && w.at && Math.abs(w.step - w.knots[0].step) < 0.5 ? (t.stuck ?? 0) + 1 : 0;
       w.token.at = w.at;
       if (!w.done && w.step < Math.min(effectiveStopAt(w.trip) ?? w.trip.totalSteps, w.knots[0].step + footSlices) - eps) w.token.crowded = true;
       if (w.done) this.finish(w.token);
@@ -185,7 +187,9 @@ export class FootTraffic {
   // slice. A coarse walker takes the same steps in an empty world, which is all it would meet; its
   // reservations are made for real only when a body joining mid-tick could reach them.
   private stepSlices(movers: Walker[], reveal: boolean): void {
+    const social = movers.some(w => w.token.walkWith?.length);
     for (let i = 0; i < footSlices; i++) {
+      if (social) planWalkFormations(movers);
       const full = this.slice(i);
       for (const w of movers) {
         const slice = w.coarse && !reveal ? this.empty : full;
@@ -305,27 +309,27 @@ export class FootTraffic {
       w.at = start;
       w.knots.push({ time, step: before, at: start });
     }
-    let next = Math.min(limit, before + end - time);
+    const pace = w.token.pace, target = formationSide(w);
+    let next = Math.min(limit, pace === undefined ? before + end - time : before + (end - time) * pace);
     if (limit - next <= eps) next = limit;
+    if (target !== w.token.side && this.allowed(w, before, next, slice, start, false, target)) w.token.side = target;
     w.token.yieldsTo = undefined;
     if (next > before && !w.coarse && !this.allowed(w, before, next, slice, start, true)) {
-      const wanted = next,
-        original = w.token.side;
-      let best = before,
-        side = original;
+      const wanted = next, original = w.token.side;
+      let best = before, side = original;
       // A person can pass on either side of an occupied spot on a broad link.
       // All alternatives coincide on a single-file section and at exact destinations.
       const lanes = [1, 0, -1, 1.85, -1.85];
       const shift = (w.token.stuck ?? 0) >= 3 ? seededHash(this.tick, w.token.actor, Math.floor(time)) % lanes.length : 0;
       const alternatives = w.token.yieldsTo ? [original, ...lanes.slice(shift), ...lanes.slice(0, shift)] : [original];
+      if (target !== original) alternatives.unshift(target);
       for (const lane of new Set(alternatives)) {
         if (lane !== original && this.allowed(w, before, wanted, slice, start, false, lane)) {
           best = wanted;
           side = lane;
           break;
         }
-        let lo = best,
-          hi = wanted;
+        let lo = best, hi = wanted;
         if (lo > before && !this.allowed(w, before, lo, slice, start, false, lane)) continue;
         for (let i = 0; i < 7; i++) {
           const mid = (lo + hi) / 2;
@@ -373,7 +377,7 @@ export class FootTraffic {
         slice.space.occupy(w.token, prev, mark.at, ...w.lane.sweepSize(progress, p, w.token.diameter, nextDiameter));
         progress = p;
         w.token.diameter = nextDiameter;
-        w.knots.push({ time: Math.min(end, time + mark.step - before), step: mark.step, at: mark.at });
+        w.knots.push({ time: Math.min(end, pace === undefined ? time + mark.step - before : time + (mark.step - before) / pace), step: mark.step, at: mark.at });
         prev = mark.at;
       }
       w.at = prev;

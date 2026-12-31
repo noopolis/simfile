@@ -103,6 +103,7 @@ const transitingAgentTarget = (target: string, transit: ReadonlyMap<string, Tran
   transit.has(target) || (target.startsWith("agent:") && transit.has(target.slice("agent:".length)));
 
 export interface PartyDeparture {
+  with?: readonly string[];
   /** The leading actor first, then its companions. */
   riders: readonly string[];
   to: string;
@@ -139,7 +140,7 @@ export const departParty = (
   if (!travel || (travel.ride && ("blocked" in travel.ride || !spatial.clearance?.services))) return stay;
   if (travel.walk && ("blocked" in travel.walk || !spatial.clearance?.navigation)) return stay;
   const walk = travel.walk && !("blocked" in travel.walk)
-    ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders) : undefined;
+    ? spatial.clearance!.startWalk(travel.walk, !!travel.reverse, travel.ticks, riders, departure.with) : undefined;
   const binding = travel.clearance?.[agent];
   if (binding && !spatial.clearance?.depart(binding, !!travel.reverse, from, departure.to, tick, travel.ticks, riders)) return stay;
   const body = binding && "body" in binding ? { body: binding.body, driver: agent } : undefined;
@@ -265,7 +266,8 @@ export const runRuleActions = (
   causeEventIds: readonly string[],
   variableIds: readonly string[],
   spatial: SpatialActionContext,
-  emit: (event: RuntimeTraceEvent) => void
+  emit: (event: RuntimeTraceEvent) => void,
+  speech?: ((seq: number) => number)[]
 ): number => {
   let nextSeq = seq;
   for (const action of actions) {
@@ -287,21 +289,12 @@ export const runRuleActions = (
       continue;
     }
 
-    nextSeq = emitRuleActionEvents(
-      runId,
-      nextSeq,
-      ruleId,
-      tick,
-      simTime,
-      phase,
-      action,
-      templateVariables,
-      precision,
-      causeEventIds,
-      variableIds,
-      spatial,
-      emit
+    const apply = (sequence: number) => emitRuleActionEvents(
+      runId, sequence, ruleId, tick, simTime, phase, action, templateVariables, precision,
+      causeEventIds, variableIds, spatial, emit
     );
+    if (speech && (action.action === "moltnet:message" || action.action === "moltnet:dm")) speech.push(apply);
+    else nextSeq = apply(nextSeq);
   }
   return nextSeq;
 };

@@ -1,3 +1,4 @@
+import { composedCausalLines, composedCausalPath, composedManifest } from "./composed-record.js";
 import YAML from "yaml";
 
 import { sha256Hex } from "../kernel/sha256.js";
@@ -17,11 +18,11 @@ import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js
 import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/emptyDeclaration.js";
 import { chunkText, prettyJsonParts } from "./run-text.js";
 import { declareStreams, type EngineIdentity } from "./stream-declaration.js";
-import type { QueuedWorldAct, RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "./types.js";
+import type { DynamicsOptions, QueuedWorldAct, RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "./types.js";
 import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
 
 /** What a run record is built from, wherever it is written. */
-export interface RunRecordInput {
+export interface RunRecordInput extends DynamicsOptions {
   moltnetArtifact?: MoltnetArtifactKind;
   precision?: number;
   runId: string;
@@ -54,6 +55,8 @@ export interface RunReport {
   seed: string;
   ticks: number;
   world_acts: WorldActResult[];
+  dynamics_actions?: RuntimeTrace["dynamicsResults"];
+  commitment_outcomes?: RuntimeTrace["commitmentOutcomes"];
 }
 
 export interface TelemetryArtifact {
@@ -121,6 +124,7 @@ const manifestFor = (options: RunRecordInput, trace: RuntimeTrace): Record<strin
   }
 
   return {
+    ...(trace.dynamicsProvenance && { dynamics_provenance: trace.dynamicsProvenance }),
     simfile_version: options.simfile.simfile_version,
     run_id: options.runId,
     run_name: options.simfile.name,
@@ -260,6 +264,8 @@ export const buildRunRecord = (input: RunRecordInput, trace: RuntimeTrace): RunR
     run_id: input.runId,
     seed: input.seed,
     ticks: input.ticks,
+    ...(trace.dynamicsResults && { dynamics_actions: trace.dynamicsResults }),
+    ...(trace.commitmentOutcomes && { commitment_outcomes: trace.commitmentOutcomes }),
     world_acts: trace.actResults
   };
   // Street names are presentation only: the engine never sees them, the viewer prints them.
@@ -307,7 +313,7 @@ export const runRecordFiles = (input: RunRecordInput, trace: RuntimeTrace): RunR
   const contents = buildRunRecord(input, trace);
   const file = (path: string, parts: Iterable<string>): RunRecordFile => ({ path, chunks: [...chunkText(parts)] });
   const pretty = (value: object) => prettyJsonParts(value as Record<string, unknown>);
-  return [
+  const files = [
     file("ledger.jsonl", ledgerLines(contents.written.events, input.runId)),
     file("manifest.yaml", [manifestYaml(contents)]),
     file("report.json", [prettyJson(contents.report)]),
@@ -316,4 +322,10 @@ export const runRecordFiles = (input: RunRecordInput, trace: RuntimeTrace): RunR
     file("viewer-extensions.json", [new TextDecoder().decode(contents.viewerExtensions)]),
     ...(contents.moltnet ? [file(contents.moltnet.path, [prettyJson(contents.moltnet.artifact)])] : [])
   ];
+  if (input.simfile.dynamics) {
+    files.push(file(composedCausalPath, composedCausalLines(contents.written)));
+    const artifacts = files.map(({ path, chunks }) => ({ path, sha256: sha256(chunks.join("")) }));
+    files.push(file("manifest.json", [composedManifest(contents.written, artifacts)]));
+  }
+  return files;
 };

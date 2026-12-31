@@ -48,6 +48,7 @@ const standing = (clearance: ClearanceWorld, actor: string, state: TransitState)
 };
 
 export interface Reroute {
+  with?: readonly string[];
   runId: string;
   /** The event's slot, taken only once the walk has changed. */
   slot: () => LedgerSlot;
@@ -82,7 +83,7 @@ export const rerouteOnFoot = (clearance: ClearanceWorld | undefined, derived: De
     else clearance!.unregisterWalk(here.foot);
   }
   const profile = clearance!.hasProfiles ? clearance!.profileOf?.(request.actor) : undefined;
-  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at, profile);
+  const journey = new FootJourney(clearance!.navigation!, walk.walk, false, walk.ticks, request.actor, "rest", here.at, profile, request.with);
   clearance!.registerWalk(journey, [request.actor]);
   for (const field of TRIP_FIELDS) delete state[field];
   delete state.corridor;

@@ -399,6 +399,7 @@ primitive — it lives in the runtime and v3 proposals, not in the authored file
 | `clock` | primitive 1 | yes | v2 | what time it is; the seed makes runs repeatable |
 | `variables` | primitive 2 | no | v2 | pressure gauges — driven, measured from behavior, or instrument-fed |
 | `generators` | primitive 3 | no | v2 | how the gauges move — ramps, dice, signals; gated by `when:` |
+| `dynamics` | mechanics | no | 0.2 | `module` and optional `config`, exclusive plain variable `writes` and declared custom `event_kinds` (see [Composed Dynamics](DESIGN.md#composed-dynamics)) |
 | `rules` | primitive 4 | no | v2 | the only reactive construct — policy and story via `fire:` |
 | `ledger` | primitive 5 + store config | no (defaults) | v2 | the run's memory, and where it's kept |
 | `telemetry` | storage config | no | v2 | gauge curves for later plotting |
@@ -501,6 +502,7 @@ Falsifiable claims with evidence; identical post-run and `--follow`.
 | `when` | required | the shared block, verbatim — variable, phase, and event atoms, composed with `all`/`any`/`not`, including `for:`. Matches per occurrence for event atoms, per tick for state atoms; post-run evaluation re-derives the mechanical series, never reads snapshots |
 | `expect` | required | four primitives, zero synonyms: `at_least: N`, `at_most: M`, `always`, `at_end` — "ever" is `at_least: 1`, "never" is `at_most: 0`; invariants and forbidden states come free |
 | `after` + `within` | optional | sequence modifiers: evaluate `when:` only after the `after:` block matched, inside the window — "the leak happened after the DM", "the wake landed within 3 ticks of the crossing" |
+| `correlate_by` | optional | match `after` to `when` by `actor`, `target` or `payload.<field>` including the same tick. With `always`, each trigger requires fulfillment within the window |
 | results | automatic | pass/fail plus the evidence event ids that decided it — a red probe is a click from its cause |
 
 ### `eq` — The Expression Grammar

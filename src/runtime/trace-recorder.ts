@@ -20,11 +20,17 @@ export const createTraceRecorder = (
 ): TraceRecorder => {
   const events: RuntimeTraceEvent[] = [];
   const samples: RuntimeVariableSample[] = [];
+  const dynamicsResults: NonNullable<RuntimeTrace["dynamicsResults"]> = [];
+  const commitmentOutcomes: NonNullable<RuntimeTrace["commitmentOutcomes"]> = [];
   const recorded = { events: [] as RuntimeTraceEvent[], samples: [] as RuntimeVariableSample[] };
   const crowd = simfile.cohorts !== undefined && Object.keys(simfile.cohorts).length > 0;
   return {
     add(step) {
       samples.push(step.sample);
+      if (step.dynamics) {
+        dynamicsResults.push(...step.dynamics.action_results);
+        commitmentOutcomes.push(...step.dynamics.commitment_outcomes ?? []);
+      }
       for (const event of step.events) events.push(event);
       if (!crowd) return;
       recorded.samples.push(step.recorded.sample);
@@ -36,6 +42,9 @@ export const createTraceRecorder = (
       const fidelitySchedule = session.fidelitySchedule();
       const diagnostics = session.wasmCoreFallbackReason ? [session.wasmCoreFallbackReason] : [];
       return {
+        ...(session.dynamicsProvenance && { dynamicsProvenance: session.dynamicsProvenance }),
+        ...(dynamicsResults.length && { dynamicsResults }),
+        ...(commitmentOutcomes.length && { commitmentOutcomes }),
         runId: options.runId,
         seed: options.seed,
         ticks: options.ticks,

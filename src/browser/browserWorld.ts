@@ -1,3 +1,5 @@
+import type { DynamicsActionAttempt, DynamicsStepResult } from "../dynamics/types.js";
+import type { DynamicsOptions } from "../runtime/types.js";
 import { FIDELITY_LEVELS, type FidelityLevel, type FidelityTickSpan } from "../schema/fidelity.js";
 import type { NavigationChange } from "../schema/movement.js";
 import { parseSimfileSource } from "../schema/parse.js";
@@ -14,7 +16,7 @@ export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
 /** Largest run a browser session may be bounded to. */
 export const BROWSER_WORLD_MAX_TICKS = 100_000;
 
-export interface BrowserWorldOptions {
+export interface BrowserWorldOptions extends Pick<DynamicsOptions, "dynamicsProvider" | "dynamicsProvenance"> {
   /** Run identity stamped on every event (`simfile:<runId>:<seq>`). */
   runId: string;
   /** Seed for deterministic random draws. Defaults to the Simfile's `clock.seed`, like `simfile run`. */
@@ -63,7 +65,13 @@ export interface BrowserWorldSeek {
   readonly handoff?: HandoffVerification;
 }
 
+type Submission = readonly QueuedWorldAct[] | {
+  worldActs?: readonly QueuedWorldAct[];
+  dynamicsActions?: readonly DynamicsActionAttempt[];
+};
+
 export interface BrowserWorldStep {
+  dynamics?: DynamicsStepResult;
   /** The stepped tick's clock, variables, occupancy, transit and, with cohorts, the crowd as counts. */
   sample: RuntimeVariableSample;
   /** The native events of the stepped tick its `trip_detail` records, in seq order: every one in a world without cohorts. */
@@ -85,7 +93,7 @@ export interface BrowserWorldSession {
   /** Validates the batch, then returns the next boundary's closed sections without advancing the clock. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
-  step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  step(acts?: Submission): BrowserWorldStep;
   /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff); timer-free. */
   seek(targetTick: number, options?: SeekOptions): BrowserWorldSeek;
   /** Active execution fidelity level (`"full"` or `"coarse"`). */
@@ -104,7 +112,7 @@ export interface BrowserWorldSession {
   record(options: BrowserRunRecordOptions): RunRecordFile[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record", "dynamicsProvider", "dynamicsProvenance"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -159,6 +167,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     throw new TypeError("createBrowserWorld wasmCore must be a boolean when provided");
   }
   return {
+    dynamicsProvider: options.dynamicsProvider, dynamicsProvenance: options.dynamicsProvenance,
     runId, seed, ticks, files,
     ...(tripDetail && { tripDetail }),
     ...(validatedSchedule && { fidelitySchedule: validatedSchedule }),
@@ -183,16 +192,15 @@ const readSource = (source: string): string => {
  * between sessions: clock, variables, presence, transit, rule latches, the
  * act ledger, and event seq all start over.
  *
- * A Simfile that declares a `dynamics` module is refused: a dynamics provider
- * is trusted local Node code, never browser code.
+ * Dynamics require explicit injection. The browser never resolves module paths.
  */
 export const createBrowserWorld = (source: string, options: BrowserWorldOptions): BrowserWorldSession => {
   const text = readSource(source);
-  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record } = readOptions(options);
+  const { runId, seed: requestedSeed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record, dynamicsProvider, dynamicsProvenance } = readOptions(options);
   const { simfile, warnings } = parseSimfileSource(text, { files });
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
-    runId, seed, ticks,
+    runId, seed, ticks, dynamicsProvider, dynamicsProvenance,
     ...(tripDetail && { tripDetail }),
     ...(fidelitySchedule && { fidelitySchedule }),
     ...(wasmCore && { wasmCore })
@@ -218,8 +226,13 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     }
   };
 
-  const step = (acts: readonly QueuedWorldAct[] = []): BrowserWorldStep => {
-    if (!Array.isArray(acts)) {
+  const step = (submission: Submission = []): BrowserWorldStep => {
+    const batch = Array.isArray(submission) ? { worldActs: submission } : submission;
+    if (!batch || typeof batch !== "object" || !("worldActs" in batch || "dynamicsActions" in batch))
+      throw new TypeError("browser world step acts must be an array or action submission");
+    const acts = "worldActs" in batch ? batch.worldActs ?? [] : [];
+    const dynamicsActions = "dynamicsActions" in batch ? batch.dynamicsActions : undefined;
+    if (!Array.isArray(acts) || (dynamicsActions !== undefined && !Array.isArray(dynamicsActions))) {
       throw new TypeError("browser world step acts must be an array when provided");
     }
     if (session.nextTick >= session.ticks) {
@@ -229,8 +242,9 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     // advances, so a rejected call leaves the session exactly as it was.
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true })).recorded;
-      return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
+      const result = recording ? recording.step(acts, dynamicsActions) : session.step({ recordedOnly: true, dynamicsActions });
+      const { sample, events } = result.recorded;
+      return { sample, events, ...(result.dynamics && { dynamics: result.dynamics }), actResults: submitted.map((result) => ({ ...result })) };
     });
   };
 

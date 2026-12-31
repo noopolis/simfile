@@ -1,3 +1,4 @@
+import type { DynamicsActionAttempt } from "../dynamics/types.js";
 import type { FidelityTickSpan } from "../schema/fidelity.js";
 import type { Simfile } from "../schema/model.js";
 import { runRecordFiles, type MoltnetArtifactKind, type RunRecordFile } from "../runtime/run-record-build.js";
@@ -41,9 +42,9 @@ export const createBrowserRecording = (input: BrowserRecordInput) => {
   let trace: RuntimeTrace | undefined;
   return {
     /** Steps one tick in full, since the record's probes and markers read every event. */
-    step(submitted: readonly QueuedWorldAct[]): SimfileTraceSessionStep {
+    step(submitted: readonly QueuedWorldAct[], dynamicsActions?: readonly DynamicsActionAttempt[]): SimfileTraceSessionStep {
       acts.push(...submitted);
-      const step = input.session.step();
+      const step = input.session.step({ dynamicsActions });
       recorder.add(step);
       return step;
     },

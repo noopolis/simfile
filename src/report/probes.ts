@@ -50,7 +50,8 @@ export type ProbeExpectation =
 
 export interface ProbeDefinition {
   when: ProbeNode;
-  expect: ProbeExpectation;
+  expect: ProbeExpectation | "always";
+  correlate_by?: string;
   after?: ProbeWhenCondition;
   within?: string;
 }
@@ -164,6 +165,47 @@ const matchingOccurrences = (
   return occurrences.filter((occurrence) => matchesNode(node, occurrence, holdState));
 };
 
+type CorrelationKey = string | number | boolean;
+
+const correlationKey = (event: LedgerEvent | undefined, field: string): CorrelationKey | undefined => {
+  if (field === "actor" || field === "target") return event?.[field];
+  const payload = event?.payload;
+  const key = field.slice("payload.".length);
+  if (!field.startsWith("payload.") || !payload || typeof payload !== "object" || !Object.hasOwn(payload, key)) return;
+  const value = (payload as Record<string, unknown>)[key];
+  if (typeof value === "string" || typeof value === "boolean" || typeof value === "number") return value;
+};
+
+// Index each entity's times once. Ledger order can differ from simulated time (post-hoc markers).
+const correlatedMatches = (
+  rows: readonly ProbeOccurrence[], candidates: readonly ProbeOccurrence[], field: string, within: string, triggers: boolean
+): ProbeOccurrence[] => {
+  const window = parseDurationMs(within);
+  const index = new Map<CorrelationKey, number[]>();
+  for (const candidate of candidates) {
+    const key = correlationKey(candidate.event, field);
+    if (key === undefined || candidate.simTime === undefined) continue;
+    const times = index.get(key) ?? [];
+    times.push(candidate.simTime * 1000);
+    index.set(key, times);
+  }
+  for (const times of index.values()) times.sort((a, b) => a - b);
+  return rows.filter(row => {
+    const key = correlationKey(row.event, field);
+    const times = key === undefined ? undefined : index.get(key);
+    if (!times || row.simTime === undefined) return false;
+    const time = row.simTime * 1000;
+    const start = triggers ? time : time - window;
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (times[mid] < start) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < times.length && times[lo] <= (triggers ? time + window : time);
+  });
+};
+
 const filterWithAfter = (
   matches: readonly ProbeOccurrence[],
   afterMatches: readonly ProbeOccurrence[],
@@ -176,6 +218,7 @@ const filterWithAfter = (
     throw new Error("within is required when after is set");
   }
 
+  if (probe.correlate_by) return correlatedMatches(matches, afterMatches, probe.correlate_by, probe.within, false);
   const withinMs = parseDurationMs(probe.within);
   return matches.filter((match) => {
     if (match.simTime === undefined) {
@@ -254,8 +297,8 @@ export const evaluateProbe = (
   const matched = filterWithAfter(whenMatches, afterMatches, probe);
 
   const count = matched.length;
-  const expectation = parseExpectation(probe.expect);
-  const evidence = uniqueEvidence(matched);
+  const expectation = parseExpectation(probe.expect === "always" ? { always: true } : probe.expect);
+  let evidence = uniqueEvidence(matched);
 
   let passed = false;
   if (expectation.mode === "at_least") {
@@ -263,7 +306,11 @@ export const evaluateProbe = (
   } else if (expectation.mode === "at_most") {
     passed = count <= expectation.value;
   } else if (expectation.mode === "always") {
-    passed = baseOccurrences.length > 0 && count === baseOccurrences.length;
+    if (probe.correlate_by && probe.after && probe.within) {
+      const fulfilled = new Set(correlatedMatches(afterMatches, whenMatches, probe.correlate_by, probe.within, true));
+      passed = fulfilled.size === afterMatches.length;
+      if (!passed) evidence = uniqueEvidence(afterMatches.filter(trigger => !fulfilled.has(trigger)));
+    } else passed = baseOccurrences.length > 0 && count === baseOccurrences.length;
   } else {
     passed = matched.length > 0 && matched[matched.length - 1]?.evidenceId === baseOccurrences.at(-1)?.evidenceId;
   }

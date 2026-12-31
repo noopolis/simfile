@@ -173,6 +173,10 @@ export const conditionVariableIds = (node: ConditionNode): string[] => {
 export class ConditionEvaluator {
   private readonly holdState: HoldState = { startTimeByCondition: new Map() };
 
+  snapshot(): [string, number][] { return [...this.holdState.startTimeByCondition]; }
+
+  restore(holds: [string, number][]): void { this.holdState.startTimeByCondition = new Map(holds); }
+
   public evaluate(node: ConditionNode, context: RuntimeConditionContext): boolean {
     if (asVariableNode(node)) {
       return matchesVariableCondition(node, context, this.holdState);

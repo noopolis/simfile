@@ -18,7 +18,7 @@ import { parseDynamicsCommitmentOutcomeDrafts } from "./commitmentOutcomes.js";
 import { DYNAMICS_LIMITS } from "./limits.js";
 
 const ADDRESS_PATTERN = /^[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_.-]*)+$/u;
-const NAME_PATTERN = /^[a-z][a-z0-9_-]*(?:[.:][a-z][a-z0-9_-]*)*$/u;
+export const NAME_PATTERN = /^[a-z][a-z0-9_-]*(?:[.:][a-z][a-z0-9_-]*)*$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -165,10 +165,11 @@ export const parseDynamicsStepResult = (
   value: unknown,
   expectedTick: number,
   actions: readonly DynamicsCommand[],
-  nextActionSequence: number
+  nextActionSequence: number,
+  composition?: { writes?: readonly string[]; event_kinds?: readonly string[] }
 ): DynamicsProviderStepResult => {
   const record = cloneDynamicsJsonObject(value, "dynamics step result");
-  assertOnlyKeys(record, ["action_results", "commitment_outcomes", "events", "tick"], "dynamics step result");
+  assertOnlyKeys(record, ["action_results", "commitment_outcomes", "events", "tick", "variable_updates"], "dynamics step result");
   if (record.tick !== expectedTick) throw new Error(`dynamics step result tick must equal ${expectedTick}`);
   if (!Array.isArray(record.action_results) || record.action_results.length !== actions.length) {
     throw new Error("dynamics step result must resolve every queued action exactly once");
@@ -190,12 +191,32 @@ export const parseDynamicsStepResult = (
     > DYNAMICS_LIMITS.events_per_tick) {
     throw new Error("dynamics step result events and commitment outcomes exceed the per-tick event limit");
   }
+  const events = record.events.map((event, index) => {
+    const draft = parseEventDraft(event, `dynamics step result.events[${index}]`, nextActionSequence);
+    if (composition && !composition.event_kinds?.includes(draft.kind)) {
+      throw new Error(`undeclared dynamics event kind ${draft.kind}`);
+    }
+    return draft;
+  });
+  const updates = record.variable_updates;
+  const variable_updates: Record<string, number> = {};
+  if (updates !== undefined) {
+    if (!isRecord(updates) || Object.keys(updates).length > DYNAMICS_LIMITS.variable_updates_per_tick)
+      throw new Error("dynamics variable_updates must be a bounded object");
+    for (const [id, amount] of Object.entries(updates)) {
+      if (!composition?.writes?.includes(id)) throw new Error(`undeclared dynamics write ${id}`);
+      if (typeof amount !== "number" || !Number.isFinite(amount))
+        throw new Error(`dynamics variable_updates.${id} must be a finite number`);
+      variable_updates[id] = amount;
+    }
+  }
   return {
+    ...(updates !== undefined && { variable_updates }),
     action_results: actionResults,
     ...(commitmentOutcomes === undefined ? {} : {
       commitment_outcomes: commitmentOutcomes,
     }),
-    events: record.events.map((event, index) => parseEventDraft(event, `dynamics step result.events[${index}]`, nextActionSequence)),
+    events,
     tick: expectedTick
   };
 };

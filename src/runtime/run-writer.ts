@@ -5,7 +5,7 @@ import { chunkText, prettyJsonParts } from "./run-text.js";
 import type { RuntimeTraceEvent } from "./types.js";
 
 /** Writes text parts to a file in pieces of about a megabyte, so no artifact is held whole as one string. */
-const writeParts = async (path: string, parts: Iterable<string>): Promise<void> => {
+export const writeParts = async (path: string, parts: Iterable<string>): Promise<void> => {
   const file = await open(path, "w");
   try {
     for (const piece of chunkText(parts)) await file.write(piece, null, "utf8");

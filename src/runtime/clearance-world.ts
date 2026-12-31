@@ -212,12 +212,12 @@ export class ClearanceWorld {
     return { bodies: this.bodies as Map<string, CoarseBodyView>, exiting: this.exiting as Set<CoarseJourneyView> };
   }
 
-  startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[]): Map<string, FootJourney> {
+  startWalk(binding: WalkingCourse, reverse: boolean, ticks: number, riders: readonly string[], walkWith?: readonly string[]): Map<string, FootJourney> {
     const out = new Map<string, FootJourney>();
     const parties = this.navigation!.feet || binding.by_agent || this.hasProfiles || (this.groups && riders.length > 1) ? riders.map(id => [id]) : [riders];
     for (const party of parties) {
       const profile = this.hasProfiles ? this.profileOf?.(party[0]!) : undefined;
-      const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest", undefined, profile);
+      const walk = new FootJourney(this.navigation!, binding, reverse, ticks, party[0], "rest", undefined, profile, walkWith);
       this.registerWalk(walk, party);
       for (const id of party) out.set(id, walk);
     }
