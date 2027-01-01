@@ -156,9 +156,11 @@ export class GroupFlows {
     const done = this.arrivals;
     this.arrivals = [];
     if (this.spent > 64 && this.spent * 2 > this.packets.length) {
-      const live = this.packets.filter((packet) => packet.owner === undefined || packet.count > 0);
-      this.packets.length = 0;
-      this.packets.push(...live);
+      // Compact in order without copying the array or spreading it onto the stack.
+      let live = 0;
+      for (const packet of this.packets)
+        if (packet.owner === undefined || packet.count > 0) this.packets[live++] = packet;
+      this.packets.length = live;
       this.spent = 0;
     }
     return done;
