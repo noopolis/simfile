@@ -6,7 +6,9 @@ import { createSimfileTraceSession, type SeekOptions } from "../runtime/trace-se
 import type { ObserveResult } from "../runtime/goal-engine.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
 import type { RunRecordFile } from "../runtime/run-record-build.js";
-import { createBrowserRecording, type BrowserRunRecordOptions } from "./browserRecord.js";
+import type { RunRecordStreamFile } from "../runtime/run-record-stream.js";
+import type { RecordSpool } from "../runtime/run-text.js";
+import { createBrowserRecording, type BrowserRecordSink, type BrowserRunRecordOptions } from "./browserRecord.js";
 
 /** Largest Simfile source the browser entry will parse, in UTF-16 code units. */
 export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
@@ -43,9 +45,10 @@ export interface BrowserWorldOptions {
   /**
    * Keeps the run for `record()`: the files `simfile run --local` writes for the same Simfile, seed,
    * ticks and acts. A recorded world steps every tick in full and refuses `seek` and `scheduleNavigation`,
-   * which a batch run cannot reproduce.
+   * which a batch run cannot reproduce. Given a sink, the record is written into the host's spools as the
+   * world steps (`recordParts()`), so a long run never holds its trace.
    */
-  record?: boolean;
+  record?: boolean | BrowserRecordSink;
 }
 
 export interface BrowserWorldSeek {
@@ -106,6 +109,11 @@ export interface BrowserWorldSession {
   finish(): RuntimeTraceEvent[];
   /** After `finish`, on a world created with `record: true`: the run record's files, byte for byte as `simfile run --local` writes them. */
   record(options: BrowserRunRecordOptions): RunRecordFile[];
+  /**
+   * After `finish`, on a recorded world: each file of the run record as literal text and the spools the world
+   * wrote into while it stepped (the sink's, or in-memory ones), in order. Joined, they are `record()`'s files.
+   */
+  recordParts(options: BrowserRunRecordOptions): RunRecordStreamFile<RecordSpool>[];
 }
 
 const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record", "flowDetail", "inputTape"]);
@@ -139,8 +147,8 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     }
   }
   const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record } = options;
-  if (record !== undefined && typeof record !== "boolean") {
-    throw new TypeError("createBrowserWorld record must be a boolean when provided");
+  if (record !== undefined && typeof record !== "boolean" && (record === null || typeof record !== "object" || typeof record.spool !== "function")) {
+    throw new TypeError("createBrowserWorld record must be a boolean or a sink with spool() when provided");
   }
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
@@ -209,7 +217,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
   const recording = record ? createBrowserRecording({
     simfile, session, sourceText: text, ...(files && { sourceFiles: files }), runId, seed, ticks,
     ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule }), ...(wasmCore && { wasmCore })
-  }) : undefined;
+  }, record === true ? undefined : record) : undefined;
   const unrecorded = (call: string): void => {
     if (recording) throw new Error(`a recorded browser world cannot ${call}: simfile run --local could not reproduce it`);
   };
@@ -329,6 +337,10 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     record(recordOptions) {
       if (!recording) throw new Error("create the browser world with record: true to take its record");
       return recording.files(recordOptions);
+    },
+    recordParts(recordOptions) {
+      if (!recording) throw new Error("create the browser world with record: true to take its record");
+      return recording.parts(recordOptions);
     }
   };
 };

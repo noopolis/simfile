@@ -1,5 +1,5 @@
 import type { Simfile, SimfileRoute } from "../schema/model.js";
-import type { RuntimeTrace, RuntimeTraceEvent } from "./types.js";
+import type { RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample } from "./types.js";
 import { parseMemberId } from "../schema/cohorts.js";
 import type {
   ViewerPresence,
@@ -24,7 +24,22 @@ const sceneForIndex = (index: number, count: number): [number, number, number] =
   return [Number(x.toFixed(2)), Number(y.toFixed(2)), 0];
 };
 
-const legacyRoomScopes = (simfile: Simfile, trace: RuntimeTrace): string[] => {
+/**
+ * What the viewer's rooms and agents need from a whole run, gathered as it steps: who was ever at or between
+ * each place, every room scope and agent the events name, and whether any sample counted a crowd.
+ */
+export interface ViewerSpatialIndex {
+  addSample(sample: RuntimeVariableSample): void;
+  addEvent(event: RuntimeTraceEvent): void;
+  readonly hasCrowd: boolean;
+  rooms(): ViewerTraceRoom[];
+  agents(): ViewerTraceAgent[];
+}
+
+export const createViewerSpatialIndex = (simfile: Simfile): ViewerSpatialIndex => {
+  const members = new Map<string, Set<string>>();
+  const placed = new Set(Object.keys(simfile.presence));
+  const named = new Set<string>();
   const scopes = new Set<string>();
   for (const variable of Object.values(simfile.variables)) {
     if (roomScopePattern.test(variable.scope)) scopes.add(variable.scope);
@@ -32,35 +47,45 @@ const legacyRoomScopes = (simfile: Simfile, trace: RuntimeTrace): string[] => {
   for (const marker of Object.values(simfile.markers)) {
     for (const scope of marker.scopes) if (roomScopePattern.test(scope)) scopes.add(scope);
   }
-  for (const event of trace.events) {
-    for (const scope of [event.scope, event.target]) {
-      if (roomScopePattern.test(scope)) scopes.add(scope);
-    }
-  }
-  return [...scopes].sort();
-};
-
-const membersByPlace = (trace: RuntimeTrace): Map<string, Set<string>> => {
-  const result = new Map<string, Set<string>>();
   const add = (place: string, agent: string): void => {
-    const members = result.get(place) ?? new Set<string>();
-    members.add(agent);
-    result.set(place, members);
+    const set = members.get(place) ?? new Set<string>();
+    set.add(agent);
+    members.set(place, set);
   };
-  for (const sample of trace.samples) {
-    for (const [place, agents] of Object.entries(sample.occupancy)) {
-      for (const agent of agents) add(place, agent);
-    }
-    for (const transit of sample.transit) {
-      add(transit.from, transit.agent);
-      add(transit.to, transit.agent);
-    }
-  }
-  return result;
+  let hasCrowd = false;
+  return {
+    addSample(sample) {
+      if (sample.crowd !== undefined) hasCrowd = true;
+      for (const [place, agents] of Object.entries(sample.occupancy)) {
+        for (const agent of agents) {
+          add(place, agent);
+          placed.add(agent);
+        }
+      }
+      for (const transit of sample.transit) {
+        add(transit.from, transit.agent);
+        add(transit.to, transit.agent);
+        // Cohort members are the crowd, shown as counts: never agents with an `agent:` scope.
+        if (!simfile.cohorts?.[parseMemberId(transit.agent)?.cohort ?? ""]) placed.add(transit.agent);
+      }
+    },
+    addEvent(event) {
+      for (const scope of [event.scope, event.target]) {
+        if (roomScopePattern.test(scope)) scopes.add(scope);
+      }
+      const target = event.target.match(agentScopePattern)?.[1];
+      if (target) named.add(target);
+      if (event.provenance === "agentic" && event.actor !== "@world" && !simfile.cohorts?.[parseMemberId(event.actor)?.cohort ?? ""]) named.add(event.actor);
+    },
+    get hasCrowd() {
+      return hasCrowd;
+    },
+    rooms: () => viewerRooms(simfile, members, [...scopes].sort()),
+    agents: () => viewerAgents(placed, named)
+  };
 };
 
-export const buildViewerRooms = (simfile: Simfile, trace: RuntimeTrace): ViewerTraceRoom[] => {
-  const members = membersByPlace(trace);
+const viewerRooms = (simfile: Simfile, members: ReadonlyMap<string, ReadonlySet<string>>, legacyScopes: readonly string[]): ViewerTraceRoom[] => {
   const drafts: Array<Omit<ViewerTraceRoom, "scene" | "scale">> = Object.entries(simfile.places)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([placeId, place]) => ({
@@ -73,7 +98,7 @@ export const buildViewerRooms = (simfile: Simfile, trace: RuntimeTrace): ViewerT
     }));
 
   const knownIds = new Set(drafts.map((room) => room.id));
-  for (const scope of legacyRoomScopes(simfile, trace)) {
+  for (const scope of legacyScopes) {
     if (knownIds.has(scope)) continue;
     drafts.push({
       id: scope,
@@ -134,27 +159,8 @@ export const buildViewerCorridors = (
   });
 };
 
-const placedAgentIds = (simfile: Simfile, trace: RuntimeTrace): Set<string> => {
-  const agents = new Set(Object.keys(simfile.presence));
-  for (const sample of trace.samples) {
-    for (const occupants of Object.values(sample.occupancy)) {
-      for (const agent of occupants) agents.add(agent);
-    }
-    // Cohort members are the crowd, shown as counts: never agents with an `agent:` scope.
-    for (const transit of sample.transit) if (!simfile.cohorts?.[parseMemberId(transit.agent)?.cohort ?? ""]) agents.add(transit.agent);
-  }
-  return agents;
-};
-
-export const buildViewerAgents = (simfile: Simfile, trace: RuntimeTrace): ViewerTraceAgent[] => {
-  const placed = placedAgentIds(simfile, trace);
-  const agents = new Set(placed);
-  for (const event of trace.events) {
-    const target = event.target.match(agentScopePattern)?.[1];
-    if (target) agents.add(target);
-    if (event.provenance === "agentic" && event.actor !== "@world" && !simfile.cohorts?.[parseMemberId(event.actor)?.cohort ?? ""]) agents.add(event.actor);
-  }
-  return [...agents].sort().map((id) => placed.has(id) ? {
+const viewerAgents = (placed: ReadonlySet<string>, named: ReadonlySet<string>): ViewerTraceAgent[] =>
+  [...new Set([...placed, ...named])].sort().map((id) => placed.has(id) ? {
     detail: "Presence-driven body placed from spatial telemetry.",
     id,
     label: id,
@@ -166,7 +172,6 @@ export const buildViewerAgents = (simfile: Simfile, trace: RuntimeTrace): Viewer
     label_hint: "heuristic",
     scope: `agent:${id}`
   });
-};
 
 const payloadRecord = (event: RuntimeTraceEvent): Record<string, unknown> =>
   typeof event.payload === "object" && event.payload !== null && !Array.isArray(event.payload)
@@ -187,12 +192,19 @@ const routeIdFor = (simfile: Simfile, from: string, to: string): string | undefi
     .sort(([left], [right]) => left.localeCompare(right))
     .find(([, route]) => routeAllows(route, from, to))?.[0];
 
-const transitAtDeparture = (trace: RuntimeTrace, actor: string, from: string, tick: number) =>
-  trace.samples.find((sample) => sample.tick === tick)?.transit.find((entry) => entry.agent === actor && entry.from === from);
+export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): ViewerPresence[] =>
+  viewerPresence(simfile, trace.events, (tick) => trace.samples.find((sample) => sample.tick === tick));
 
-export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): ViewerPresence[] => {
+/** The presence entries of `events`, each departure read against the sample of its tick that `sampleAt` finds. */
+export const viewerPresence = (
+  simfile: Simfile,
+  events: readonly RuntimeTraceEvent[],
+  sampleAt: (tick: number) => RuntimeVariableSample | undefined
+): ViewerPresence[] => {
+  const transitAtDeparture = (actor: string, from: string, tick: number) =>
+    sampleAt(tick)?.transit.find((entry) => entry.agent === actor && entry.from === from);
   const result: ViewerPresence[] = [];
-  for (const event of trace.events) {
+  for (const event of events) {
     const tick = eventTick(event);
     const place = payloadRecord(event).place;
     if (event.kind === "presence.arrived" && typeof place === "string") {
@@ -200,7 +212,7 @@ export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): View
       continue;
     }
     if (event.kind !== "presence.left" || typeof place !== "string") continue;
-    const transit = transitAtDeparture(trace, event.actor, place, tick);
+    const transit = transitAtDeparture(event.actor, place, tick);
     if (!transit) continue;
     const pathId = transit.route ?? routeIdFor(simfile, transit.from, transit.to);
     if (!pathId) continue;
@@ -229,29 +241,30 @@ export const buildViewerPresence = (simfile: Simfile, trace: RuntimeTrace): View
   return result;
 };
 
-export const buildViewerSpatialSamples = (simfile: Simfile, trace: RuntimeTrace): ViewerSpatialSample[] => {
-  if (Object.keys(simfile.places).length === 0) return [];
-  return trace.samples.map((sample) => ({
-    ...(sample.crowd === undefined ? {} : {
-      crowd: {
-        at: Object.fromEntries(Object.entries(sample.crowd.at).map(([place, count]) => [
-          spatialRoomId(simfile, place),
-          count
-        ])),
-        travelling: sample.crowd.travelling
-      }
-    }),
-    occupancy: Object.fromEntries(Object.entries(sample.occupancy).map(([place, agents]) => [
-      spatialRoomId(simfile, place),
-      [...agents]
-    ])),
-    tick: sample.tick,
-    transit: sample.transit.map((entry) => ({
-      agent: entry.agent,
-      from_room: spatialRoomId(simfile, entry.from),
-      path_id: entry.route ?? routeIdFor(simfile, entry.from, entry.to) ?? "",
-      ticks_remaining: entry.ticksRemaining,
-      to_room: spatialRoomId(simfile, entry.to)
-    }))
-  }));
-};
+export const buildViewerSpatialSamples = (simfile: Simfile, trace: RuntimeTrace): ViewerSpatialSample[] =>
+  Object.keys(simfile.places).length === 0 ? [] : trace.samples.map((sample) => viewerSpatialSample(simfile, sample));
+
+/** One sample as the viewer draws it (a world with places only). */
+export const viewerSpatialSample = (simfile: Simfile, sample: RuntimeVariableSample): ViewerSpatialSample => ({
+  ...(sample.crowd === undefined ? {} : {
+    crowd: {
+      at: Object.fromEntries(Object.entries(sample.crowd.at).map(([place, count]) => [
+        spatialRoomId(simfile, place),
+        count
+      ])),
+      travelling: sample.crowd.travelling
+    }
+  }),
+  occupancy: Object.fromEntries(Object.entries(sample.occupancy).map(([place, agents]) => [
+    spatialRoomId(simfile, place),
+    [...agents]
+  ])),
+  tick: sample.tick,
+  transit: sample.transit.map((entry) => ({
+    agent: entry.agent,
+    from_room: spatialRoomId(simfile, entry.from),
+    path_id: entry.route ?? routeIdFor(simfile, entry.from, entry.to) ?? "",
+    ticks_remaining: entry.ticksRemaining,
+    to_room: spatialRoomId(simfile, entry.to)
+  }))
+});

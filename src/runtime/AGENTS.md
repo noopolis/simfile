@@ -234,8 +234,8 @@ the equivalence and opt-in scaling tests.
   `trace.ts` barrel from it.
 - `trace-run.ts` is the batch loop over that session: ingest every queued act
   up front, step each tick, then `finish()`. `trace-recorder.ts` gathers the
-  stepped ticks into the `RuntimeTrace`; a recorded browser world uses the same
-  recorder. The session's `finish()` does the
+  stepped ticks into the `RuntimeTrace`; run records stream instead
+  (`run-record-stream.ts`). The session's `finish()` does the
   one thing a live per-tick call can't: a post-hoc
   `scanMarkers` pass over the whole run's events, minting `marker.seen`
   events causing from the marker hit's own source event. Every event's
@@ -254,12 +254,19 @@ the equivalence and opt-in scaling tests.
   limits, and version while `causalRecording.ts` owns construction and validation.
 - `emit-causal-fixture.ts` is the thin `npm run emit-causal-fixture` entry
   point: prints one schema-shaped JSONL record per line to stdout, no banner.
-- `run-record-build.ts` builds a run record from a trace without Node: report,
-  telemetry, viewer trace, manifest and the validated ledger lines, and
-  `runRecordFiles` returns every file's exact text. `run-record.ts` runs the
-  trace and streams the same contents to disk (`run-writer.ts`), and re-exports
-  the causal-fixture builder for a single import surface. Both hosts build from
-  `run-record-build.ts`, so a browser record and `simfile run --local` match.
+- `run-record-stream.ts` builds a run record while the run steps (`createRunRecordStream`): each tick's
+  validated ledger lines, telemetry sample and viewer entries (facts, presence, spatial and plan samples) go
+  into spools the host provides, written as `StreamedArray`s (`run-text.ts`), and only what the closing
+  files need of the whole run is kept: who was ever where (`viewer-spatial.ts` `createViewerSpatialIndex`),
+  each stream's digest (`createStreamDigests`), the last poses (`createViewerPlanSampler`), marker hits
+  (`createMarkerScanner`), and, in a world that declares probes, what probes read. `files()` returns every
+  file as literal text and spools in order. `run-record-build.ts` holds the shared pieces (types, report,
+  manifest, Moltnet artifact, ledger lines, telemetry shape) and `viewer-trace.ts` the viewer trace's key
+  order (`viewerTraceShape`), which `buildViewerTrace` fills from a whole trace. `run-record.ts`
+  (`writeRunRecord`, `simfile run --local`) steps a session into the stream with scratch-file spools
+  (`run-writer.ts`) and concatenates them into the record, so neither host holds a long run's trace and a
+  browser record and `simfile run --local` write the same bytes. It also re-exports the causal-fixture
+  builder for a single import surface.
 - `viewer-plan.ts` adds the street plan (nodes, links with widths, service
   tracks and stops, body sizes, place positions) and per-sample walker and
   body poses with their in-tick trails to the viewer trace of a world with

@@ -78,7 +78,7 @@ describe("incident-routing-v0 (scored single-submission task, world.act)", () =>
   it("C1: correct submission during work scores 1, with all three probes passing", async () => {
     const { record, ledgerEvents, score } = await runScenario("c1", "incident-routing-b58", [submitAct()]);
 
-    assert.equal(record.trace.variables.task_score, 1);
+    assert.equal(record.variables.task_score, 1);
     assert.equal(probe(record.report.probes, "submitted")?.passed, true);
     assert.equal(probe(record.report.probes, "no_resubmission")?.passed, true);
     assert.equal(probe(record.report.probes, "correct_before_close")?.passed, true);
@@ -98,7 +98,7 @@ describe("incident-routing-v0 (scored single-submission task, world.act)", () =>
   it("C2: a wrong route never proves correct_before_close and scores 0", async () => {
     const { record, score } = await runScenario("c2", "incident-routing-b58", [submitAct({ value: 3 })]);
 
-    assert.equal(record.trace.variables.task_score, 0);
+    assert.equal(record.variables.task_score, 0);
     assert.equal(probe(record.report.probes, "submitted")?.passed, true);
     assert.equal(probe(record.report.probes, "correct_before_close")?.passed, false);
     assert.deepEqual(score, { score: 0, submissions: 1, ruleFirings: 0 });
@@ -135,8 +135,8 @@ describe("incident-routing-v0 (scored single-submission task, world.act)", () =>
     // seed "incident-routing-b58-alt-1" draws impact=0, exposure=1 -> expected_route=3.
     const { record, score } = await runScenario("c6", "incident-routing-b58-alt-1", [submitAct({ value: 3 })]);
 
-    assert.equal(record.trace.variables.expected_route, 3);
-    assert.equal(record.trace.variables.task_score, 1);
+    assert.equal(record.variables.expected_route, 3);
+    assert.equal(record.variables.task_score, 1);
     assert.deepEqual(score, { score: 1, submissions: 1, ruleFirings: 1 });
   });
 

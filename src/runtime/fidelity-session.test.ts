@@ -12,6 +12,7 @@ import { stableStringify } from "../ledger/stable.js";
 import { parseSimfileSource } from "../schema/parse.js";
 import { writeRunRecord } from "./run-record.js";
 import { createSimfileTraceSession } from "./trace-session.js";
+import type { RuntimeVariableSample } from "./types.js";
 
 const SMALL_TOWN_DIR = new URL("../../examples/small-town/", import.meta.url);
 
@@ -92,7 +93,8 @@ describe("fidelity session, manifest, CLI, and browser seek", () => {
       assert.match(manifest.streams?.recompute?.command ?? "", /--fidelity 0\.\.40=coarse,40\.\.60=full/u);
 
       // Coarse samples omit at/trail/trailTimes/motion on transit entries.
-      const coarseSample = record.trace.samples.find((s) => s.fidelity === "coarse" && s.transit.length > 0);
+      const telemetry = JSON.parse(await readFile(record.telemetryPath, "utf8")) as { samples: RuntimeVariableSample[] };
+      const coarseSample = telemetry.samples.find((s) => s.fidelity === "coarse" && s.transit.length > 0);
       assert.ok(coarseSample, "expected at least one coarse sample with active transit");
       for (const tr of coarseSample.transit) {
         assert.equal(tr.at, undefined);

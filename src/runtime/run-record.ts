@@ -1,12 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
 
+import "../wasm/register-embedded.js";
 import { engineIdentity } from "./run-streams.js";
-import { buildRunRecord, manifestYaml, type MoltnetArtifactKind, type RunRecordInput, type RunReport } from "./run-record-build.js";
-import { runSimfileTrace } from "./trace-run.js";
-import type { RuntimeTrace } from "./types.js";
-import type { ViewerContractTrace } from "./viewer-trace.js";
-import { writeLedgerJsonl, writePrettyJson } from "./run-writer.js";
+import type { RunRecordInput, RunReport } from "./run-record-build.js";
+import { createRunRecordStream } from "./run-record-stream.js";
+import { createSimfileTraceSession } from "./trace-session.js";
+import { fileSpools, writeRecordFile } from "./run-writer.js";
 
 // Re-exported so the `emit-causal-fixture` npm script (the real entry
 // point into simfile) has a single, stable import surface next to the rest
@@ -14,18 +13,16 @@ import { writeLedgerJsonl, writePrettyJson } from "./run-writer.js";
 // noopolis.causal-event.v1 wire mapping.
 export { buildCausalFixtureRecords, toCausalFixtureRecord, type CausalFixtureRecord } from "./causal-fixture.js";
 export {
-  buildRunRecord,
-  runRecordFiles,
   type MoltnetArtifactEntry,
   type MoltnetArtifactKind,
   type MoltnetDeliveryArtifact,
   type MoltnetTranscriptArtifact,
-  type RunRecordContents,
   type RunRecordFile,
   type RunRecordInput,
   type RunReport,
   type TelemetryArtifact
 } from "./run-record-build.js";
+export { createRunRecordStream, type RunRecordStream, type RunRecordStreamFile } from "./run-record-stream.js";
 
 export interface RunRecordOptions extends RunRecordInput {
   outDir: string;
@@ -39,53 +36,47 @@ export interface RunRecordResult {
   report: RunReport;
   reportPath: string;
   telemetryPath: string;
-  trace: RuntimeTrace;
-  viewerTrace: ViewerContractTrace;
   viewerTracePath: string;
+  /** Every variable's value after the last tick. */
+  variables: Record<string, number>;
+  /** Why the run fell back from an engine it was asked for, if it did. */
+  diagnostics: string[];
 }
 
+/**
+ * Runs a Simfile to its last tick and writes its run record, each tick's part of every file spooled to scratch
+ * files in `outDir` as the run steps, so the run never holds its trace however long it is.
+ */
 export const writeRunRecord = async (options: RunRecordOptions): Promise<RunRecordResult> => {
-  const trace = runSimfileTrace(options.simfile, {
+  const session = createSimfileTraceSession(options.simfile, {
     precision: options.precision,
     runId: options.runId,
     seed: options.seed,
     ticks: options.ticks,
-    worldActs: options.worldActs,
     ...(options.tripDetail && { tripDetail: options.tripDetail }),
     ...(options.fidelitySchedule && { fidelitySchedule: options.fidelitySchedule }),
     ...(options.wasmCore && { wasmCore: options.wasmCore })
-  });
-  const contents = buildRunRecord({ ...options, engine: options.engine ?? engineIdentity }, trace);
-
+  }, "runSimfileTrace");
+  // Every queued act is ingested up front, before tick 0, as the batch trace does.
+  session.ingestWorldActs(options.worldActs ?? []);
   await mkdir(options.outDir, { recursive: true });
-  const manifestPath = join(options.outDir, "manifest.yaml");
-  const ledgerPath = join(options.outDir, "ledger.jsonl");
-  const reportPath = join(options.outDir, "report.json");
-  const telemetryPath = join(options.outDir, "telemetry.json");
-  const viewerTracePath = join(options.outDir, "viewer-trace.json");
-  const viewerExtensionsPath = join(options.outDir, "viewer-extensions.json");
-  const moltnetArtifactPath = contents.moltnet ? join(options.outDir, contents.moltnet.path) : undefined;
-  // The ledger is validated line by line as it streams out; large artifacts stream too.
-  await writeLedgerJsonl(ledgerPath, contents.written.events, options.runId);
-  await writeFile(manifestPath, manifestYaml(contents), "utf8");
-  await writeFile(reportPath, `${JSON.stringify(contents.report, null, 2)}\n`, "utf8");
-  await writePrettyJson(telemetryPath, contents.telemetry as unknown as Record<string, unknown>);
-  await writePrettyJson(viewerTracePath, contents.viewerTrace as unknown as Record<string, unknown>);
-  await writeFile(viewerExtensionsPath, contents.viewerExtensions);
-  if (contents.moltnet && moltnetArtifactPath) {
-    await writeFile(moltnetArtifactPath, `${JSON.stringify(contents.moltnet.artifact, null, 2)}\n`, "utf8");
-  }
-
+  const stream = createRunRecordStream(options.simfile, session, options, fileSpools(options.outDir));
+  for (let tick = 0; tick < options.ticks; tick += 1) stream.add(session.step());
+  stream.finish(session.finish());
+  const input = { ...options, engine: options.engine ?? engineIdentity };
+  const paths = new Map(stream.files(input).map((file) => [file.path, writeRecordFile(options.outDir, file)]));
+  const path = (name: string): string => paths.get(name)!;
+  const moltnetArtifactPath = options.moltnetArtifact ? path(`moltnet-${options.moltnetArtifact}.json`) : undefined;
   return {
-    ledgerPath,
-    manifestPath,
-    moltnetArtifactPath,
+    ledgerPath: path("ledger.jsonl"),
+    manifestPath: path("manifest.yaml"),
+    ...(moltnetArtifactPath && { moltnetArtifactPath }),
     outDir: options.outDir,
-    report: contents.report,
-    reportPath,
-    telemetryPath,
-    trace,
-    viewerTrace: contents.viewerTrace,
-    viewerTracePath
+    report: stream.report(input),
+    reportPath: path("report.json"),
+    telemetryPath: path("telemetry.json"),
+    viewerTracePath: path("viewer-trace.json"),
+    variables: session.variables,
+    diagnostics: session.wasmCoreFallbackReason ? [session.wasmCoreFallbackReason] : []
   };
 };

@@ -1,35 +1,61 @@
-import { open } from "node:fs/promises";
+import { closeSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { join } from "node:path";
 
-import { ledgerLines } from "./run-record-build.js";
-import { chunkText, prettyJsonParts } from "./run-text.js";
-import type { RuntimeTraceEvent } from "./types.js";
+import type { RunRecordStreamFile } from "./run-record-stream.js";
+import { RECORD_CHUNK, type RecordSpool } from "./run-text.js";
 
-/** Writes text parts to a file in pieces of about a megabyte, so no artifact is held whole as one string. */
-const writeParts = async (path: string, parts: Iterable<string>): Promise<void> => {
-  const file = await open(path, "w");
-  try {
-    for (const piece of chunkText(parts)) await file.write(piece, null, "utf8");
-  } finally {
-    await file.close();
+/** A spool in a scratch file beside the record, made on its first megabyte: text is buffered, then appended. */
+export class FileSpool implements RecordSpool {
+  #fd: number | undefined;
+  #buffer = "";
+  constructor(readonly path: string) {}
+  write(text: string): void {
+    this.#buffer += text;
+    if (this.#buffer.length >= RECORD_CHUNK) this.#flush();
   }
-};
-
-/**
- * Writes the ledger one canonical line at a time, validating each line as it goes (envelope,
- * per-stream seq, causes already written), exactly as reading the whole file back would.
- */
-export const writeLedgerJsonl = async (path: string, events: readonly RuntimeTraceEvent[], runId: string): Promise<number> => {
-  let bytes = 0;
-  const counted = function* (): Generator<string> {
-    for (const line of ledgerLines(events, runId)) {
-      bytes += Buffer.byteLength(line);
-      yield line;
+  #flush(): void {
+    if (!this.#buffer) return;
+    this.#fd ??= openSync(this.path, "w");
+    writeSync(this.#fd, this.#buffer, null, "utf8");
+    this.#buffer = "";
+  }
+  /** Appends everything written to file `out`, a megabyte at a time, and removes the scratch file. */
+  drainInto(out: number): void {
+    if (this.#fd === undefined) {
+      if (this.#buffer) writeSync(out, this.#buffer, null, "utf8");
+      this.#buffer = "";
+      return;
     }
-  };
-  await writeParts(path, counted());
-  return bytes;
+    this.#flush();
+    closeSync(this.#fd);
+    const input = openSync(this.path, "r");
+    try {
+      const piece = Buffer.alloc(RECORD_CHUNK);
+      for (let read = readSync(input, piece); read > 0; read = readSync(input, piece)) writeSync(out, piece, 0, read);
+    } finally {
+      closeSync(input);
+      unlinkSync(this.path);
+    }
+  }
+}
+
+/** Spools numbered in a run's output directory, under names no record file takes. */
+export const fileSpools = (outDir: string): (() => FileSpool) => {
+  let count = 0;
+  return () => new FileSpool(join(outDir, `.record-spool-${count++}.part`));
 };
 
-/** Writes `JSON.stringify(value, null, 2)` and a newline, byte for byte, without building the whole text. */
-export const writePrettyJson = (path: string, value: Record<string, unknown>): Promise<void> =>
-  writeParts(path, prettyJsonParts(value));
+/** Writes one record file from its literal parts and spools, never holding it whole. */
+export const writeRecordFile = (outDir: string, file: RunRecordStreamFile<FileSpool>): string => {
+  const path = join(outDir, file.path);
+  const out = openSync(path, "w");
+  try {
+    for (const part of file.parts) {
+      if (typeof part === "string") writeSync(out, part, null, "utf8");
+      else part.drainInto(out);
+    }
+  } finally {
+    closeSync(out);
+  }
+  return path;
+};
