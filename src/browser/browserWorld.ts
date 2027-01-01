@@ -15,6 +15,8 @@ export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
 export const BROWSER_WORLD_MAX_TICKS = 100_000;
 
 export interface BrowserWorldOptions {
+  /** Recorded world.input payloads in event order, for exact replay. */
+  inputTape?: readonly unknown[];
   /** Run identity stamped on every event (`simfile:<runId>:<seq>`). */
   runId: string;
   /** Seed for deterministic random draws. Defaults to the Simfile's `clock.seed`, like `simfile run`. */
@@ -31,6 +33,8 @@ export interface BrowserWorldOptions {
    * `crowd` (default) leaves out the events and transit of crowd trips and keeps the crowd as
    * place counts in `sample.crowd`; `everyone` hands back every event. The run is the same either way.
    */
+  /** Attach a read-only group snapshot to returned samples. This never changes the run record. */
+  flowDetail?: "v1";
   tripDetail?: "crowd" | "everyone";
   /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
@@ -85,7 +89,7 @@ export interface BrowserWorldSession {
   /** Validates the batch, then returns the next boundary's closed sections without advancing the clock. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
-  step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  step(acts?: readonly QueuedWorldAct[], observation?: "full" | "summary"): BrowserWorldStep;
   /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff); timer-free. */
   seek(targetTick: number, options?: SeekOptions): BrowserWorldSeek;
   /** Active execution fidelity level (`"full"` or `"coarse"`). */
@@ -104,7 +108,7 @@ export interface BrowserWorldSession {
   record(options: BrowserRunRecordOptions): RunRecordFile[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record", "flowDetail", "inputTape"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -154,6 +158,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
   if (tripDetail !== undefined && tripDetail !== "crowd" && tripDetail !== "everyone") {
     throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
   }
+  if (options.flowDetail !== undefined && options.flowDetail !== "v1") throw new TypeError("flowDetail must be v1");
   const validatedSchedule = validateFidelitySchedule(fidelitySchedule);
   if (wasmCore !== undefined && typeof wasmCore !== "boolean") {
     throw new TypeError("createBrowserWorld wasmCore must be a boolean when provided");
@@ -193,10 +198,14 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
     runId, seed, ticks,
+    ...(options.inputTape !== undefined && { inputTape: options.inputTape }),
     ...(tripDetail && { tripDetail }),
     ...(fidelitySchedule && { fidelitySchedule }),
     ...(wasmCore && { wasmCore })
   }, RUNTIME_NAME);
+  const observer = options.flowDetail === "v1" ? session.observeFlows?.() : undefined;
+  const observed = (sample: RuntimeVariableSample): RuntimeVariableSample => observer && sample.crowd
+    ? { ...sample, crowd: { ...sample.crowd, detail: observer.snapshot() } } : sample;
   const recording = record ? createBrowserRecording({
     simfile, session, sourceText: text, ...(files && { sourceFiles: files }), runId, seed, ticks,
     ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule }), ...(wasmCore && { wasmCore })
@@ -218,7 +227,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     }
   };
 
-  const step = (acts: readonly QueuedWorldAct[] = []): BrowserWorldStep => {
+  const step = (acts: readonly QueuedWorldAct[] = [], observation: "full" | "summary" = "full"): BrowserWorldStep => {
     if (!Array.isArray(acts)) {
       throw new TypeError("browser world step acts must be an array when provided");
     }
@@ -227,10 +236,14 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     }
     // Malformed acts throw here, before any act is registered or the tick
     // advances, so a rejected call leaves the session exactly as it was.
+    // A summary is for an unseen tick. It still runs all mechanics and emits every event,
+    // but leaves out link loads, flow detail, vehicle trails and passenger manifests.
+    const summary = observation === "summary" && !recording;
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true })).recorded;
-      return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
+      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true, summary })).recorded;
+      if (summary) observer?.flushLocations();
+      return { sample: summary ? sample : observed(sample), events, actResults: submitted.map((result) => ({ ...result })) };
     });
   };
 
@@ -252,14 +265,22 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
       throw new TypeError("browser world seek onSample must be a function");
     }
     return guard(() => {
-      const result = session.seek(targetTick, seekOptions);
+      const onSample = seekOptions.onSample;
+      const samples: RuntimeVariableSample[] | undefined = observer && seekOptions.sampleEvery !== undefined ? [] : undefined;
+      const result = session.seek(targetTick, observer && (onSample || samples)
+        ? { ...seekOptions, onSample: sample => {
+          const snapshot = observed(sample);
+          samples?.push(snapshot);
+          onSample?.(snapshot);
+        } }
+        : seekOptions);
       return {
         tick: result.tick,
         stepped: result.stepped,
         fidelity: result.fidelity,
         currentFidelity: result.currentFidelity,
-        sample: result.recorded.sample,
-        ...(result.recorded.samples && { samples: result.recorded.samples }),
+        sample: observed(result.recorded.sample),
+        ...(result.recorded.samples && { samples: samples ?? result.recorded.samples }),
         events: result.recorded.events,
         ...(result.handoff && { handoff: result.handoff })
       };

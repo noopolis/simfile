@@ -35,7 +35,7 @@ describe("simfile migrate", () => {
       assert.equal(await runCli(["migrate", simfile, "--check"]), 1);
       assert.equal(await runCli(["migrate", simfile]), 0);
       const migrated = await readFile(simfile, "utf8");
-      assert.match(migrated, /^simfile_version: "0\.2"$/mu);
+      assert.match(migrated, /^simfile_version: "0\.3"$/mu);
       assert.equal(await runCli(["migrate", simfile, "--check"]), 0);
       assert.equal(await runCli(["migrate", simfile]), 0);
       assert.equal(await readFile(simfile, "utf8"), migrated);

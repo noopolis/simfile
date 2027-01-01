@@ -11,8 +11,10 @@ interface LineTable {
   /** Ticks from the first stop to each stop: every dwell and leg before it. */
   offsets: number[];
   dwell: number[];
-  /** Each run's start, as an offset along the line. */
-  starts: number[];
+  /** First boarding ticks by stop, then one entry per run. */
+  first: number[][];
+  next: { ready: number; at: number }[];
+  last: { latest: number; at: number }[];
   hours?: { from: number; to: number };
 }
 
@@ -43,7 +45,8 @@ export class Timetable {
       }
       const index = new Map(spec.stops.map((stop, i) => [stop.id, i]));
       const starts = Object.keys(bodies).sort().flatMap((body) => bodies[body]!.service?.line === id ? [offsets[index.get(bodies[body]!.service!.start)!]!] : []);
-      this.lines.set(id, { period, index, offsets, dwell: spec.stops.map((stop) => stop.dwell_ticks), starts,
+      const first = offsets.map(stop => starts.map(start => ((stop - start) % period + period) % period));
+      this.lines.set(id, { period, index, offsets, dwell: spec.stops.map((stop) => stop.dwell_ticks), first, next: [], last: [],
         ...(spec.hours && { hours: { from: secondsOf(spec.hours.from), to: secondsOf(spec.hours.to) } }) });
     }
   }
@@ -65,9 +68,13 @@ export class Timetable {
     const line = this.lines.get(lineId);
     const b = line?.index.get(board), a = line?.index.get(alight);
     if (!line || b === undefined || a === undefined || b === a) return undefined;
+    // Riders at the same stop share the earliest open departure until it
+    // leaves. Only the time spent aboard depends on the destination.
+    const cached = line.next[b], dwell = line.dwell[b]!;
+    if (cached && cached.ready <= ready && ready <= cached.at + dwell)
+      return { at: cached.at, dwell, arrive: cached.at + this.span(line, b, a) };
     let best: TimetableRide | undefined;
-    for (const start of line.starts) {
-      const offset = ((line.offsets[b]! - start) % line.period + line.period) % line.period;
+    for (const offset of line.first[b]!) {
       for (let lap = Math.max(0, Math.ceil((ready - line.dwell[b]! - offset) / line.period)), tries = 0; tries < MAX_LAPS; lap += 1, tries += 1) {
         const at = offset + lap * line.period;
         if (!this.open(line, at)) continue;
@@ -75,6 +82,7 @@ export class Timetable {
         break;
       }
     }
+    if (best) line.next[b] = { ready, at: best.at };
     return best;
   }
 
@@ -84,16 +92,19 @@ export class Timetable {
     const b = line?.index.get(board), a = line?.index.get(alight);
     if (!line || b === undefined || a === undefined || b === a) return undefined;
     const span = this.span(line, b, a);
+    const cached = line.last[b], latest = by - span;
+    if (cached && cached.latest >= latest && latest >= cached.at)
+      return { at: cached.at, dwell: line.dwell[b]!, arrive: cached.at + span };
     let best: TimetableRide | undefined;
-    for (const start of line.starts) {
-      const offset = ((line.offsets[b]! - start) % line.period + line.period) % line.period;
-      for (let lap = Math.floor((by - span - offset) / line.period), tries = 0; lap >= 0 && tries < MAX_LAPS; lap -= 1, tries += 1) {
+    for (const offset of line.first[b]!) {
+      for (let lap = Math.floor((latest - offset) / line.period), tries = 0; lap >= 0 && tries < MAX_LAPS; lap -= 1, tries += 1) {
         const at = offset + lap * line.period;
         if (!this.open(line, at)) continue;
         if (!best || at > best.at) best = { at, dwell: line.dwell[b]!, arrive: at + span };
         break;
       }
     }
+    if (best) line.last[b] = { latest, at: best.at };
     return best;
   }
 }

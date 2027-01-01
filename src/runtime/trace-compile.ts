@@ -82,7 +82,7 @@ export type TravelResolver = (riders: readonly string[], from: string, to: strin
  * The ways a party can take between two places, declared routes in id order, then a derived
  * walk. With waypoints, only the walk derived through them.
  */
-export type TravelOptions = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[]) => { option: TravelOption; travel: TravelRoute }[];
+export type TravelOptions = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[], declaredOnly?: boolean) => { option: TravelOption; travel: TravelRoute }[];
 
 export interface CompiledTraceRuntime {
   clearance?: ClearanceWorld;
@@ -333,7 +333,8 @@ export const compileRuntime = (
     const walk = derived(riders, from, to);
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...derivedMeta(riders) };
   };
-  const travelOptions: TravelOptions = (riders, from, to, through) => {
+  const travelOptions: TravelOptions = (riders, from, to, through, declaredOnly) => {
+    if (declaredOnly && through?.length) return [];
     const meta = derivedMeta(riders);
     if (through && through.length > 0) {
       const walk = derived?.(riders, from, to, through);
@@ -345,6 +346,7 @@ export const compileRuntime = (
       option: { key: declared.id, mode: declared.mode ?? (declared.walk ? "walk" : "route"), ticks: declared.ticks },
       travel: excluded.length > 0 ? { ...declared, excluded } : declared
     }));
+    if (declaredOnly) return options;
     const walk = derived?.(riders, from, to);
     const direct = walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
       travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;

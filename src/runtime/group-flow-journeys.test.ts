@@ -181,3 +181,93 @@ describe("travelling groups on an outing", () => {
     assert.equal(fewest, 40);
   });
 });
+
+describe("optional group observations", () => {
+  it("keeps all identities through outings, arrival and seek without changing the trace", () => {
+    const source = office("office", '  outings:\n    - { id: lunch, share: 0.5, at: "12:10", spread_minutes: 10, stay_minutes: 25 }\n');
+    const open = () => createSimfileTraceSession(parseSimfileSource(source).simfile, { runId: "line", seed: "office-seed", ticks: 410 });
+    const control = open(), run = open(), observer = run.observeFlows!();
+    let first: string | undefined, visited = false;
+    for (let i = 0; i < 410; i++) {
+      const current = run.step();
+      assert.deepEqual(current, control.step());
+      const detail = observer.snapshot();
+      const active = detail.walks.flatMap(w => w.members);
+      assert.equal(new Set(active).size, active.length);
+      const places = detail.stays.crowd!;
+      assert.equal(places.length, 40);
+      assert.equal(detail.places[detail.bindings.crowd!.job!.charCodeAt(0) - 1], "work");
+      assert.equal(detail.places[detail.bindings.crowd!.house!.charCodeAt(0) - 1], "home");
+      assert.equal([...places].filter(c => c.charCodeAt(0) > 0).length + active.length, 40);
+      for (const walk of detail.walks) {
+        assert.ok(walk.path.length >= 4);
+        assert.ok(["home", "work"].includes(walk.to));
+        if (walk.to === "home") first ??= walk.members[0];
+      }
+      if (first && detail.places[places.charCodeAt(Number(first.split(".")[1])) - 1] === "home") visited = true;
+    }
+    assert.ok(visited);
+    const jump = open(), after = jump.observeFlows!();
+    jump.seek(410);
+    assert.deepEqual(after.snapshot(), observer.snapshot());
+  });
+});
+
+it("eight hidden hours preserve rider counts, train positions, credits and events across seeds", () => {
+  const ticks = 8 * 360 + 1;
+  const source = line({ capacity: 4, count: 10, flows: true }).replace('by: "00:03"', 'by: { uniform: ["00:03", "00:09"] }') + `
+variables:
+  credits: { scope: global, initial: 100, range: 0..200 }
+generators:
+  trade: { kind: stochastic, variable: credits, uniform: [-1, 1] }
+`;
+  for (let i = 0; i < 10; i++) {
+    const open = () => createSimfileTraceSession(parseSimfileSource(source).simfile, { runId: "line", seed: String(i), ticks });
+    const play = open(), jump = open();
+    let boarded = 0;
+    for (let tick = 0; tick < ticks; tick++) {
+      const expected = play.step();
+      const hidden = tick < ticks - 2;
+      const actual = jump.step({ summary: hidden });
+      assert.deepEqual(actual.events, expected.events);
+      boarded += actual.events.filter(event => event.kind === "service.boarded").length;
+      if (!hidden) assert.deepEqual(actual.sample, expected.sample);
+    }
+    assert.equal(boarded, 10);
+    assert.deepEqual(jump.finish(), play.finish());
+  }
+});
+
+it("hourly visit demand releases real parties, rests at the destination and conserves the population", () => {
+  const rate = Array.from({ length: 24 }, (_, i) => i === 12 ? 120 : 0);
+  const source = office("indoor", "  flow_demand: " + JSON.stringify({
+    version: 1, walkers: rate, visits: [{ cohorts: ["crowd"], anchor: "house", stay_minutes: 5, departures: rate }],
+  }) + "\n");
+  const open = () => createSimfileTraceSession(parseSimfileSource(source).simfile, { runId: "office", seed: "repeat", ticks: 730 });
+  const a = open(), b = open(), jump = open(), observe = a.observeFlows!(), hidden = jump.observeFlows!();
+  let crossed = 0, arrived = false, returned = false;
+  for (let tick = 0; tick < 730; tick++) {
+    const { sample, events } = a.step();
+    assert.deepEqual(sample, b.step().sample);
+    const summary = tick % 41 !== 0 && tick !== 729;
+    const landed = jump.step({ summary });
+    assert.deepEqual(landed.events, events);
+    if (!summary) {
+      assert.deepEqual(landed.sample, sample);
+      assert.deepEqual(hidden.snapshot(), observe.snapshot());
+    }
+    const { walks, stays } = observe.snapshot();
+    const moving = walks.flatMap(w => w.members);
+    assert.equal(new Set(moving).size, moving.length);
+    assert.equal([...stays.crowd!].filter(c => c.charCodeAt(0)).length + moving.length, 40);
+    assert.equal(Object.values(sample.crowd!.at).reduce((sum, n) => sum + n, 0) + sample.crowd!.travelling, 40);
+    if (tick < 230 || tick >= 490) assert.equal(moving.length, 0);
+    if (sample.crowd!.at.home) arrived = true;
+    for (const w of walks) {
+      if (w.to === "work") returned = true;
+      if ((w.path[0]! >= 60) !== (w.path.at(-2)! >= 60)) crossed += w.members.length;
+    }
+  }
+  assert.equal(crossed, 120);
+  assert.ok(arrived && returned);
+});

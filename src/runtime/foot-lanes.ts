@@ -1,4 +1,4 @@
-import { fromStation, poseOnCourse, upperBound } from "../kernel/course.js";
+import { fromStation, poseAtSegment, poseOnCourse, upperBound } from "../kernel/course.js";
 import type { BodyPose, ClearanceCourse } from "../schema/movement.js";
 import type { GuidedTrip } from "./navigation-trip.js";
 import type { NavigationWorld } from "./navigation-world.js";
@@ -218,8 +218,7 @@ export function footLane(trip: GuidedTrip, world: NavigationWorld, footprintDiam
 }
 
 export function footPosition(course: ClearanceCourse, progress: number): BodyPose {
-  const at = poseOnCourse(course, progress),
-    i = upperBound(course, progress);
+  const i = upperBound(course, progress), at = poseAtSegment(course, progress, i);
   for (let j = i; j < course.length; j++) {
     const dx = course[j][1] - at[0],
       dz = course[j][3] - at[2];

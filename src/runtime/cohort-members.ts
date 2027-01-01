@@ -246,6 +246,14 @@ export class CohortMembers {
     return member && this.anchorOf(member.cohort, member.index, member.cohort.start);
   }
 
+  /** Read just the fixed place draws without materializing a member's policy parameters. */
+  anchorPlaces(id: string, visit: (name: string, place: string) => void): void {
+    const member = this.member(id);
+    if (!member) return;
+    const { cohort, index } = member;
+    for (const name of cohort.anchors.keys()) visit(name, this.anchorOf(cohort, index, name)!);
+  }
+
   /** A member's setup draws, made once and kept. */
   setup(id: string): MemberSetup | undefined {
     const known = this.setups.get(id);

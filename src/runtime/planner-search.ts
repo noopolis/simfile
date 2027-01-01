@@ -59,6 +59,65 @@ const latestDeparture = (way: PlannerWay, by: number, timetable: Timetable): num
  */
 export const TRANSFER_TICKS = 1;
 
+/** At a shared entrance two places may have no direct walk. Keep the intermediate
+ * places needed for those detours, including any shortcut through timed gates.
+ * A two-walk prefix can only win if it beats the direct walk (fewer legs win
+ * ties) and is the best two-walk route between its ends. Equal times use the
+ * planner's lexical leg order. The same test applies to a backward search. */
+interface WalkTurns {
+  forward: number[][]; backward: number[][];
+  onward: Map<number, number[]>; reverse: Map<number, number[]>;
+}
+const turnsByMatrix = new WeakMap<NonNullable<PlannerSearchGraph["walks"]>, {
+  speed: number; seconds: number; uses: number; turns?: WalkTurns;
+}>();
+
+function walkTurns(graph: PlannerSearchGraph): WalkTurns | undefined {
+  const { walks, speed, secondsPerTick, places } = graph;
+  if (!walks?.hasSharedSpots || speed === undefined || places.length > 512) return;
+  let cache = turnsByMatrix.get(walks);
+  if (!cache || cache.speed !== speed || cache.seconds !== secondsPerTick) {
+    turnsByMatrix.set(walks, { speed, seconds: secondsPerTick, uses: 1 });
+    return;
+  }
+  if (cache.turns) return cache.turns;
+  // Amortize the cubic pass only on matrices shared by many queries.
+  const n = places.length;
+  if (++cache.uses < n) return;
+  const ticks = walks.dist.map((d, i) => d < 0 ? Infinity
+    : walkTicks(d, speed, secondsPerTick) + Math.round(walks.wait?.[i] ?? 0));
+  const onward = new Map<number, number[]>(), reverse = new Map<number, number[]>();
+  const append = (index: Map<number, number[]>, edge: number, far: number) => {
+    const row = index.get(edge);
+    if (row) row.push(far); else index.set(edge, [far]);
+  };
+  const names = places.map(id => id + ">");
+  const forward = places.map(() => new Set<number>()), backward = places.map(() => new Set<number>());
+  for (let a = 0; a < n; a++) {
+    const best = ticks.slice(a * n, a * n + n);
+    const via = new Int32Array(n).fill(-1);
+    best[a] = 0;
+    for (let b = 0; b < n; b++) {
+      const first = ticks[a * n + b]! + TRANSFER_TICKS;
+      if (first === Infinity) continue;
+      for (let c = 0; c < n; c++) {
+        const cost = first + ticks[b * n + c]!;
+        if (cost < best[c]! || (cost === best[c] && via[c]! >= 0 && names[b]! < names[via[c]!]!)) {
+          best[c] = cost;
+          via[c] = b;
+        }
+      }
+    }
+    for (let c = 0; c < n; c++) if (via[c]! >= 0) {
+      forward[a]!.add(via[c]!);
+      backward[c]!.add(via[c]!);
+      append(onward, a * n + via[c]!, c);
+      append(reverse, c * n + via[c]!, a);
+    }
+  }
+  return cache.turns = { onward, reverse, forward: forward.map(row => [...row]), backward: backward.map(row => [...row]) };
+}
+
 interface HeapItem {
   readonly place: number;
   readonly time: number;
@@ -96,6 +155,21 @@ const heapPop = (heap: HeapItem[], later: boolean): HeapItem => {
   return first;
 };
 
+// Searches run synchronously. A fresh time and settled flag invalidate all other
+// fields until relax writes the complete label. Never return the scratch arrays.
+const labels = new WeakMap<ModeGraph, ReturnType<typeof newLabels>>();
+type ModeGraph = PlannerSearchGraph["adj"];
+const newLabels = (count: number) => ({
+  bestTime: new Float64Array(count), bestLen: new Int32Array(count),
+  bestPrev: new Int32Array(count), bestWay: new Array<PlannerWay | undefined>(count),
+  bestWalkTicks: new Int32Array(count), settled: new Uint8Array(count)
+});
+function searchLabels(graph: PlannerSearchGraph) {
+  let scratch = labels.get(graph.adj);
+  if (!scratch) labels.set(graph.adj, scratch = newLabels(graph.places.length));
+  return scratch;
+}
+
 /**
  * Indexed label-setting search over places using declared adjacency lists and a shared walk-length
  * matrix. Stops as soon as `targetIdx` is settled and skips dominated consecutive derived walks.
@@ -105,13 +179,10 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
   const { places, adj, walks, speed, secondsPerTick } = graph;
   const count = places.length;
   const empty = later ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
-  const bestTime = new Float64Array(count).fill(empty);
-  const bestLen = new Int32Array(count);
-  const bestPrev = new Int32Array(count).fill(-1);
-  const bestWay: (PlannerWay | undefined)[] = new Array(count);
-  const bestWalkTicks = new Int32Array(count);
-  const settled = new Uint8Array(count);
-
+  const { bestTime, bestLen, bestPrev, bestWay, bestWalkTicks, settled } = searchLabels(graph);
+  bestTime.fill(empty);
+  settled.fill(0);
+  bestLen[startIdx] = 0;
   bestTime[startIdx] = time;
   const heap: HeapItem[] = [{ place: startIdx, time, len: 0 }];
 
@@ -128,6 +199,7 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
   };
 
   const relax = (place: number, far: number, next: number, nextLen: number, way: PlannerWay | undefined, ticks: number): void => {
+    if (later ? next < bestTime[targetIdx]! : next > bestTime[targetIdx]!) return;
     const prevTime = bestTime[far]!;
     let tied = false;
     if (prevTime !== empty) {
@@ -152,6 +224,7 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
     if (!tied) heapPush(heap, { place: far, time: next, len: nextLen }, later);
   };
 
+  const turns = walkTurns(graph);
   const hubs = later ? adj.backwardHubs : adj.forwardHubs;
   const declared = later ? adj.backward : adj.forward;
 
@@ -188,7 +261,17 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
       const arrivedByWalk = place !== startIdx && bestWay[place] === undefined;
       const walkEdgeTicks = (idx: number, len: number): number =>
         walkTicks(len, speed, secondsPerTick) + (walks.wait ? Math.round(walks.wait[idx]!) : 0);
-      if (walks.hasSharedSpots) {
+      if (turns && arrivedByWalk) {
+        // Only the useful continuations of this exact incoming walk can win.
+        // Checking all transit hubs again here makes a dense network quadratic.
+        const row = (later ? turns.reverse : turns.onward).get(bestPrev[place]! * count + place);
+        if (row) for (const far of row) {
+          if (settled[far]) continue;
+          const idx = (later ? far : place) * count + (later ? place : far);
+          const ticks = walkEdgeTicks(idx, walks.dist[idx]!);
+          relax(place, far, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
+        }
+      } else if (walks.hasSharedSpots && !turns) {
         for (let far = 0; far < count; far += 1) {
           if (far === place || settled[far]) continue;
           const idx = (later ? far : place) * count + (later ? place : far);
@@ -206,7 +289,8 @@ const searchGraph = (graph: PlannerSearchGraph, startIdx: number, targetIdx: num
             relax(place, targetIdx, later ? at - ticks : at + ticks, nextLen, undefined, ticks);
           }
         }
-        for (const far of hubs) {
+        const extra = (later ? turns?.backward : turns?.forward)?.[place];
+        for (const far of extra?.length ? [...hubs, ...extra] : hubs) {
           if (far === place || far === targetIdx || settled[far]) continue;
           const idx = (later ? far : place) * count + (later ? place : far);
           const len = walks.dist[idx]!;

@@ -92,6 +92,8 @@ export interface WorldActResult {
 }
 
 export interface RuntimeOptions {
+  /** Recorded world.input payloads, required to match exactly in replay mode. */
+  inputTape?: readonly unknown[];
   runId: string;
   seed: string;
   ticks: number;
@@ -157,6 +159,7 @@ export interface FlowSample {
 
 /** A run's crowd as counts: cohort members at rest by place, and how many are travelling. */
 export interface CrowdSample {
+  detail?: import("./group-flow-detail.js").FlowDetail;
   at: Record<string, number>;
   travelling: number;
   byCohort?: Record<string, number>;

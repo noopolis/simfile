@@ -96,6 +96,16 @@ const outingSchema = z.object({
   from: z.enum(["start", "away"]).optional()
 }).strict();
 export type NavigationOuting = z.infer<typeof outingSchema>;
+const hourly = z.array(finite.nonnegative()).length(24);
+const flowDemand = z.object({
+  version: z.literal(1),
+  walkers: hourly,
+  // Optional return visits use real cohort anchors. Zones with no rate fill spare walking time.
+  visits: z.array(z.object({
+    cohorts: z.array(key).min(1), anchor: key, stay_minutes: size,
+    approach_seconds: z.number().nonnegative().optional(), departures: hourly.optional(), edges: z.array(z.tuple([node, node])).optional(),
+  }).strict()),
+}).strict();
 export const navigationSchema = z.object({
   nodes: z.array(bodyPoseSchema).min(2),
   links: z.array(navigationLink).min(1),
@@ -113,6 +123,7 @@ export const navigationSchema = z.object({
   detail_radius: finite.nonnegative().optional(),
   // Unsensed cohort members move as link counts. Spacing runs only near in-world observers.
   flow_groups: z.boolean().optional(),
+  flow_demand: flowDemand.optional(),
   // The world's daily rhythm beyond each cohort's own goals: lunches, evenings out, night shifts.
   outings: z.array(outingSchema).optional(),
   // How much of the crowd's travel is persisted: "crowd" (default) withholds cohort streams,

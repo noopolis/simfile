@@ -20,7 +20,11 @@ export function upperBound(path: ClearanceCourse, progress: number): number {
 }
 
 export function poseOnCourse(path: ClearanceCourse, progress: number): BodyPose {
-  const i = upperBound(path, progress);
+  return poseAtSegment(path, progress, upperBound(path, progress));
+}
+
+/** Interpolate when a caller also needs the first station beyond the sample. */
+export function poseAtSegment(path: ClearanceCourse, progress: number, i: number): BodyPose {
   if (!i || i === path.length) return fromStation(path[i ? i - 1 : 0]);
   const a = path[i - 1], b = path[i], f = (progress - a[0]) / (b[0] - a[0]);
   return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f,

@@ -1,3 +1,4 @@
+import { externalInputsSchema } from "./external-inputs.js";
 import { z } from "zod";
 
 import { cloneDynamicsJsonObject } from "../dynamics/canonicalJson.js";
@@ -27,9 +28,9 @@ export { FIDELITY_LEVELS, ENCOUNTER_KINDS, DEFAULT_ENCOUNTERS, simfileFidelitySc
 export type { FidelityLevel, EncounterKind, SimfileFidelity, SimfileFidelitySpan, SimfileEncounters, FidelityTickSpan } from "./fidelity.js";
 
 /** Every Simfile language version this package reads. 0.1 is lowered to 0.2 as it is read. */
-export const SIMFILE_VERSIONS = ["0.1", "0.2"] as const;
+export const SIMFILE_VERSIONS = ["0.1", "0.2", "0.3"] as const;
 export type SimfileVersion = typeof SIMFILE_VERSIONS[number];
-export const CURRENT_SIMFILE_VERSION: SimfileVersion = "0.2";
+export const CURRENT_SIMFILE_VERSION: SimfileVersion = "0.3";
 
 const simfileDurationSchema = z.string().regex(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:ms|s|m|h|d|w)$/u, {
   message: "expected duration string (e.g. 20s, 1.5m, 2h)"
@@ -70,7 +71,7 @@ const simfileScopeSchema = z.string().refine((value) => {
 
 export const simfileEventKinds = [
   "clock.sync", "fidelity.changed", "presence.arrived", "presence.left", "presence.rerouted", "service.boarded", "service.alighted", "navigation.closed", "navigation.opened", "rule.fired",
-  "world.message", "world.dm", "world.act", "marker.seen", "goal.met", "goal.late", "goal.missed",
+  "world.message", "world.dm", "world.act", "world.input", "marker.seen", "goal.met", "goal.late", "goal.missed",
   "instrument.published", "instrument.answered", "group.split", "group.rejoined", "profile.switched",
   "encounter.met", "encounter.talked", "encounter.delayed"
 ] as const;
@@ -367,6 +368,7 @@ export const simfileSchema = z.object({
   world: simfileWorldSchema.optional(),
   world_sidecar: simfileWorldSidecarSchema.optional(),
   dynamics: simfileDynamicsSchema.optional(),
+  external_inputs: externalInputsSchema.optional(),
   ledger: simfileLedgerSchema.optional(),
   telemetry: simfileTelemetrySchema.optional(),
   markers: z.record(simfileIdentifierSchema, simfileMarkerSchema).default({}),

@@ -374,7 +374,7 @@ export class ScheduledServices {
     const run = this.runs.get(id); return run ? { service: run.line, mode: this.lines.get(run.line)!.spec.mode } : undefined;
   }
 
-  sample(id: string): Partial<BodySample> | undefined {
+  sample(id: string, summary = false): Partial<BodySample> | undefined {
     const run = this.runs.get(id);
     if (!run) return;
     const { mode, stops, terminal } = this.lines.get(run.line)!.spec;
@@ -382,6 +382,6 @@ export class ScheduledServices {
     return { service: run.line, mode, ...(!run.moving && { stop: stop.id }), ...(run.closed && { outOfService: true }),
       ...(!run.moving && stop.id === terminal && { layoverUntil: run.since + stop.dwell_ticks }),
       nextStop: stops[(run.index + 1) % stops.length].id, lap: run.lap,
-      passengers: [...run.passengers].sort(), progress: run.fraction };
+      ...(!summary && { passengers: [...run.passengers].sort() }), progress: run.fraction };
   }
 }

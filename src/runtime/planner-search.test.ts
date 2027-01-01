@@ -187,3 +187,24 @@ describe("indexed planner graph and search equivalence", () => {
     assert.ok(slow.duration > fast.duration * 2, `slow ${slow.duration}s should take more than 2x fast ${fast.duration}s`);
   });
 });
+
+it("repeated searches preserve shared entrances, timed shortcuts and ties in both directions", () => {
+  const places = ["a", "b", "b-1", "c", "d"];
+  const placeIndex = new Map(places.map((p, i) => [p, i]));
+  const timetable = new Timetable({}, {}, 1);
+  const routes = [{ from: "c", to: "d", way: "bus", mode: "bus", ticks: 2 }];
+  const walks = {
+    hasSharedSpots: true, placeCount: 5,
+    dist: Float64Array.from([-1, 2, 2, -1, 30, 2, -1, 1, 2, 15, 2, 1, -1, 2, 15, -1, 2, 2, -1, 20, 1, 2, 3, 1, -1]),
+  };
+  const graph = { places, placeIndex, adj: buildModeAdjacency(routes, placeIndex, undefined), walks, speed: 1, secondsPerTick: 1 };
+  const ways = [...routes];
+  walks.dist.forEach((ticks, i) => {
+    if (ticks > 0) ways.push({ from: places[Math.floor(i / 5)]!, to: places[i % 5]!, way: "walk", mode: "walk", ticks });
+  });
+  for (let i = 0; i < places.length; i++) earliestArrivalGraph(graph, "a", "d", 0, timetable);
+  for (const from of places) for (const to of places) {
+    assert.deepEqual(earliestArrivalGraph(graph, from, to, 0, timetable), bruteForceSearch(ways, from, to, 0, false, timetable));
+    assert.deepEqual(latestDepartureByGraph(graph, from, to, 50, timetable), bruteForceSearch(ways, from, to, 50, true, timetable));
+  }
+});

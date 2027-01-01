@@ -1,5 +1,6 @@
 import YAML, { Document, isAlias, isMap, isScalar, type Pair, type Scalar, type YAMLMap } from "yaml";
 
+import { resolveSimfileData } from "./data.js";
 import { isEngineReference } from "./access.js";
 import { isSimfileIdentifier } from "./identifier.js";
 import { lowerSimfileMap, type SimfileFiles } from "./map-lower.js";
@@ -255,7 +256,7 @@ const documentOf = (raw: Raw, source: string, json: boolean): Document => {
 /** The raw value of a parsed source, lowered to 0.2's keys when it declares 0.1; its version is left as it is. */
 export const lowerVersion01Raw = (raw: unknown, source: string, json: boolean): unknown => {
   if (!isObject(raw)) return raw;
-  if (raw.simfile_version === "0.2") {
+  if (raw.simfile_version === "0.2" || raw.simfile_version === "0.3") {
     inspect02(raw);
     return raw;
   }
@@ -268,7 +269,7 @@ export const lowerVersion01Raw = (raw: unknown, source: string, json: boolean): 
 export interface MigratedSimfile {
   /** The version the source declared. */
   from: SimfileVersion;
-  /** The 0.2 text: the source itself when it already declares 0.2. */
+  /** The current text, unchanged when already current. */
   text: string;
   changed: boolean;
 }
@@ -291,19 +292,20 @@ const verifyMigratedOutput = (
   }
   if (!deepEqual(reparsed, expectedRaw))
     throw new Error("migration verification failed: rewritten output does not match the lowered 0.1 model");
+  if (expectedRaw.data && !files) return;
   if (typeof expectedRaw.map !== "string" || files?.[expectedRaw.map] !== undefined) {
-    const beforeModel = simfileSchema.parse(lowerSimfileMap(expectedRaw, files));
-    const afterModel = simfileSchema.parse(lowerSimfileMap(reparsed, files));
+    const beforeModel = simfileSchema.parse(lowerSimfileMap(resolveSimfileData(expectedRaw, files), files));
+    const afterModel = simfileSchema.parse(lowerSimfileMap(resolveSimfileData(reparsed, files), files));
     if (!deepEqual(afterModel, beforeModel))
-      throw new Error("migration verification failed: rewritten 0.2 model does not match the lowered 0.1 model");
+      throw new Error("migration verification failed: rewritten model does not match the source");
   }
 };
 
 /**
- * Rewrites a 0.1 Simfile as 0.2: grants move onto actors and cohorts (grants shared by a YAML
+ * Rewrites older files as 0.3. For 0.1: grants move onto actors and cohorts (grants shared by a YAML
  * anchor become a named `access` set), `world.grants` participants become actors with an
- * `entity`, and the version becomes "0.2". Only those keys change in the text: comments and
- * layout elsewhere stay as written. A 0.2 file comes back unchanged.
+ * `entity`, and the version becomes "0.3". Only those keys change in the text: comments and
+ * layout elsewhere stay as written. Only the version changes for 0.2.
  */
 export const migrateSimfileSource = (
   source: string,
@@ -317,7 +319,9 @@ export const migrateSimfileSource = (
   const from = version as SimfileVersion;
   if (from === CURRENT_SIMFILE_VERSION) return { from, text: source, changed: false };
   const data = raw as Raw;
-  const lowers = inspect01(data);
+  if (Object.hasOwn(data, "external_inputs")) throw Error("external_inputs requires simfile_version 0.3");
+  if (from === "0.2") inspect02(data);
+  const lowers = from === "0.1" && inspect01(data);
   const doc = documentOf(data, source, json);
   const plan: Version01Plan = lowers && isMap(doc.contents) ? planVersion01(doc, doc.toJS() as Raw) : { sets: [], holders: [], aliasUses: new Map() };
   const expectedRaw: Raw = { ...applyPlan(data, plan), simfile_version: CURRENT_SIMFILE_VERSION };

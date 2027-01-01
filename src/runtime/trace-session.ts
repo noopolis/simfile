@@ -1,6 +1,6 @@
+import { ExternalInputs } from "./external-inputs.js";
 import { scanMarkers } from "../ledger/markers.js";
-import type { FidelityLevel, FidelityTickSpan } from "../schema/fidelity.js";
-import type { NavigationChange } from "../schema/movement.js";
+import type { FidelityLevel } from "../schema/fidelity.js";
 import { isEngineActor } from "../schema/access.js";
 import type { Simfile } from "../schema/model.js";
 import { parseClockSpec, resolveClockState } from "./clock.js";
@@ -9,14 +9,14 @@ import { assertLegacyRuntimeCanExecute } from "./dynamics-guard.js";
 import type { HandoffVerification } from "./fidelity-handoff.js";
 import { FidelityController, type SeekOptions } from "./fidelity-session.js";
 import { clampAndRound } from "./numeric.js";
-import { GoalEngine, type ObserveResult } from "./goal-engine.js";
+import { GoalEngine } from "./goal-engine.js";
 import { groupFlowsFromSimfile, type GroupFlowTick } from "./group-flow-world.js";
 import { groupFlowSample } from "./group-flow-sample.js";
 import { createRoutePlanners } from "./route-planner.js";
 import { DERIVED_WALK } from "./goal-types.js";
 import { createTraceEvent, stepSimfileTick, WORLD_ACTOR } from "./step-tick.js";
 import { compileRuntime } from "./trace-compile.js";
-import type { QueuedWorldAct, RuntimeOptions, RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState, WorldActResult } from "./types.js";
+import type { RuntimeTraceEvent, RuntimeVariableSample, TransitSample, TransitState } from "./types.js";
 import { createWorldActIngestor } from "./world-act.js";
 import { actorWalkSpeed } from "../schema/walking.js";
 import { resolveMovementProfile, resolveProfileById, type ResolvedMovementProfile } from "../schema/profiles.js";
@@ -24,7 +24,6 @@ import { reactiveEventAtoms } from "../schema/event-atoms.js";
 import { DEFAULT_EMITTER_STREAM_ID } from "../ledger/stable.js";
 import { CohortMembers } from "./cohort-members.js";
 import { CrowdDetail } from "./crowd-detail.js";
-import type { CohortFootCensus } from "./foot-traffic.js";
 import { LinkedGroups } from "./linked-groups.js";
 import { hasRestOrSwitchRules, ProfileRestTracker } from "./profile-rest.js";
 import { TripStreams } from "./trip-streams.js";
@@ -38,79 +37,8 @@ const validateNonNegativeInteger = (value: number, name: string): void => {
   }
 };
 
-export type SimfileTraceSessionOptions = Omit<RuntimeOptions, "worldActs">;
-
-export type { SeekOptions };
-
-export interface SimfileTraceSessionSeek {
-  readonly tick: number;
-  readonly stepped: number;
-  readonly fidelity: FidelityLevel;
-  readonly currentFidelity: FidelityLevel;
-  readonly sample: RuntimeVariableSample;
-  readonly samples?: RuntimeVariableSample[];
-  readonly events: RuntimeTraceEvent[];
-  readonly recorded: { sample: RuntimeVariableSample; samples?: RuntimeVariableSample[]; events: RuntimeTraceEvent[] };
-  readonly handoff?: HandoffVerification;
-}
-
-export interface SimfileTraceSessionStep {
-  /** The tick's variable, presence, and transit sample after every mechanic ran. */
-  sample: RuntimeVariableSample;
-  /** Every event minted during this tick, in seq order. */
-  events: RuntimeTraceEvent[];
-  /**
-   * What the run's `trip_detail` records of this tick: under `crowd`, the events of withheld
-   * streams and the transit of members on withheld trips are left out; the crowd stays as counts.
-   * The same objects as `sample` and `events` in a world without cohorts.
-   */
-  recorded: { sample: RuntimeVariableSample; events: RuntimeTraceEvent[] };
-}
-
-/**
- * One bounded run's mutable world: clock position, variable state, presence,
- * transit, rule latches, act ledger, and event seq. `runSimfileTrace` and the
- * `simfile/browser` entry both drive this same object, so a tick stepped
- * interactively is the tick the batch run would have produced.
- */
-export interface SimfileTraceSession {
-  /** Total ticks the run is bounded to. */
-  readonly ticks: number;
-  /** The next tick `step` will advance; equals `ticks` once the run is closed. */
-  readonly nextTick: number;
-  /** Every act result so far, in ingress order (shared, mutated on apply). */
-  readonly actResults: WorldActResult[];
-  /** Live view of the current variable state. */
-  readonly variables: Record<string, number>;
-  /** Validates and queues acts through the native world.act rules. */
-  ingestWorldActs(acts: readonly QueuedWorldAct[]): WorldActResult[];
-  /**
-   * One granted sense of an actor with goals, as its policy or its agent reads it; an agent's
-   * agenda carries its notices after `since`, and a planner sense given a query `input` its answer.
-   */
-  observe(actor: string, sense: string, since?: number, input?: unknown): ObserveResult;
-  /** Upserts future changes and projects the closed set at the next boundary without stepping. */
-  scheduleNavigation(changes: readonly NavigationChange[]): string[];
-  /** Advances exactly one tick. Throws once every tick has been stepped. */
-  step(options?: { fidelity?: FidelityLevel; recordedOnly?: boolean }): SimfileTraceSessionStep;
-  /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff). */
-  seek(targetTick: number, options?: SeekOptions): SimfileTraceSessionSeek;
-  /** Current execution fidelity level (`"full"` or `"coarse"`). */
-  readonly fidelity: FidelityLevel;
-  /** Executed fidelity spans for manifests/recompute, or `undefined` for untouched full runs. */
-  fidelitySchedule(): FidelityTickSpan[] | undefined;
-  /** Post-hoc marker scan over the whole stepped run; mints `marker.seen`
-   * events whose seq continues after the last tick event. Idempotent. */
-  finish(): RuntimeTraceEvent[];
-  /** The `trip_detail` this session records under. */
-  readonly tripDetail: "crowd" | "everyone";
-  /** Every stream's last seq so far, `world` first, and whether `trip_detail` withholds it. */
-  streams(): { stream: string; seq: number; withheld: boolean }[];
-  /** Foot traffic detail census (full vs coarse walker-ticks and spacing checks), when `foot_spacing` is active. */
-  footCensus(): { full: number; coarse: number; replayed: number; spacingChecks: number; byCohort: Record<string, CohortFootCensus> } | undefined;
-  readonly wasmCoreActive: boolean;
-  readonly wasmCoreFallbackReason: string | undefined;
-}
+import type { SimfileTraceSession, SimfileTraceSessionOptions, SimfileTraceSessionStep, SimfileTraceSessionSeek } from "./trace-session-types.js";
+export type { SimfileTraceSession, SimfileTraceSessionOptions, SimfileTraceSessionStep, SimfileTraceSessionSeek, SeekOptions } from "./trace-session-types.js";
 
 /** Compiles a parsed Simfile into a fresh, fully reset stepping session. */
 export const createSimfileTraceSession = (
@@ -181,6 +109,7 @@ export const createSimfileTraceSession = (
     return profileOf(id).speed ?? actorWalkSpeed(simfile, id);
   };
   const runtime = compileRuntime(simfile, speedOf, profileOf, restTracker, options.wasmCore === true);
+  const inputs = simfile.external_inputs || options.inputTape !== undefined ? new ExternalInputs(simfile, options.inputTape) : undefined;
   const presence = { ...runtime.initialPresence };
   const transit = new Map<string, TransitState>();
   const tripDetail = options.tripDetail ?? simfile.navigation?.trip_detail ?? "crowd";
@@ -253,13 +182,16 @@ export const createSimfileTraceSession = (
   const countEvent = (): void => { if (++eventCount > options.ticks * EVENT_FUSE_LIMIT) throw new Error(`event fuse tripped at ${eventCount} events`); };
 
   const recordedTrip = streams && tripDetail !== "everyone"
-    ? (agent: string) => members!.cohortOf(agent) === undefined || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID || !!groupFlows?.journeys.carries(agent) : undefined;
+    ? (agent: string) => {
+        const cohort = members!.cohortOf(agent);
+        return cohort === undefined || !!groupFlows?.journeys.carriesCohort(cohort) || streams.tripStream(agent) === DEFAULT_EMITTER_STREAM_ID;
+      } : undefined;
   const recordedTransitRow = (entry: TransitSample): boolean => {
     if (!recordedTrip) return true;
     if (recordedTrip(entry.agent)) return true;
     return !!(entry.service && entry.stage && members!.cohortOf(entry.agent) !== undefined);
   };
-  const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false): SimfileTraceSessionStep => {
+  const withRecorded = (sample: RuntimeVariableSample, events: RuntimeTraceEvent[], filteredTransit = false, summary = false): SimfileTraceSessionStep => {
     if (!streams) return { sample, events, recorded: { sample, events } };
     const counted = engine.crowdCounts();
     const at = { ...counted.at };
@@ -269,9 +201,9 @@ export const createSimfileTraceSession = (
       at,
       ...(groupTick && { travelling: counted.travelling + groupTick.travelling }),
       ...(groupTick?.rides && Object.keys(groupTick.rides.parked).length > 0 && { parked: groupTick.rides.parked }),
-      ...(runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
+      ...(!summary && runtime.clearance?.hasProfiles && runtime.clearance.crowdFlows(transit, (id) => members!.cohortOf(id)))
     };
-    const flowLoads = groupTick && groupFlowSample(groupTick, sample.flows?.byCorridor);
+    const flowLoads = !summary && groupTick && groupFlowSample(groupTick, sample.flows?.byCorridor);
     const fullSample = { ...sample, crowd, ...(flowLoads && { flows: { ...sample.flows, ...flowLoads, byProfile: { ...sample.flows?.byProfile, ...flowLoads.byProfile } } }) };
     if (!recordedTrip) return { sample: fullSample, events, recorded: { sample: fullSample, events } };
     return { sample: fullSample, events, recorded: {
@@ -281,18 +213,18 @@ export const createSimfileTraceSession = (
     } };
   };
 
-  const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters, retainTransit?: (actor: string) => boolean) => {
-    groupTick = groupFlows?.step(tick);
+  const runOneTick = (tick: number, level: FidelityLevel, reason: "schedule" | "seek", skipSample: boolean, enc?: CoarseEncounters, retainTransit?: (actor: string) => boolean, summary = false) => {
+    groupTick = groupFlows?.step(tick, summary);
     const activeEnc = level === "coarse" ? enc : undefined;
     const { transition } = fidelityCtrl.transitionTo(level, reason, tick, activeEnc);
     const fidelityTag = fidelityCtrl.schedule.isActive || level !== "full" ? level : undefined;
     const result = stepSimfileTick(tick, {
-      runId: options.runId, seed: options.seed, precision, clock, runtime, presence, transit, state, seq,
+      runId: options.runId, seed: options.seed, precision, clock, runtime, presence, transit, state, seq, inputs,
       worldActsForTick: worldActs.queueByTick.get(tick), worldActResultsByActId: worldActs.resultsByActId,
       ...(goals && { goals }), ...(planners.size > 0 && { planners }), ...(streams && { streams }),
       ...(groups && { groups }), ...(restTracker && { restTracker }),
       ...(level !== "full" && { fidelity: level }), ...(fidelityTag && { fidelityTag }),
-      ...(transition && { fidelityTransition: transition }), ...(skipSample && { skipSample: true }),
+      summary, ...(transition && { fidelityTransition: transition }), ...(skipSample && { skipSample: true }),
       ...(activeEnc && { encounters: activeEnc }), ...(retainTransit && { retainTransit })
     });
     seq = result.nextSeq;
@@ -306,13 +238,13 @@ export const createSimfileTraceSession = (
     return result;
   };
 
-  const step = (stepOptions?: { fidelity?: FidelityLevel; recordedOnly?: boolean }): SimfileTraceSessionStep => {
+  const step = (stepOptions?: { fidelity?: FidelityLevel; recordedOnly?: boolean; summary?: boolean }): SimfileTraceSessionStep => {
     if (nextTick >= options.ticks) throw new Error(`run closed: all ${options.ticks} ticks have been stepped`);
     const tick = nextTick;
     const level = stepOptions?.fidelity ?? fidelityCtrl.schedule.levelAt(tick);
     const retainTransit = stepOptions?.recordedOnly ? recordedTrip : undefined;
-    const result = runOneTick(tick, level, "schedule", false, level === "coarse" ? fidelityCtrl.ensureEncounters() : undefined, retainTransit);
-    return withRecorded(result.sample, result.events, retainTransit !== undefined);
+    const result = runOneTick(tick, level, "schedule", false, level === "coarse" ? fidelityCtrl.ensureEncounters() : undefined, retainTransit, stepOptions?.summary);
+    return withRecorded(result.sample, result.events, retainTransit !== undefined, stepOptions?.summary);
   };
 
   const seek = (targetTick: number, seekOptions: SeekOptions = {}): SimfileTraceSessionSeek => {
@@ -368,6 +300,7 @@ export const createSimfileTraceSession = (
   const finish = (): RuntimeTraceEvent[] => {
     if (markerEvents) return [...markerEvents];
     if (nextTick < options.ticks) throw new Error(`run still open: ${options.ticks - nextTick} ticks have not been stepped`);
+    inputs?.finish();
     const minted: RuntimeTraceEvent[] = [];
     for (const [markerId, hits] of Object.entries(scanMarkers(markerSources, simfile.markers))) {
       for (const hit of hits) {
@@ -381,6 +314,7 @@ export const createSimfileTraceSession = (
   };
 
   return {
+    ...(groupFlows && { observeFlows: () => groupFlows.journeys.observeFlows() }),
     ticks: options.ticks,
     get nextTick() { return nextTick; },
     actResults: worldActs.results,

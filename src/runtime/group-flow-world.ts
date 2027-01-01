@@ -36,7 +36,7 @@ export interface GroupFlowTick extends FlowTick {
 
 export interface GroupFlowWorld {
   readonly journeys: FlowJourneys;
-  step(tick: number): GroupFlowTick;
+  step(tick: number, summary?: boolean): GroupFlowTick;
 }
 
 /** The travelling groups of a world with `navigation.flow_groups`, or nothing when it has none. */
@@ -76,12 +76,17 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   }
   for (const [id, body] of Object.entries(simfile.bodies ?? {})) eyes.push({ id, x: body.at[0], z: body.at[2], radius });
   flows.setObservers(eyes);
+  // Local visit demand reserves the crossing links for those journeys. Other routes use
+  // parallel streets where connected. If no alternative exists, share the crossing budget.
+  const reserved = new Set(nav.flow_demand?.visits.flatMap(v => (v.edges ?? []).flatMap(([a,b]) => [a + ">" + b, b + ">" + a])));
+  const through = reserved.size ? adj.map((row, i) => row.filter(j => !reserved.has(i + ">" + j))) : adj;
   const walks = new Map<string, { route: readonly number[]; metres: number } | undefined>();
-  const walkRoute = (from: string, to: string) => {
-    const key = `${from}\u0000${to}`;
+  const walkRoute = (from: string, to: string, local = false) => {
+    const key = `${local}\u0000${from}\u0000${to}`;
     if (walks.has(key)) return walks.get(key);
     const a = nodeOf(from), b = nodeOf(to);
-    const route = a === undefined || b === undefined ? undefined : shortest(adj, a, b);
+    const route = a === undefined || b === undefined ? undefined
+      : local || through === adj ? shortest(adj, a, b) : shortest(through, a, b) ?? shortest(adj, a, b);
     let metres = 0;
     for (let i = 0; route && i < route.length - 1; i += 1) metres += lengths.get(`${route[i]}>${route[i + 1]}`) ?? 0;
     const walk = route && { route, metres };
@@ -105,10 +110,10 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   }
   return {
     journeys,
-    step(tick) {
+    step(tick, summary) {
       journeys.beforeWalk(tick);
-      const walked = flows.step(tick);
-      const ridden = [...rideFlows].map(([id, ride]) => [id, ride.step(tick)] as const);
+      const walked = flows.step(tick, summary);
+      const ridden = [...rideFlows].map(([id, ride]) => [id, ride.step(tick, summary)] as const);
       journeys.afterWalk(flows.takeArrivals(), tick);
       for (const [, ride] of rideFlows) journeys.afterWalk(ride.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();

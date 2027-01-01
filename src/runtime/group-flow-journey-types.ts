@@ -35,7 +35,7 @@ export interface JourneyWorld {
   flows: GroupFlows;
   spacing: number;
   /** The links a walk between two places takes, and its length. */
-  walkRoute(from: string, to: string): { route: readonly number[]; metres: number } | undefined;
+  walkRoute(from: string, to: string, local?: boolean): { route: readonly number[]; metres: number } | undefined;
   /** Trips on profiles that ride in flow groups, and the flows each profile rides. */
   rides?: FlowRides;
   rideFlows?: ReadonlyMap<string, GroupFlows>;

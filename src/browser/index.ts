@@ -8,6 +8,7 @@ export {
   initWasmCore,
   type WasmCoreSource,
 } from "../wasm/loader.js";
+export type { FlowDetail, FlowWalk } from "../runtime/group-flow-detail.js";
 export type { BrowserRunRecordOptions } from "./browserRecord.js";
 export type { RunRecordFile } from "../runtime/run-record-build.js";
 export type { EngineIdentity } from "../runtime/stream-declaration.js";

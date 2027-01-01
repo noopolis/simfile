@@ -1,4 +1,4 @@
-import { poseOnCourse, upperBound } from "../kernel/course.js";
+import { poseAtSegment, poseOnCourse, upperBound } from "../kernel/course.js";
 import { holderGrants, isEngineReference } from "../schema/access.js";
 import { MEMBER_EVENT_KINDS, reactiveEventAtoms } from "../schema/event-atoms.js";
 import type { Simfile } from "../schema/model.js";
@@ -290,7 +290,8 @@ export class CrowdDetail {
   isObservedCourse(actor: string, course: ClearanceCourse, from: number, to: number, current?: BodyPose): boolean {
     if (!this.isMember(actor) || this.observeAll || this.watchedMembers.has(actor)) return true;
     if (this.boxCount === 0) return false;
-    const start = poseOnCourse(course, from);
+    const first = upperBound(course, from);
+    const start = poseAtSegment(course, from, first);
     const end = poseOnCourse(course, to);
     let minX = Math.min(start[0], end[0]), maxX = Math.max(start[0], end[0]);
     let minY = Math.min(start[1], end[1]), maxY = Math.max(start[1], end[1]);
@@ -303,7 +304,7 @@ export class CrowdDetail {
       if (current[2] < minZ) minZ = current[2];
       if (current[2] > maxZ) maxZ = current[2];
     }
-    for (let i = upperBound(course, from); i < course.length && course[i]![0] < to; i += 1) {
+    for (let i = first; i < course.length && course[i]![0] < to; i += 1) {
       const row = course[i]!;
       if (row[1] < minX) minX = row[1];
       if (row[1] > maxX) maxX = row[1];

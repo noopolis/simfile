@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3
+
+Trace worlds may declare `external_inputs`. Each source binds a quota variable, an
+exclusive accepted counter and a fixed destination variable named `to`.
+Supply `rows` as a finite unit count or ordered records with unique `id` and
+string `payload`. The quota's single unconditional set_eq admits one row per
+unit before later generators run. Exhaustion emits nothing. Each admission
+records a digested external `world.input` before incrementing both counters.
+The cap is 1,000 per tick and 100,000 per run. Pass the ordered event payloads
+as `inputTape` to verify a trace or browser replay. The engine reads no feeds.
+Older worlds keep their semantics. Migration changes just the version of 0.2
+files and also lowers 0.1 permissions as described below.
+
+
 This file records changes to the Simfile language, the `simfile_version` a
 file declares. Package releases follow their own numbers.
 

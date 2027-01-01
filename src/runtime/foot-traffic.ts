@@ -24,6 +24,7 @@ export class FootTraffic {
   private readonly stationary = new Map<string, { at: BodyPose; owner: object; diameter: number }>();
   private readonly maximum: number;
   private readonly ground = new WalkableGround();
+  private readonly indexed = new WeakSet<Walker["lane"]>();
   private readonly tracker = new FootCensusTracker();
   private fixed?: FootSpace;
   private slices: Slice[] = [];
@@ -56,7 +57,6 @@ export class FootTraffic {
       occupied.occupy(owner, at, at, diameter);
     }
   }
-
   nodeSize(node: number): number {
     return this.clearances[node] ?? this.spacing;
   }
@@ -83,7 +83,10 @@ export class FootTraffic {
     this.vacate(actor);
     const token: FootAccount = { actor, hold, course, born: this.tick, diameter: this.spacing, ...(yieldPriority !== undefined && { yieldPriority }), side: 1, held: [] };
     const w = this.walker(token), frac = w.step / w.trip.totalSteps, center = pose(w, w.step);
-    for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
+    if (!this.indexed.has(w.lane)) {
+      for (const side of [0, 1, -1, 1.85, -1.85]) this.ground.addCourse(w.lane.side(side));
+      this.indexed.add(w.lane);
+    }
     token.diameter = w.lane.size(frac);
     const space = new FootSpace(this.maximum), gates = new Map<string, number | FootAccount>();
     const margin = w.step > 0 ? this.maximum * 4 : this.maximum;
