@@ -4,18 +4,22 @@ import { memberId, PARAM_BOUNDS, parseMemberId, type ClockValue, type CohortGoal
 import type { Simfile } from "../schema/model.js";
 import { DEFAULT_GROUP_COHESION } from "../schema/profiles.js";
 import type { LinkedGroupSpec } from "./linked-groups.js";
-import { compileGoal, type CompiledGoal } from "./goal-time.js";
+import { compileGoal, type CompiledGoal, type DayGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY } from "./goal-types.js";
 
 /** One member's setup draws: where it starts, its own anchors and its parameters. */
-export interface MemberSetup {
+export interface MemberSetup extends MemberDraws {
   id: string;
-  cohort: string;
-  index: number;
-  /** `<cohort seed>:<index>`: the member's part of every draw key. */
+  /** The member's part of every draw key. */
   key: string;
   start: string;
   anchors: ReadonlyMap<string, string>;
+}
+
+/** Travelling groups only need the leader's parameters and draw coordinates. */
+export interface MemberDraws {
+  cohort: string;
+  index: number;
   margin?: number;
   walkSpeed?: number;
   speed?: number;
@@ -107,6 +111,8 @@ interface CohortEntry {
   start: string;
   /** Each goal with its fixed fields compiled; `at`, `by`, `not_before` and `stay` resolved per member per day. */
   goals: CompiledCohortGoal[];
+  /** The goals with their fixed fields: one list for every agenda of the cohort. */
+  bases: readonly CompiledGoal[];
   anchors: Map<string, Weighted>;
   params: Partial<Record<keyof typeof PARAM_BOUNDS, ValueDraw>>;
   /** Each anchor's drawn place per member, as an index into its places (-1: not drawn yet). */
@@ -125,7 +131,7 @@ const PARAM_FORMS: Record<keyof typeof PARAM_BOUNDS, Form> = { margin: "duration
  */
 export class CohortMembers {
   private readonly cohorts = new Map<string, CohortEntry>();
-  private readonly setups = new Map<string, MemberSetup>();
+  private readonly draws = new Map<string, MemberDraws>();
   private readonly seed: string;
   readonly cohortGroups: readonly LinkedGroupSpec[];
 
@@ -141,7 +147,7 @@ export class CohortMembers {
         if (value !== undefined) params[name] = valueDraw(value, PARAM_FORMS[name], PARAM_BOUNDS[name]);
       }
       const entry: CohortEntry = {
-        id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
+        bases: [], id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
         goals: spec.goals.map((goal, index) => ({
           spec: goal,
           base: compileGoal({ ...goal, at: typeof goal.at === "string" ? goal.at : "", by: undefined, not_before: undefined, stay: undefined }, index),
@@ -153,6 +159,7 @@ export class CohortMembers {
         anchors: new Map(Object.entries(spec.anchors).map(([name, places]) => [name, weighted(places)])),
         params, picks: new Map()
       };
+      entry.bases = entry.goals.map((goal) => goal.base);
       this.cohorts.set(id, entry);
       if (spec.group_size !== undefined) {
         let cursor = 0, groupIndex = 0;
@@ -206,7 +213,7 @@ export class CohortMembers {
 
   /** The cohort of a member id, if the id names a member of a declared cohort. */
   cohortOf(id: string): string | undefined {
-    const known = this.setups.get(id);
+    const known = this.draws.get(id);
     if (known) return known.cohort;
     const parsed = parseMemberId(id);
     const cohort = parsed && this.cohorts.get(parsed.cohort);
@@ -238,30 +245,57 @@ export class CohortMembers {
     return places.places[picks[source]!];
   }
 
+  startAt(cohort: string, index: number): string {
+    const entry = this.cohorts.get(cohort)!;
+    return this.anchorOf(entry, index, entry.start)!;
+  }
+
+  anchorAt(cohort: string, index: number, name: string): string | undefined {
+    return this.anchorOf(this.cohorts.get(cohort)!, index, name);
+  }
+
+  anchor(id: string, name: string): string | undefined {
+    const member = this.member(id);
+    return member && this.anchorOf(member.cohort, member.index, name);
+  }
+
   /** Where a member starts, without drawing the rest of its setup. */
   start(id: string): string | undefined {
-    const known = this.setups.get(id);
-    if (known) return known.start;
     const member = this.member(id);
     return member && this.anchorOf(member.cohort, member.index, member.cohort.start);
   }
 
-  /** A member's setup draws, made once and kept. */
-  setup(id: string): MemberSetup | undefined {
-    const known = this.setups.get(id);
+  /** Read just the fixed place draws without materializing a member's policy parameters. */
+  anchorPlaces(id: string, visit: (name: string, place: string) => void): void {
+    const member = this.member(id);
+    if (!member) return;
+    const { cohort, index } = member;
+    for (const name of cohort.anchors.keys()) visit(name, this.anchorOf(cohort, index, name)!);
+  }
+
+  /** Policy and speed draws stay available without another copy of the anchor table. */
+  parameters(id: string): MemberDraws | undefined {
+    const known = this.draws.get(id);
     if (known) return known;
     const found = this.member(id);
     if (!found) return undefined;
     const { cohort, index } = found;
     const key = `${cohort.seed}:${index}`;
-    const anchors = new Map([...cohort.anchors.keys()].map((name) => [name, this.anchorOf(cohort, index, name)!]));
     const param = (name: keyof typeof PARAM_BOUNDS) => cohort.params[name]?.(() => this.unit("param", key, name));
-    const margin = param("margin"), walkSpeed = param("walk_speed"), speed = param("speed"), learn = param("learn");
-    const setup: MemberSetup = { id, cohort: cohort.id, index, key, start: anchors.get(cohort.start)!, anchors,
-      ...(margin !== undefined && { margin }), ...(walkSpeed !== undefined && { walkSpeed }),
-      ...(speed !== undefined && { speed }), ...(learn !== undefined && { learn }) };
-    this.setups.set(id, setup);
-    return setup;
+    const draws = { cohort: cohort.id, index, margin: param("margin"), walkSpeed: param("walk_speed"),
+      speed: param("speed"), learn: param("learn") };
+    this.draws.set(id, draws);
+    return draws;
+  }
+
+  /** Materialize the anchor map only for an individual actor. */
+  setup(id: string): MemberSetup | undefined {
+    const draws = this.parameters(id);
+    if (!draws) return undefined;
+    const cohort = this.cohorts.get(draws.cohort)!;
+    const anchors = new Map<string, string>();
+    this.anchorPlaces(id, (name, place) => anchors.set(name, place));
+    return { ...draws, id, key: `${cohort.seed}:${draws.index}`, start: anchors.get(cohort.start)!, anchors };
   }
 
   private goalUnit(cohort: CohortEntry, index: number, goal: number, day: number, name: string): () => number {
@@ -296,22 +330,25 @@ export class CohortMembers {
    * When in its day a member learns of the next day's goals: a time of day of its own, spread
    * evenly across members by index, so a cohort does not all wake at midnight.
    */
-  agendaLead(member: MemberSetup): number {
+  agendaLead(member: MemberDraws): number {
     return Math.floor(((member.index * 0.6180339887498949) % 1) * SECONDS_PER_DAY);
   }
 
   /** A cohort's goals with their fixed fields: the days they repeat on, windows, waypoints. */
-  goals(cohort: string): CompiledGoal[] {
-    return this.cohorts.get(cohort)?.goals.map((goal) => goal.base) ?? [];
+  goals(cohort: string): readonly CompiledGoal[] {
+    return this.cohorts.get(cohort)?.bases ?? [];
   }
 
-  /** A member's goal `goal` as it holds it on `day`: its own anchors, and spreads drawn for that day. */
-  goalOn(member: MemberSetup, goal: number, day: number): CompiledGoal {
-    const cohort = this.cohorts.get(member.cohort)!, { base, stay: drawStay } = cohort.goals[goal]!;
+  /** The one day resolver every member's agenda shares. */
+  readonly resolveGoal = (goal: CompiledGoal, day: number, member: MemberDraws | undefined): DayGoal => this.goalOn(member!, goal.index, day);
+
+  /** A member's place and times for goal `goal` on `day`: its own anchors, and spreads drawn for that day. */
+  goalOn(member: MemberDraws, goal: number, day: number): DayGoal {
+    const cohort = this.cohorts.get(member.cohort)!, { stay: drawStay } = cohort.goals[goal]!;
     const at = this.goalPlace(member.cohort, member.index, goal, day);
     const by = this.goalTime(member.cohort, member.index, goal, day, "by");
     const notBefore = this.goalTime(member.cohort, member.index, goal, day, "not_before");
     const stay = drawStay ? drawStay(this.goalUnit(cohort, member.index, goal, day, "stay")) : 0;
-    return { ...base, at, stay, ...(by !== undefined && { by }), ...(notBefore !== undefined && { notBefore }) };
+    return { at, stay, ...(by !== undefined && { by }), ...(notBefore !== undefined && { notBefore }) };
   }
 }

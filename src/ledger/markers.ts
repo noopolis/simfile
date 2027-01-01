@@ -86,58 +86,57 @@ const extractTextCandidates = (payload: unknown): string[] => {
 const eventScope = (event: LedgerEvent): string => event.scope ?? event.target ?? "global";
 const eventIdForHit = (event: LedgerEvent, fallback: string): string => event.event_id ?? fallback;
 
+/** Scans events one at a time, as a run emits them, keeping only each marker's hits. */
+export interface MarkerScanner {
+  add(event: LedgerEvent): void;
+  hits(): Record<string, MarkerHit[]>;
+}
+
+export const createMarkerScanner = (markers: Record<string, MarkerDefinition>): MarkerScanner => {
+  const scans = Object.entries(markers).map(([markerId, marker]) => ({
+    markerId,
+    aliases: (marker.text && marker.text.length > 0 ? marker.text : [markerId]).map(normalizeAlias),
+    hits: new Map<string, MarkerHit>()
+  }));
+  let index = 0;
+  return {
+    add(event) {
+      const at = index;
+      index += 1;
+      if (scans.length === 0) return;
+      const lowerPayload = extractTextCandidates(event.payload).join(" ").toLocaleLowerCase();
+      for (const scan of scans) {
+        const matchedAlias = scan.aliases.find((alias) => containsAlias(lowerPayload, alias));
+        if (!matchedAlias) continue;
+        const normalized: NormalizedHit = { eventId: eventIdForHit(event, `index:${at}`), scope: eventScope(event) };
+        if (scan.hits.has(normalized.eventId)) continue;
+        scan.hits.set(normalized.eventId, {
+          markerId: scan.markerId,
+          eventId: normalized.eventId,
+          eventKind: event.kind,
+          scope: normalized.scope,
+          simTime: event.sim_time ?? 0,
+          alias: matchedAlias
+        });
+      }
+    },
+    hits: () => Object.fromEntries(scans.map((scan) => [scan.markerId, [...scan.hits.values()]]))
+  };
+};
+
 export const scanMarker = (
   events: readonly LedgerEvent[],
   markerId: string,
   marker: MarkerDefinition
-): MarkerScanResult => {
-  const aliases = (marker.text && marker.text.length > 0 ? marker.text : [markerId]).map(normalizeAlias);
-  const hits = new Map<string, MarkerHit>();
-
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    const payloadText = extractTextCandidates(event.payload).join(" ");
-    const lowerPayload = payloadText.toLocaleLowerCase();
-    const matchedAlias = aliases.find((alias) => containsAlias(lowerPayload, alias));
-    if (!matchedAlias) {
-      continue;
-    }
-
-    const normalized: NormalizedHit = {
-      eventId: eventIdForHit(event, `index:${index}`),
-      scope: eventScope(event)
-    };
-    const key = normalized.eventId;
-    if (hits.has(key)) {
-      continue;
-    }
-
-    hits.set(key, {
-      markerId,
-      eventId: normalized.eventId,
-      eventKind: event.kind,
-      scope: normalized.scope,
-      simTime: event.sim_time ?? 0,
-      alias: matchedAlias
-    });
-  }
-
-  return {
-    markerId,
-    hits: [...hits.values()]
-  };
-};
+): MarkerScanResult => ({ markerId, hits: scanMarkers(events, { [markerId]: marker })[markerId] ?? [] });
 
 export const scanMarkers = (
   events: readonly LedgerEvent[],
   markers: Record<string, MarkerDefinition>
 ): Record<string, MarkerHit[]> => {
-  const output: Record<string, MarkerHit[]> = {};
-  for (const [markerId, marker] of Object.entries(markers)) {
-    const result = scanMarker(events, markerId, marker);
-    output[markerId] = result.hits;
-  }
-  return output;
+  const scanner = createMarkerScanner(markers);
+  for (const event of events) scanner.add(event);
+  return scanner.hits();
 };
 
 const withinScope = (scope: string, scopes: readonly string[]): boolean => scopes.includes(scope);

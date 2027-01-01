@@ -52,6 +52,35 @@ export function footMotion(interval: Pick<FootInterval, "progressAt" | "linearMo
     ? [start, end] : values;
 }
 
+// Derived walks share a via list across travellers. A route beginning at the
+// first node has identical geometry for each walker of the same diameter.
+// Rerouting and mid-link departures have private origins and cannot share.
+interface WalkingGeometry {
+  path: ClearanceCourse;
+  lanes: Map<number | undefined, FootLane>;
+}
+const geometry = new WeakMap<NavigationWorld, WeakMap<NavigationGates, WalkingGeometry>>();
+function walkingGeometry(world: NavigationWorld, via: NavigationGates, origin?: BodyPose): WalkingGeometry {
+  let routes = geometry.get(world);
+  if (!routes) geometry.set(world, routes = new WeakMap());
+  const cached = routes.get(via);
+  if (cached) return cached;
+  const path: ClearanceCourse = via.map(([p, node]) => [p, ...world.nodes[node]]);
+  if (path[0][0] > 0) path.unshift([0, ...(origin ?? fromStation(path[0]))]);
+  if (path.at(-1)![0] < 1) path.push([1, ...fromStation(path.at(-1)!)]);
+  const result = { path, lanes: new Map<number | undefined, FootLane>() };
+  if (via[0][0] === 0) routes.set(via, result);
+  return result;
+}
+function originalLane(trip: GuidedTrip, world: NavigationWorld, diameter?: number): FootLane {
+  const { via, original } = trip.navigation!;
+  if (via[0][0] !== 0 || trip.path !== original) return footLane(trip, world, diameter);
+  const sizes = walkingGeometry(world, via).lanes;
+  let lane = sizes.get(diameter);
+  if (!lane) sizes.set(diameter, lane = footLane(trip, world, diameter));
+  return lane;
+}
+
 export class FootJourney {
   readonly trip: GuidedTrip;
   readonly profile?: ResolvedMovementProfile;
@@ -59,6 +88,7 @@ export class FootJourney {
   private readonly world: NavigationWorld;
   private readonly actor: string;
   private readonly hold: boolean;
+  private readonly crowdMember: boolean;
   private account?: FootAccount;
   private stationaryHeld = false;
   private lane?: { source: ClearanceCourse; lane: FootLane };
@@ -68,9 +98,7 @@ export class FootJourney {
     origin?: BodyPose, profile?: ResolvedMovementProfile) {
     binding = binding.by_agent?.[actor] ?? binding;
     const via: NavigationGates = reverse ? binding.reverse_via ?? reverseGates(binding.via)! : binding.via;
-    const path: ClearanceCourse = via.map(([p, node]) => [p, ...world.nodes[node]]);
-    if (path[0][0] > 0) path.unshift([0, ...(origin ?? fromStation(path[0]))]);
-    if (path.at(-1)![0] < 1) path.push([1, ...fromStation(path.at(-1)!)]);
+    const { path } = walkingGeometry(world, via, origin);
     const totalSteps = duration * footSlices;
     this.world = world;
     this.actor = actor;
@@ -84,6 +112,7 @@ export class FootJourney {
     refreshNavigation(this.trip, world, poseOnCourse(path, 0));
     this.hold = end === "wait" || (end === "rest" && via.at(-1)![0] === 1 && world.keepsSpot(actor, via.at(-1)![1]));
     const crowd = world.crowdDetail;
+    this.crowdMember = !!crowd?.isMember(actor);
     const footScale = !world.coarseMode && !!world.feet && (!profile?.diameter || profile.diameter <= world.feet.spacing * 2.5);
     if (footScale && (!crowd || crowd.isObservedPoint(actor, poseOnCourse(path, 0)))) {
       this.account = world.feet!.join(actor, this.hold, () => this.courseAccess(), profile?.yieldPriority);
@@ -93,7 +122,7 @@ export class FootJourney {
     const t = this.trip;
     if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     if (this.lane?.source !== t.path) {
-      const lane = footLane(t, this.world, this.profile?.diameter);
+      const lane = this.lane ? footLane(t, this.world, this.profile?.diameter) : originalLane(t, this.world, this.profile?.diameter);
       if (this.lane && this.account?.at) lane.path[0] = [0, ...this.account.at];
       this.lane = { source: t.path, lane };
     }
@@ -124,7 +153,7 @@ export class FootJourney {
   /** Promotes a cohort walker into full physical detail near an observer, or demotes it back to coarse. */
   syncDetail(): void {
     const feet = this.world.feet, crowd = this.world.crowdDetail;
-    if (!feet || !crowd || !crowd.isMember(this.actor)) return;
+    if (!feet || !crowd || !this.crowdMember) return;
     if (this.profile?.diameter && this.profile.diameter > feet.spacing * 2.5) return;
     const t = this.trip;
     if (t.navigation!.version !== this.world.version) refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
@@ -174,7 +203,7 @@ export class FootJourney {
   get inFootTraffic(): boolean { return this.account !== undefined; }
   get isCoarse(): boolean {
     const crowd = this.world.crowdDetail;
-    if (!crowd || this.account || !crowd.isMember(this.actor)) return false;
+    if (!crowd || this.account || !this.crowdMember) return false;
     const at = poseOnCourse(this.trip.path, this.trip.progressSteps / this.trip.totalSteps);
     return !crowd.isObservedPoint(this.actor, at);
   }
@@ -190,11 +219,11 @@ export class FootJourney {
     return { at: this.account?.at ?? footPosition(t.path, t.progressSteps / t.totalSteps), ...(navigation && { navigation }) };
   }
 
-  advance(budget: number, from = 0): FootInterval {
+  advance(budget: number, from = 0, trailNeeded = true): FootInterval {
     const t = this.trip;
     if (this.account && this.done) return { pose: this.pose, used: 0, progressAt: () => 1 };
     if (this.account) return this.physical(this.world.feet!.run(this.account, from, budget), from, budget);
-    if (this.world.feet && this.world.crowdDetail?.isMember(this.actor)) this.world.feet.recordCoarse(this.actor);
+    if (this.world.feet && this.crowdMember) this.world.feet.recordCoarse(this.actor);
     if (t.navigation!.version !== this.world.version)
       refreshNavigation(t, this.world, poseOnCourse(t.path, t.progressSteps / t.totalSteps));
     const start = t.progressSteps;
@@ -204,7 +233,8 @@ export class FootJourney {
     const pose = this.pose;
     const used = this.done ? Math.min(budget, end - start) : budget;
     const progressAt = (fraction: number) => reported(t, Math.min(end, start + fraction * budget) / t.totalSteps);
-    if (!(end > start)) return { pose, used, progressAt };
+    // An arrival still publishes its trail in the event stream.
+    if (!(end > start) || (!trailNeeded && !this.done)) return { pose, used, progressAt };
     const trail = [footPosition(t.path, start / t.totalSteps)], times = [0];
     for (let i = upperBound(t.path, start / t.totalSteps); i < t.path.length; i++) {
       const [progress] = t.path[i];

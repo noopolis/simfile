@@ -1,6 +1,6 @@
 import type { BodyPose } from "../schema/movement.js";
 import type { Simfile } from "../schema/model.js";
-import type { RuntimeTrace, RuntimeTraceEvent } from "./types.js";
+import type { RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample } from "./types.js";
 import { placeSpotNodes } from "./place-spots.js";
 import { spatialRoomId } from "./viewer-spatial.js";
 
@@ -113,6 +113,20 @@ const payloadOf = (event: RuntimeTraceEvent): Record<string, unknown> =>
 
 /** Walker and body poses per sample, continuing each walker from where it last stood. */
 export const buildViewerPlanSamples = (simfile: Simfile, trace: RuntimeTrace): ViewerPlanSample[] | undefined => {
+  const sampler = createViewerPlanSampler(simfile);
+  if (sampler === undefined) return undefined;
+  sampler.addEvents(trace.events);
+  return trace.samples.map((sample) => sampler.sample(sample));
+};
+
+/** The plan poses of a run taken as it steps: each tick's events, then its sample. */
+export interface ViewerPlanSampler {
+  addEvents(events: readonly RuntimeTraceEvent[]): void;
+  sample(sample: RuntimeVariableSample): ViewerPlanSample;
+}
+
+/** Poses sample by sample, keeping only where each walker and body last stood and the arrivals not yet sampled. */
+export const createViewerPlanSampler = (simfile: Simfile): ViewerPlanSampler | undefined => {
   const navigation = simfile.navigation;
   if (navigation === undefined) return undefined;
   const last = new Map<string, ViewerPlanPose>();
@@ -122,17 +136,19 @@ export const buildViewerPlanSamples = (simfile: Simfile, trace: RuntimeTrace): V
   }
   const lastBody = new Map<string, ViewerPlanPose>();
   const arrivals = new Map<number, Map<string, Record<string, unknown>>>();
-  for (const event of trace.events) {
-    if (event.kind !== "presence.arrived") continue;
-    const payload = payloadOf(event);
-    if (!Array.isArray(payload.at) || typeof payload.tick !== "number") continue;
-    const byAgent = arrivals.get(payload.tick) ?? new Map<string, Record<string, unknown>>();
-    byAgent.set(event.actor, payload);
-    arrivals.set(payload.tick, byAgent);
-  }
+  const addEvents = (events: readonly RuntimeTraceEvent[]): void => {
+    for (const event of events) {
+      if (event.kind !== "presence.arrived") continue;
+      const payload = payloadOf(event);
+      if (!Array.isArray(payload.at) || typeof payload.tick !== "number") continue;
+      const byAgent = arrivals.get(payload.tick) ?? new Map<string, Record<string, unknown>>();
+      byAgent.set(event.actor, payload);
+      arrivals.set(payload.tick, byAgent);
+    }
+  };
   const agents = [...new Set([...Object.keys(simfile.presence), ...last.keys()])].sort();
 
-  return trace.samples.map((sample) => {
+  const sample = (sample: RuntimeVariableSample): ViewerPlanSample => {
     const bodies: ViewerPlanBody[] = (sample.bodies ?? []).map((body) => {
       const at = toPose(body.at);
       const from = lastBody.get(body.id) ?? at;
@@ -185,6 +201,9 @@ export const buildViewerPlanSamples = (simfile: Simfile, trace: RuntimeTrace): V
       last.set(agent, walker.at);
       return walker;
     });
+    // A sample reads only its own tick's arrivals, and samples come in tick order.
+    for (const tick of arrivals.keys()) if (tick <= sample.tick) arrivals.delete(tick);
     return { bodies, walkers };
-  });
+  };
+  return { addEvents, sample };
 };

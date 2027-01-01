@@ -35,6 +35,8 @@ export interface FlowBuild {
 }
 
 interface Packet {
+  previousLink?: number;
+  previousOffset?: number;
   id: string;
   count: number;
   route: number[];
@@ -90,8 +92,10 @@ export const stepSpaced = (offsets: Float64Array, speed: number, spacing: number
 
 export class GroupFlows {
   private readonly packets: Packet[] = [];
-  private readonly byKey = new Map<string, FlowLink>();
+  private readonly links: Map<number, FlowLink & { key: string }>[] = [];
+  private readonly hasChains: boolean;
   private readonly ends = new Map<string, { x0: number; z0: number; x1: number; z1: number }>();
+  private readonly sensedLinks = new Map<string, boolean>();
   private observers: readonly FlowObserver[] = [];
   private crossingTicks = 0;
   private queue = 0;
@@ -103,16 +107,19 @@ export class GroupFlows {
   private spent = 0;
   /** People launched since the last step: they set off on the next one and are on their way meanwhile. */
   private setOff = 0;
-  private readonly entries?: Record<string, number>;
+  private entries?: Record<string, number>;
+  private readonly countEntries: boolean;
 
   constructor(build: FlowBuild) {
     this.closed = build.closed;
-    if (build.countEntries) this.entries = {};
+    this.countEntries = !!build.countEntries;
+    this.hasChains = build.packets.some(p => !!(p.fromPlace || p.toPlace));
     for (const link of build.links) {
-      this.byKey.set(keyOf(link.from, link.to), link);
+      const key = keyOf(link.from, link.to);
+      (this.links[link.from] ??= new Map()).set(link.to, { ...link, key });
       const a = build.nodes[link.from];
       const b = build.nodes[link.to];
-      if (a && b) this.ends.set(keyOf(link.from, link.to), { x0: a.x, z0: a.z, x1: b.x, z1: b.z });
+      if (a && b) this.ends.set(key, { x0: a.x, z0: a.z, x1: b.x, z1: b.z });
     }
     for (const spec of build.packets) {
       this.packets.push({
@@ -128,6 +135,7 @@ export class GroupFlows {
 
   /** In-world observers only. A camera must not be passed here. */
   setObservers(observers: readonly FlowObserver[]): void {
+    this.sensedLinks.clear();
     this.observers = observers;
   }
 
@@ -148,36 +156,65 @@ export class GroupFlows {
     const done = this.arrivals;
     this.arrivals = [];
     if (this.spent > 64 && this.spent * 2 > this.packets.length) {
-      const live = this.packets.filter((packet) => packet.owner === undefined || packet.count > 0);
-      this.packets.length = 0;
-      this.packets.push(...live);
+      // Compact in order without copying the array or spreading it onto the stack.
+      let live = 0;
+      for (const packet of this.packets)
+        if (packet.owner === undefined || packet.count > 0) this.packets[live++] = packet;
+      this.packets.length = live;
       this.spent = 0;
     }
     return done;
+  }
+
+  /** Only walking legs still active after the tick, including launches following a transfer. */
+  eachWalk(visit: (owner: number, path: number[], approach: number[]) => void): void {
+    for (const packet of this.packets) {
+      if (!packet.count || packet.owner === undefined) continue;
+      const path: number[] = [];
+      const start = packet.previousLink ?? packet.linkIndex;
+      for (let i = start; i <= packet.linkIndex; i++) {
+        const key = keyOf(packet.route[i]!, packet.route[i + 1]!);
+        const edge = this.ends.get(key);
+        if (!edge) break;
+        const { x0, z0, x1, z1 } = edge;
+        const length = this.links[packet.route[i]!]!.get(packet.route[i + 1]!)!.length || 1;
+        const point = (at: number): void => { path.push(x0 + (x1 - x0) * at, z0 + (z1 - z0) * at); };
+        if (i === start) point((packet.previousOffset ?? 0) / length);
+        point(i < packet.linkIndex ? 1 : packet.offset / length);
+      }
+      const approach: number[] = [];
+      let span = 0;
+      for (let i = start; i >= 0 && span < (packet.count + 8) * packet.spacing; i--) {
+        const edge = this.ends.get(keyOf(packet.route[i]!, packet.route[i + 1]!));
+        if (!edge) break;
+        span += Math.hypot(edge.x0 - (approach.at(-2) ?? path[0]!), edge.z0 - (approach.at(-1) ?? path[1]!));
+        approach.push(edge.x0, edge.z0);
+      }
+      if (path.length >= 4) visit(packet.owner, path, approach);
+    }
   }
 
   get population(): number {
     return this.packets.reduce((sum, packet) => sum + packet.count, 0);
   }
 
-  step(tick = this.now): FlowTick {
+  step(tick = this.now, summary = false): FlowTick {
     const at = tick;
     this.now = at + 1;
     this.setOff = 0;
     const loads: Record<string, number> = {};
     let travelling = 0;
     let queue = 0;
-    const entries = this.entries;
-    if (entries) for (const key of Object.keys(entries)) delete entries[key];
+    const entries = this.entries = this.countEntries && !summary ? {} : undefined;
     for (const packet of this.packets) {
       if (packet.count <= 0 || at < packet.departTick || packet.linkIndex >= packet.route.length - 1) continue;
-      const from = packet.route[packet.linkIndex]!;
-      const to = packet.route[packet.linkIndex + 1]!;
-      const key = keyOf(from, to);
-      const link = this.byKey.get(key);
+      const from = packet.route[packet.linkIndex]!, to = packet.route[packet.linkIndex + 1]!;
+      const link = this.links[from]?.get(to);
       if (!link) continue;
-      loads[key] = (loads[key] ?? 0) + packet.count;
-      if (this.segmentSensed(key)) {
+      packet.previousLink = packet.linkIndex; packet.previousOffset = packet.offset;
+      const key = link.key;
+      if (!summary) loads[key] = (loads[key] ?? 0) + packet.count;
+      if (this.observers.length && this.segmentSensed(key)) {
         const sensedCount = Math.min(packet.count, 2500);
         if (!packet.sensed || packet.sensed.length !== sensedCount) packet.sensed = seedLine(sensedCount, packet.spacing, packet.offset);
         const moved = stepSpaced(packet.sensed, packet.speed, packet.spacing, link.length);
@@ -195,7 +232,7 @@ export class GroupFlows {
           this.advance(packet);
           if (packet.linkIndex >= packet.route.length - 1) break;
           packet.offset = left;
-          next = this.byKey.get(keyOf(packet.route[packet.linkIndex]!, packet.route[packet.linkIndex + 1]!));
+          next = this.links[packet.route[packet.linkIndex]!]?.get(packet.route[packet.linkIndex + 1]!);
         }
       }
       // Counted after its step: a group that arrived this tick stands at its place and is not also on its way.
@@ -203,7 +240,7 @@ export class GroupFlows {
     }
     if (this.crossed < this.targetCross) this.crossingTicks += 1;
     this.queue = queue;
-    return { loads, travelling, at: this.standing(at), queue, crossingTicks: this.crossingTicks, ...(entries && { entered: { ...entries } }) };
+    return { loads, travelling, at: this.hasChains ? this.standing(at) : {}, queue, crossingTicks: this.crossingTicks, ...(entries && { entered: entries }) };
   }
 
   /** One place per chain: the latest leg that has left, or the first leg's origin when none has. */
@@ -229,13 +266,11 @@ export class GroupFlows {
     }
     return at;
   }
-
   private place(packet: Packet, metres: number): void {
     let left = metres;
     while (left > 0 && packet.linkIndex < packet.route.length - 1) {
-      const from = packet.route[packet.linkIndex]!;
-      const to = packet.route[packet.linkIndex + 1]!;
-      const link = this.byKey.get(keyOf(from, to));
+      const from = packet.route[packet.linkIndex]!, to = packet.route[packet.linkIndex + 1]!;
+      const link = this.links[from]?.get(to);
       if (!link) return;
       const room = link.length - packet.offset;
       if (left < room) { packet.offset += left; return; }
@@ -244,7 +279,6 @@ export class GroupFlows {
       this.advance(packet);
     }
   }
-
   private shut(node: number, tick: number): boolean {
     return this.closed?.(node, tick) === true;
   }
@@ -254,10 +288,9 @@ export class GroupFlows {
     if (this.shut(to, tick)) return true;
     const next = packet.route[packet.linkIndex + 2];
     if (next === undefined || !this.shut(next, tick)) return false;
-    const link = this.byKey.get(keyOf(to, next));
+    const link = this.links[to]?.get(next);
     return link !== undefined && link.length <= 2.6;
   }
-
   private enter(packet: Packet, to: number, tick: number, length: number): void {
     if (this.held(packet, to, tick)) {
       if (packet.sensed && packet.sensed.length > 0) packet.sensed[0] = Math.min(packet.sensed[0] ?? length, length - 1e-4);
@@ -265,7 +298,6 @@ export class GroupFlows {
     }
     this.advance(packet);
   }
-
   private advance(packet: Packet): void {
     packet.linkIndex += 1;
     packet.offset = 0;
@@ -288,14 +320,13 @@ export class GroupFlows {
     packet.count = 0;
     this.spent += 1;
   }
-
   private segmentSensed(key: string): boolean {
-    const seg = this.ends.get(key);
-    if (!seg) return false;
-    for (const eye of this.observers) {
-      if (segmentHits(seg.x0, seg.z0, seg.x1, seg.z1, eye.x, eye.z, eye.radius)) return true;
-    }
-    return false;
+    const cached = this.sensedLinks.get(key);
+    if (cached !== undefined) return cached;
+    const s = this.ends.get(key);
+    const hit = !!s && this.observers.some(eye => segmentHits(s.x0, s.z0, s.x1, s.z1, eye.x, eye.z, eye.radius));
+    this.sensedLinks.set(key, hit);
+    return hit;
   }
 
   /** Link loads plus how far each packet has walked. Cameras are not in here. */

@@ -53,7 +53,7 @@ export interface EngineActor {
 }
 
 const base = (id: string, ordinal: number, agenda: ActorAgenda) => ({
-  id, ordinal, agenda, asked: new Map<string, PlannerLookup>(), store: { habit: new Map() }, last: {}, decided: false,
+  id, ordinal, agenda, asked: new Map<string, PlannerLookup>(), store: {}, last: {}, decided: false,
   pending: [], refused: [], passed: 0, drawKey: id, wake: Number.POSITIVE_INFINITY
 });
 
@@ -81,7 +81,7 @@ export const memberActor = (simfile: Simfile, members: CohortMembers, planners: 
   const policy = simfile.policies![cohort.policy]!;
   const grants = engineGrants(simfile, cohort);
   return {
-    ...base(id, ordinal, new ActorAgenda(members.goals(member.cohort), (goal, day) => members.goalOn(member, goal.index, day), members.agendaLead(member))),
+    ...base(id, ordinal, new ActorAgenda(members.goals(member.cohort), members.resolveGoal, members.agendaLead(member), member)),
     agent: false, policyId: cohort.policy,
     policy: compileGoalSeeker(policy, { ...(member.margin !== undefined && { margin: member.margin }), ...(member.learn !== undefined && { learn: member.learn }) }),
     ...(policy.planner !== undefined && { planner: planners.get(policy.planner) }),

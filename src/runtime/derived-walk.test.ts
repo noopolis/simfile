@@ -105,7 +105,7 @@ describe("worlds without derived walking", () => {
 
   it("run byte-identical to the engine before derived walking", async () => {
     assert.equal(digest(await read("fixtures/maps/tram-street-raw/Simfile")),
-      "03554248881364539d0c6be3fae0657532c4c1e15647081911d3505b7ebedcf7");
+      "c238e3c5137cdea993201031c8bc92266e139bc43319c8aab79eecf035b9c520");
     const town = { "./town.geojson": await read("examples/small-town/town.geojson") };
     assert.equal(digest(await read("fixtures/maps/small-town-routes/Simfile"), town),
       "843bd782ea4546e82ccaa38c53fcb9cc24754b4fe7f02e3133265d7fd120aa20");

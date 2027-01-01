@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3
+
+Trace worlds may declare `external_inputs`. Each source binds a quota variable, an
+exclusive accepted counter and a fixed destination variable named `to`.
+Supply `rows` as a finite unit count or ordered records with unique `id` and
+string `payload`. The quota's single unconditional set_eq admits one row per
+unit before later generators run. Exhaustion emits nothing. Each admission
+records a digested external `world.input` before incrementing both counters.
+The cap is 1,000 per tick and 100,000 per run. Pass the ordered event payloads
+as `inputTape` to verify a trace or browser replay. The engine reads no feeds.
+Older worlds keep their semantics. Migration changes just the version of 0.2
+files and also lowers 0.1 permissions as described below.
+
+
 This file records changes to the Simfile language, the `simfile_version` a
 file declares. Package releases follow their own numbers.
 
@@ -51,6 +65,12 @@ file declares. Package releases follow their own numbers.
   A mover already inside the disc finishes. Other movers within `approach`
   metres wait. When the disc is empty, the higher `yield_priority` enters.
   `approach` defaults to four times `radius`. 0.1 files reject the key.
+- A disc with `alternate: <ticks>` is a narrow passage. Its two ways take
+  turns: one walks in while the other waits, then the passage empties and the
+  turn passes, after at most twice `alternate` ticks.
+- Walkers keep right where someone comes the other way, and queue behind
+  waiting walkers on their own side. A crowd all going one way still uses the
+  full width of the walkway.
 
 0.2 names the language as it now is, and gives every permission one place.
 Simfile still reads every 0.1 file: it lowers a 0.1 file to 0.2 as it reads

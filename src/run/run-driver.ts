@@ -111,7 +111,7 @@ export const executeSimfileRun = async (
       worldActs
     });
     return {
-      ...(record.trace.diagnostics.length > 0 && { diagnostics: record.trace.diagnostics }),
+      ...(record.diagnostics.length > 0 && { diagnostics: record.diagnostics }),
       driver: "trace",
       outDir: record.outDir,
       runId: options.runId

@@ -4,6 +4,7 @@ import { FootSpace } from "./foot-space.js";
 import type { WalkableGround } from "./foot-ground.js";
 import { seededHash } from "./seeded-random.js";
 import { footSlices, type FootAccount, type FootKnot } from "./foot-walker.js";
+import { effectiveStopAt } from "./navigation-trip.js";
 
 // A walker that makes no headway for this many ticks is jammed. Within a mutual wait
 // one party backs out of the way, at most for the given number of ticks.
@@ -213,6 +214,34 @@ export interface BackingWalker {
   knots: FootKnot[];
 }
 
+// Which way along its course a walker faces where it stands.
+function heading(token: FootAccount): [number, number] {
+  const { trip, lane } = token.course(), total = trip.totalSteps, course = lane.side(token.side),
+    a = footPosition(course, Math.max(0, trip.progressSteps - 1) / total), b = footPosition(course, Math.min(total, trip.progressSteps + 1) / total);
+  return [b[0] - a[0], b[2] - a[2]];
+}
+
+/** Whether a walker stands waiting where it was told to stop, at a disc, a light or a queue. */
+export function waiting(token: FootAccount): boolean {
+  const { trip } = token.course(), stop = effectiveStopAt(trip);
+  return stop !== undefined && stop < trip.totalSteps && trip.progressSteps >= stop - 1e-9;
+}
+
+/** Whether a walker gives way to one it is face to face with: by priority, then on a jammed broad way by a draw, else to the elder. */
+export function givesWay(token: FootAccount, other: FootAccount, tick: number, singleFile: boolean): boolean {
+  const epoch = Math.floor(tick / 4), mine = token.yieldPriority ?? 0, theirs = other.yieldPriority ?? 0;
+  return !!(!other.resting && other.actor && (mine !== theirs ? theirs > mine
+    : (!singleFile && (token.stuck ?? 0) > 3
+      ? seededHash(epoch, token.actor, 7) > seededHash(epoch, other.actor, 7)
+      : other.born < token.born || (other.born === token.born && other.actor < token.actor))));
+}
+
+/** Whether two walkers face the same way along their courses where they stand. */
+export const sameWay = (a: FootAccount, b: FootAccount): boolean => {
+  const [ax, az] = heading(a), [bx, bz] = heading(b);
+  return ax * bx + az * bz > 0;
+};
+
 // Step back along the walker's own course without claiming any passage. Anyone moving
 // the same way behind the walker is asked to back away too, so a crowd can clear a corridor.
 export function backOff(
@@ -245,7 +274,7 @@ export function backOff(
   let next = Math.max(0, before - (end - time));
   const contact = next < before - eps ? blocker(next) : undefined;
   if (contact) {
-    if ("actor" in contact) retreat(contact as FootAccount);
+    if ("actor" in contact && sameWay(token, contact as FootAccount)) retreat(contact as FootAccount);
     let lo = before,
       hi = next;
     for (let i = 0; i < 7; i++) {

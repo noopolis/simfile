@@ -1,13 +1,13 @@
 import type { MarkerCoverageResult } from "../ledger/markers.js";
 import type { ProbeEvaluationResult } from "../report/probes.js";
 import type { Simfile } from "../schema/model.js";
-import type { RuntimeTrace, RuntimeTraceEvent } from "./types.js";
+import type { RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample } from "./types.js";
 import {
-  buildViewerAgents,
   buildViewerCorridors,
   buildViewerPresence,
-  buildViewerRooms,
-  buildViewerSpatialSamples
+  buildViewerSpatialSamples,
+  createViewerSpatialIndex,
+  type ViewerSpatialIndex
 } from "./viewer-spatial.js";
 import { buildViewerPlan, buildViewerPlanSamples, type ViewerPlan, type ViewerPlanSample } from "./viewer-plan.js";
 import { parseClockSpec } from "./clock.js";
@@ -195,11 +195,6 @@ const contentDetail = (event: RuntimeTraceEvent): string => {
   return event.kind;
 };
 
-const tickForEvent = (trace: RuntimeTrace, event: RuntimeTraceEvent): number => {
-  const matching = trace.samples.find((sample) => sample.sim_time === event.sim_time);
-  return matching?.tick ?? 0;
-};
-
 const factType = (kind: string): ViewerTraceFact["type"] => {
   if (
     kind === "clock.sync"
@@ -215,25 +210,36 @@ const factType = (kind: string): ViewerTraceFact["type"] => {
   return "other";
 };
 
-const buildFacts = (trace: RuntimeTrace): ViewerTraceFact[] =>
-  trace.events.map((event) => ({
-    actor: event.actor,
-    ...(event.cause_event_ids && event.cause_event_ids.length > 0 ? { causes: [...event.cause_event_ids] } : {}),
-    detail: contentDetail(event),
-    event_id: event.event_id,
-    kind: event.kind,
-    payload: event.payload,
-    provenance: event.provenance,
-    scope: event.scope,
-    sim_time: event.sim_time,
-    target: event.target,
-    tick: tickForEvent(trace, event),
-    type: factType(event.kind)
-  }));
+/** One ledger event as the viewer lists it, at the tick of the first sample taken at its sim time. */
+export const viewerFact = (event: RuntimeTraceEvent, tick: number): ViewerTraceFact => ({
+  actor: event.actor,
+  ...(event.cause_event_ids && event.cause_event_ids.length > 0 ? { causes: [...event.cause_event_ids] } : {}),
+  detail: contentDetail(event),
+  event_id: event.event_id,
+  kind: event.kind,
+  payload: event.payload,
+  provenance: event.provenance,
+  scope: event.scope,
+  sim_time: event.sim_time,
+  target: event.target,
+  tick,
+  type: factType(event.kind)
+});
 
-const buildSignals = (
+/** The tick of the first sample taken at each sim time, gathered as samples come. */
+export const createSampleTicks = (): { add(sample: RuntimeVariableSample): void; tickOf(event: RuntimeTraceEvent): number } => {
+  const ticks = new Map<number, number>();
+  return {
+    add(sample) {
+      if (!ticks.has(sample.sim_time)) ticks.set(sample.sim_time, sample.tick);
+    },
+    tickOf: (event) => ticks.get(event.sim_time) ?? 0
+  };
+};
+
+export const viewerSignals = (
   simfile: Simfile,
-  trace: RuntimeTrace,
+  variables: Readonly<Record<string, number>>,
   markers: readonly MarkerCoverageResult[],
   probes: readonly ProbeEvaluationResult[],
   rooms: readonly ViewerTraceRoom[]
@@ -243,14 +249,14 @@ const buildSignals = (
     const [x, y] = roomByScope.get(scope) ?? [0, 0, 0];
     return [x + offset, y - 0.8, 0.58];
   };
-  const variables = Object.entries(simfile.variables).map(([id, variable], index) => ({
+  const variableSignals = Object.entries(simfile.variables).map(([id, variable], index) => ({
     detail: "Final variable value from runtime samples.",
     id,
     kind: "variable" as const,
     label: id,
     scene: signalAt(variable.scope, index * 0.22),
     scope: variable.scope,
-    value: String(trace.variables[id] ?? 0)
+    value: String(variables[id] ?? 0)
   }));
   const markerSignals = markers.map((marker, index) => ({
     detail: marker.detail,
@@ -270,9 +276,52 @@ const buildSignals = (
     scope: `probe:${probe.probeId}`,
     value: probe.passed ? "pass" : "fail"
   }));
-  return [...variables, ...markerSignals, ...probeSignals];
+  return [...variableSignals, ...markerSignals, ...probeSignals];
 };
 
+/** The viewer trace's arrays that grow with the run, as whole arrays or as arrays streamed into a spool. */
+export interface ViewerTraceRunParts<F, P, S> {
+  ledgerFacts: F;
+  presence: P;
+  spatialSamples: S;
+}
+
+/** What the viewer trace holds besides its growing arrays, from the world and the whole run's index. */
+export interface ViewerTraceFrame {
+  simfile: Simfile;
+  runId: string;
+  seed: string;
+  variables: Readonly<Record<string, number>>;
+  markers: readonly MarkerCoverageResult[];
+  probes: readonly ProbeEvaluationResult[];
+  index: ViewerSpatialIndex;
+  streets?: ViewerPlan["streets"];
+  uses?: Readonly<Record<string, string>>;
+}
+
+/** The viewer trace object in its key order, the order every host writes it in. */
+export const viewerTraceShape = <F, P, S>(frame: ViewerTraceFrame, parts: ViewerTraceRunParts<F, P, S>): Record<string, unknown> => {
+  const { simfile } = frame;
+  const rooms = frame.index.rooms();
+  const plan = buildViewerPlan(simfile, frame.streets ?? [], frame.uses ?? {});
+  return {
+    agents: frame.index.agents(),
+    corridors: buildViewerCorridors(simfile, rooms),
+    ledger_facts: parts.ledgerFacts,
+    presence: parts.presence,
+    rooms,
+    run_id: frame.runId,
+    run_name: simfile.name,
+    ...(frame.index.hasCrowd ? { seed: frame.seed } : {}),
+    signals: viewerSignals(simfile, frame.variables, frame.markers, frame.probes, rooms),
+    spatial_samples: parts.spatialSamples,
+    ...(plan === undefined ? {} : { plan }),
+    tick_duration_ms: Math.round(parseClockSpec(simfile.clock).tickSeconds * 1000),
+    version: "viewer.trace.v1"
+  };
+};
+
+/** One run's viewer trace from its whole trace, built from the same parts a streamed record writes. */
 export const buildViewerTrace = (
   simfile: Simfile,
   trace: RuntimeTrace,
@@ -281,26 +330,19 @@ export const buildViewerTrace = (
   streets: ViewerPlan["streets"] = [],
   uses: Readonly<Record<string, string>> = {}
 ): ViewerContractTrace => {
-  const rooms = buildViewerRooms(simfile, trace);
-  const corridors = buildViewerCorridors(simfile, rooms);
-  const plan = buildViewerPlan(simfile, streets, uses);
+  const index = createViewerSpatialIndex(simfile);
+  const ticks = createSampleTicks();
+  for (const sample of trace.samples) {
+    index.addSample(sample);
+    ticks.add(sample);
+  }
+  for (const event of trace.events) index.addEvent(event);
   const planSamples = buildViewerPlanSamples(simfile, trace);
-  const spatialSamples = buildViewerSpatialSamples(simfile, trace).map((sample, index) =>
-    planSamples?.[index] === undefined ? sample : { ...sample, plan: planSamples[index]! });
-  const hasCrowd = trace.samples.some((sample) => sample.crowd !== undefined);
-  return {
-    agents: buildViewerAgents(simfile, trace),
-    corridors,
-    ledger_facts: buildFacts(trace),
+  const spatialSamples = buildViewerSpatialSamples(simfile, trace).map((sample, at) =>
+    planSamples?.[at] === undefined ? sample : { ...sample, plan: planSamples[at]! });
+  return viewerTraceShape({ simfile, runId: trace.runId, seed: trace.seed, variables: trace.variables, markers, probes, index, streets, uses }, {
+    ledgerFacts: trace.events.map((event) => viewerFact(event, ticks.tickOf(event))),
     presence: buildViewerPresence(simfile, trace),
-    rooms,
-    run_id: trace.runId,
-    run_name: simfile.name,
-    ...(hasCrowd ? { seed: trace.seed } : {}),
-    signals: buildSignals(simfile, trace, markers, probes, rooms),
-    spatial_samples: spatialSamples,
-    ...(plan === undefined ? {} : { plan }),
-    tick_duration_ms: Math.round(parseClockSpec(simfile.clock).tickSeconds * 1000),
-    version: "viewer.trace.v1"
-  };
+    spatialSamples
+  }) as unknown as ViewerContractTrace;
 };

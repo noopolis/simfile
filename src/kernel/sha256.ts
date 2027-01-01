@@ -41,18 +41,11 @@ const reserve = (bytes: number): number => {
   return padded;
 };
 
-/** Pads the `length` message bytes already in the buffer, hashes them, and leaves the digest words in STATE. */
-const digestBuffer = (length: number, padded: number): void => {
-  const bytes = buffer;
-  bytes[length] = 0x80;
-  bytes.fill(0, length + 1, padded - 8);
-  const high = Math.floor(length / 0x20000000), low = (length * 8) >>> 0;
-  bytes[padded - 8] = high >>> 24; bytes[padded - 7] = high >>> 16; bytes[padded - 6] = high >>> 8; bytes[padded - 5] = high;
-  bytes[padded - 4] = low >>> 24; bytes[padded - 3] = low >>> 16; bytes[padded - 2] = low >>> 8; bytes[padded - 1] = low;
-  STATE.set(INITIAL_STATE);
+/** Runs the compression function over the 64-byte blocks of `bytes` from `offset` to `end`, updating `state`. */
+const compress = (state: Uint32Array, bytes: Uint8Array, offset: number, end: number): void => {
   const w = SCHEDULE, k = ROUND_CONSTANTS;
-  for (let offset = 0; offset < padded; offset += BLOCK_BYTES) {
-    for (let i = 0, at = offset; i < 16; i += 1, at += 4) {
+  for (let block = offset; block < end; block += BLOCK_BYTES) {
+    for (let i = 0, at = block; i < 16; i += 1, at += 4) {
       w[i] = (bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!;
     }
     for (let i = 16; i < 64; i += 1) {
@@ -61,7 +54,7 @@ const digestBuffer = (length: number, padded: number): void => {
       const sigma1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
       w[i] = w[i - 16]! + sigma0 + w[i - 7]! + sigma1;
     }
-    let a = STATE[0]!, b = STATE[1]!, c = STATE[2]!, d = STATE[3]!, e = STATE[4]!, f = STATE[5]!, g = STATE[6]!, h = STATE[7]!;
+    let a = state[0]!, b = state[1]!, c = state[2]!, d = state[3]!, e = state[4]!, f = state[5]!, g = state[6]!, h = state[7]!;
     for (let i = 0; i < 64; i += 1) {
       const sum1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
       const temp1 = (h + sum1 + ((e & f) ^ (~e & g)) + k[i]! + w[i]!) | 0;
@@ -70,9 +63,27 @@ const digestBuffer = (length: number, padded: number): void => {
       h = g; g = f; f = e; e = (d + temp1) | 0;
       d = c; c = b; b = a; a = (temp1 + temp2) | 0;
     }
-    STATE[0] = STATE[0]! + a; STATE[1] = STATE[1]! + b; STATE[2] = STATE[2]! + c; STATE[3] = STATE[3]! + d;
-    STATE[4] = STATE[4]! + e; STATE[5] = STATE[5]! + f; STATE[6] = STATE[6]! + g; STATE[7] = STATE[7]! + h;
+    state[0] = state[0]! + a; state[1] = state[1]! + b; state[2] = state[2]! + c; state[3] = state[3]! + d;
+    state[4] = state[4]! + e; state[5] = state[5]! + f; state[6] = state[6]! + g; state[7] = state[7]! + h;
   }
+};
+
+/** Writes the padding for a `total`-byte message after the `length` bytes at the start of `bytes`; returns the padded length. */
+const pad = (bytes: Uint8Array, length: number, total: number): number => {
+  const padded = Math.ceil((length + 9) / BLOCK_BYTES) * BLOCK_BYTES;
+  bytes[length] = 0x80;
+  bytes.fill(0, length + 1, padded - 8);
+  const high = Math.floor(total / 0x20000000), low = (total * 8) >>> 0;
+  bytes[padded - 8] = high >>> 24; bytes[padded - 7] = high >>> 16; bytes[padded - 6] = high >>> 8; bytes[padded - 5] = high;
+  bytes[padded - 4] = low >>> 24; bytes[padded - 3] = low >>> 16; bytes[padded - 2] = low >>> 8; bytes[padded - 1] = low;
+  return padded;
+};
+
+/** Pads the `length` message bytes already in the buffer, hashes them, and leaves the digest words in STATE. */
+const digestBuffer = (length: number, padded: number): void => {
+  pad(buffer, length, length);
+  STATE.set(INITIAL_STATE);
+  compress(STATE, buffer, 0, padded);
 };
 
 /** Hashes a string's UTF-8 bytes and returns the eight digest words; the array is reused by the next digest. */
@@ -97,13 +108,47 @@ export const sha256Bytes = (message: Uint8Array): Uint8Array => {
   return digest;
 };
 
-/** Returns the lowercase hex SHA-256 digest of a string's UTF-8 bytes. */
-export const sha256Hex = (text: string): string => {
-  const words = sha256Words(text);
+const hexOf = (words: Uint32Array): string => {
   let hex = "";
   for (let i = 0; i < 8; i += 1) {
     const word = words[i]!;
     for (let shift = 28; shift >= 0; shift -= 4) hex += HEX[(word >>> shift) & 0x0f]!;
   }
   return hex;
+};
+
+/** Returns the lowercase hex SHA-256 digest of a string's UTF-8 bytes. */
+export const sha256Hex = (text: string): string => hexOf(sha256Words(text));
+
+/** A SHA-256 over text given in pieces: the digest of their concatenated UTF-8 bytes, holding one block at a time. */
+export interface Sha256Stream {
+  update(text: string): void;
+  /** The lowercase hex digest; the stream takes no more text after it. */
+  hex(): string;
+}
+
+export const createSha256 = (): Sha256Stream => {
+  const state = new Uint32Array(INITIAL_STATE);
+  let pending = new Uint8Array(0), total = 0, done = false;
+  return {
+    update(text) {
+      if (done) throw new Error("sha256 stream already digested");
+      const bytes = ENCODER.encode(text);
+      total += bytes.length;
+      const joined = new Uint8Array(pending.length + bytes.length);
+      joined.set(pending);
+      joined.set(bytes, pending.length);
+      const whole = joined.length - (joined.length % BLOCK_BYTES);
+      compress(state, joined, 0, whole);
+      pending = joined.slice(whole);
+    },
+    hex() {
+      if (done) throw new Error("sha256 stream already digested");
+      done = true;
+      const tail = new Uint8Array(2 * BLOCK_BYTES);
+      tail.set(pending);
+      compress(state, tail, 0, pad(tail, pending.length, total));
+      return hexOf(state);
+    }
+  };
 };

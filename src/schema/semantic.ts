@@ -1,3 +1,4 @@
+import { validateExternalInputs } from "./external-inputs.js";
 import { parseRange } from "../kernel/range.js";
 import { validateNavigation } from "./navigation.js";
 import { simfileEventKinds, type Simfile } from "./model.js";
@@ -214,6 +215,7 @@ export const validateSimfileSemantics = (simfile: Simfile): string[] => {
     if (body.place !== undefined && !placeIds.has(body.place)) throw new Error("body " + id + " references unknown place " + body.place);
   }
   const canTravel = possibleTravel(simfile.routes);
+  validateExternalInputs(simfile);
   const variableIds = new Set(Object.keys(simfile.variables));
   const phaseIds = new Set(Object.keys(simfile.clock.phases));
   const fedVariableIds = new Set(

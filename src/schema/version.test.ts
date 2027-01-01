@@ -62,19 +62,19 @@ describe("Simfile 0.1 lowering", () => {
     }
   });
 
-  it("migrates every 0.1 fixture to 0.2 that reads back the same, and only once", () => {
+  it("migrates every 0.1 fixture to 0.3 that reads back the same, and only once", () => {
     for (const { file, source, files } of v01) {
       const migrated = migrateSimfileSource(source);
       assert.equal(migrated.changed, true, file);
-      assert.match(migrated.text, /^simfile_version: "0\.2"$/mu, file);
+      assert.match(migrated.text, /^simfile_version: "0\.3"$/mu, file);
       assert.doesNotMatch(migrated.text, /^\s*grants:/mu, file);
       const before = parseSimfileSource(source, { files });
       const after = parseSimfileSource(migrated.text, { files });
-      assert.equal(after.simfile.simfile_version, "0.2", file);
+      assert.equal(after.simfile.simfile_version, "0.3", file);
       assert.deepEqual(withoutVersion(after.simfile), withoutVersion(before.simfile), file);
       assert.deepEqual(after.warnings, before.warnings, file);
       assert.deepEqual(migrateSimfileSource(source), migrated, `${file} migrates deterministically`);
-      assert.deepEqual(migrateSimfileSource(migrated.text), { from: "0.2", text: migrated.text, changed: false }, `${file} migrates once`);
+      assert.deepEqual(migrateSimfileSource(migrated.text), { from: "0.3", text: migrated.text, changed: false }, `${file} migrates once`);
     }
   });
 
@@ -166,7 +166,7 @@ actors:
     walk_speed: 1.2
 world: { id: town, grants: { cy: { entity: entity:cy, senses: [sense:view] }, dee: { entity: entity:dee } } }
 `;
-    assert.equal(migrateSimfileSource(source).text, `simfile_version: "0.2"
+    assert.equal(migrateSimfileSource(source).text, `simfile_version: "0.3"
 name: blocks
 clock: { seed: blocks, tick: 1s }
 places: { home: {}, work: {} }
@@ -203,13 +203,13 @@ world: { id: town }
     const { text, changed } = migrateSimfileSource(source, { path: "world.json" });
     assert.equal(changed, true);
     const migrated = JSON.parse(text) as Raw;
-    assert.equal(migrated.simfile_version, "0.2");
+    assert.equal(migrated.simfile_version, "0.3");
     assert.equal(migrated.world.grants, undefined);
     assert.deepEqual(worldAccess(parseSimfileSource(text, { path: "world.json" }).simfile), worldAccess(parseSimfileSource(world01).simfile));
   });
 
   it("refuses an unknown version and 0.2 keys in a file that declares 0.1", () => {
-    assert.throws(() => migrateSimfileSource(world01.replace('"0.1"', '"0.3"')), /simfile_version must be one of/u);
+    assert.throws(() => migrateSimfileSource(world01.replace('"0.1"', '"0.4"')), /simfile_version must be one of/u);
     assert.throws(() => parseSimfileSource(world01.replace("actors:", "access: {}\nactors:")), /access is a 0\.2 key/u);
     assert.throws(() => parseSimfileSource(world01.replace("  bo:\n", "  bo:\n    senses: [sense:here]\n")), /actors\.bo\.senses is a 0\.2 key/u);
     const withRadius = `${world01}navigation:\n  nodes: [[0,0,0,0],[10,0,0,0]]\n  links: [[0,1]]\n  foot_spacing: 0.65\n  detail_radius: 25\n`;

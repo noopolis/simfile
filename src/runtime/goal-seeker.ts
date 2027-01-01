@@ -8,7 +8,8 @@ const DEFAULT_LEARN = 0.5;
 
 /** A goal_seeker's private memory: smoothed travel ticks per origin, destination and way. */
 export interface HabitStore {
-  habit: Map<string, number>;
+  /** Made at the first habit: most travelling groups never write one. */
+  habit?: Map<string, number>;
   /** The way it last set off on, so a trip that fails can be avoided. */
   going?: { from: string; to: string; way: string };
   /** Ways that failed a goal instance, as `<goal>:<day>|<from>><to>><way>`: avoided until that goal ends. */
@@ -79,8 +80,8 @@ export const compileGoalSeeker = (policy: GoalSeekerPolicy, own: GoalSeekerOverr
 
 /** Moves a habit toward one trip's actual ticks: `habit + learn * (actual - habit)`. */
 export const learnHabit = (store: HabitStore, key: string, prior: number, actual: number, learn: number): void => {
-  const habit = store.habit.get(key) ?? prior;
-  store.habit.set(key, habit + learn * (actual - habit));
+  const habit = store.habit?.get(key) ?? prior;
+  (store.habit ??= new Map()).set(key, habit + learn * (actual - habit));
 };
 
 const deadline = (entry: AgendaEntry): number => entry.by ?? entry.opens!;
@@ -189,10 +190,10 @@ export const decideGoalSeeker = (
   let best: { option: TravelOption; estimate: number; perceived: number } | undefined;
   for (const option of options) {
     const key = habitKey(at, target.at, habitWay(option.key, target.through));
-    if (thumb !== undefined && usual && !store.habit.has(key)) store.habit.set(key, option.ticks * thumb / (usual.ticks * spt));
+    if (thumb !== undefined && usual && !store.habit?.has(key)) (store.habit ??= new Map()).set(key, option.ticks * thumb / (usual.ticks * spt));
     const preference = policy.preference(option.mode);
     if (preference <= 0 || refused.has(`${target.at}>${option.key}`)) continue;
-    const estimate = (store.habit.get(key) ?? option.ticks) * spt;
+    const estimate = (store.habit?.get(key) ?? option.ticks) * spt;
     const perceived = estimate / preference;
     if (!best || perceived < best.perceived) best = { option, estimate, perceived };
   }

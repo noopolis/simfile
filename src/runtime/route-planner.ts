@@ -5,7 +5,7 @@ import { stableStringify } from "../ledger/stable.js";
 import { throughEntrySchema, type ThroughEntry } from "../schema/goals.js";
 import type { RoutePlannerSpec } from "../schema/instruments.js";
 import type { Simfile } from "../schema/model.js";
-import { placeRestAllowed, resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
+import { placeRestAllowed, profileFilterKey, resolveMovementProfile, type ResolvedMovementProfile } from "../schema/profiles.js";
 import { actorWalkSpeed, standingNode } from "../schema/walking.js";
 import { freezeClone } from "./goal-types.js";
 import { PlannerGraphCache } from "./planner-graph.js";
@@ -99,6 +99,7 @@ export class RoutePlanner {
   private readonly customSpotsActors: ReadonlySet<string>;
   private readonly history: { tick: number; closed: string[] }[] = [];
   private readonly snapshots: Snapshot[] = [];
+  private readonly direct = new Map<string, JourneyLeg[] | null>();
 
   constructor(readonly id: string, spec: RoutePlannerSpec, private readonly simfile: Simfile,
     private readonly secondsPerTick: number, private readonly seed: string,
@@ -308,9 +309,20 @@ export class RoutePlanner {
     const timeTick = later ? Math.floor(parsed.arriveBy! / spt + 1e-9) : Math.ceil(parsed.departAt! / spt - 1e-9);
     let directLegs: JourneyLeg[] | undefined;
     if (canRestDirect) {
-      const graph = this.graphs.searchGraph(snapshot.closedKey, snapshot.closed, actor, parsed.mode, parsed.profile.spotsKey, parsed.profile.spots, parsed.profile.speed, parsed.profile.movement);
-      directLegs = later ? latestDepartureByGraph(graph, parsed.from, parsed.to, timeTick, this.timetable)
-        : earliestArrivalGraph(graph, parsed.from, parsed.to, timeTick, this.timetable);
+      // Only direct legs depend solely on the graph and clock. Recheck parking and
+      // profile switches below for each traveller, even on a cache hit.
+      const { spotsKey, speed, movement } = parsed.profile;
+      const key = JSON.stringify([snapshot.closedKey, this.graphs.actorBound.has(actor) ? actor : null,
+        parsed.from, parsed.to, parsed.mode, spotsKey, speed, movement.id, profileFilterKey(movement.classes, movement.altitude), timeTick, later]);
+      const cached = this.direct.get(key);
+      if (cached !== undefined) directLegs = cached ?? undefined;
+      else {
+        const graph = this.graphs.searchGraph(snapshot.closedKey, snapshot.closed, actor, parsed.mode, spotsKey, parsed.profile.spots, speed, movement);
+        directLegs = later ? latestDepartureByGraph(graph, parsed.from, parsed.to, timeTick, this.timetable)
+          : earliestArrivalGraph(graph, parsed.from, parsed.to, timeTick, this.timetable);
+        if (this.direct.size >= 8192) this.direct.clear();
+        this.direct.set(key, directLegs ?? null);
+      }
     }
     const switchLegs = this.restTracker ? planPlannerProfileSwitches(this.simfile, this.restTracker, this.graphs,
       snapshot.closedKey, snapshot.closed, actor, parsed.from, parsed.to, parsed.mode, parsed.profile.spotsKey,

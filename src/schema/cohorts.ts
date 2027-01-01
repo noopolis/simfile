@@ -99,6 +99,8 @@ export const simfileCohortSchema = z.object({
   /** The anchor each member is at on day 0; defaults to the first anchor. */
   start: simfileIdentifierSchema.optional(),
   ...holderAccessFields,
+  /** Maximum scheduling window for grouping equal itineraries, in simulated seconds. Default 600. */
+  flow_window_seconds: z.number().int().positive().max(600).optional(),
   /** Optional linked-party partitioning for cohort members. */
   group_size: cohortGroupSizeSchema.optional(),
   cohesion: z.number().finite().positive().optional(),

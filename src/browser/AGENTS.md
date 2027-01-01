@@ -8,15 +8,19 @@ step a Simfile one tick at a time over the native trace engine.
 - `browserWorld.ts` validates the caller's source and options, parses with the
   native schema, and wraps one `createSimfileTraceSession`
   (`../runtime/trace-session.ts`). It adds no mechanics of its own.
-- `browserRecord.ts` backs `record: true`: the world steps every tick in full
-  through the batch run's trace recorder, refuses `seek` and
-  `scheduleNavigation`, and `record()` returns the files `simfile run --local`
-  writes for the same Simfile, seed, ticks and acts
-  (`../runtime/run-record-build.ts`), each as text chunks of about a megabyte,
-  since a long run's artifacts exceed the longest string a JS engine holds. A crowd run's recompute recipe pins the
+- `browserRecord.ts` backs `record`: the world steps every tick in full
+  through the run record stream `simfile run --local` writes with
+  (`../runtime/run-record-stream.ts`), refuses `seek` and
+  `scheduleNavigation`. With `record: true` the stream's spools are in memory
+  and `record()` returns the files as text chunks of about a megabyte, since a
+  long run's artifacts exceed the longest string a JS engine holds. With
+  `record: { spool() }` the host's spools take each tick as it steps (a blob
+  store, a file) and `recordParts()` hands back each file as text and those
+  spools, so a long run never holds its trace. A crowd run's recompute recipe pins the
   engine identity, which the caller computes in Node (`engineIdentity()`).
 - `browserRecord.test.ts` proves those files equal the CLI's on disk, byte for
-  byte, for a plain world with acts and a crowd world.
+  byte, for a plain world with acts, a crowd world and a host sink written
+  tick by tick.
 - `index.ts` is the public barrel: `createBrowserWorld`, `initWasmCore`,
   `getWasmCoreFallbackReason`, its limits, and the session, act, sample, and
   event types a browser caller needs. Call `await initWasmCore(source)` before

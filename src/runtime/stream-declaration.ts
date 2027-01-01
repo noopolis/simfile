@@ -1,6 +1,6 @@
-import { sha256Hex } from "../kernel/sha256.js";
+import { createSha256, sha256Hex, type Sha256Stream } from "../kernel/sha256.js";
 import { formatFidelitySchedule, type FidelityTickSpan } from "../schema/fidelity.js";
-import { SIMFILE_EMITTER_SYSTEM, stableStringify } from "../ledger/stable.js";
+import { DEFAULT_EMITTER_STREAM_ID, SIMFILE_EMITTER_SYSTEM, stableStringify } from "../ledger/stable.js";
 import { serializeCanonicalEvents } from "./trace-export.js";
 import type { QueuedWorldAct, RecordedRun, RuntimeTraceEvent } from "./types.js";
 
@@ -50,6 +50,26 @@ export const streamDigest = (events: readonly RuntimeTraceEvent[], stream: strin
   return sha256(lines.map((line) => `${line}\n`).join(""));
 };
 
+/** `streamDigest` of every stream but `world`, taken event by event as a run emits them. */
+export const createStreamDigests = (): { add(event: RuntimeTraceEvent): void; digest(stream: string): string } => {
+  const hashers = new Map<string, Sha256Stream>();
+  const digests = new Map<string, string>();
+  return {
+    add(event) {
+      const stream = event.emitter?.stream_id;
+      if (stream === undefined || stream === DEFAULT_EMITTER_STREAM_ID) return;
+      let hasher = hashers.get(stream);
+      if (!hasher) hashers.set(stream, hasher = createSha256());
+      hasher.update(`${stableStringify(event)}\n`);
+    },
+    digest(stream) {
+      let digest = digests.get(stream);
+      if (digest === undefined) digests.set(stream, digest = hashers.get(stream)?.hex() ?? sha256(""));
+      return digest;
+    }
+  };
+};
+
 export interface StreamDeclarationInput {
   runId: string;
   seed: string;
@@ -60,9 +80,9 @@ export interface StreamDeclarationInput {
   worldActs?: readonly QueuedWorldAct[];
   /** Executed fidelity schedule when fidelity config, overrides, or coarse seeks ran. */
   fidelitySchedule?: readonly FidelityTickSpan[];
-  /** Every event of the run, withheld streams included. */
-  events: readonly RuntimeTraceEvent[];
-  recorded: RecordedRun;
+  /** The sha256 of a stream's canonical JSONL over every event of the run (`streamDigest`). */
+  digest: (stream: string) => string;
+  recorded: Pick<RecordedRun, "tripDetail" | "streams">;
   /** The engine identity a recompute recipe pins; read only when the run withholds a stream. */
   engine?: () => EngineIdentity;
 }
@@ -82,7 +102,7 @@ export const declareStreams = (input: StreamDeclarationInput): StreamDeclaration
   return {
     trip_detail: input.recorded.tripDetail,
     written: input.recorded.streams.filter((entry) => !entry.withheld).map((entry) => final(entry.stream, entry.seq)),
-    withheld: withheld.map((entry) => ({ ...final(entry.stream, entry.seq), sha256: streamDigest(input.events, entry.stream) })),
+    withheld: withheld.map((entry) => ({ ...final(entry.stream, entry.seq), sha256: input.digest(entry.stream) })),
     ...(withheld.length > 0 && { recompute: {
       engine: { package: "simfile" as const, ...engineOf(input) },
       source: { path: input.sourcePath, sha256: sha256(input.sourceText), ...(files.length > 0 && { files: Object.fromEntries(files) }) },

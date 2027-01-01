@@ -19,14 +19,19 @@ export class FootCensusTracker {
   spacingChecks = 0;
   readonly byCohort = new Map<string, CohortFootCensus>();
 
+  private readonly byActor = new Map<string, CohortFootCensus | null>();
+
   private bucket(actor: string): CohortFootCensus | undefined {
+    const cached = this.byActor.get(actor);
+    if (cached !== undefined) return cached ?? undefined;
     const cohort = parseMemberId(actor)?.cohort;
-    if (!cohort) return undefined;
+    if (!cohort) { this.byActor.set(actor, null); return undefined; }
     let entry = this.byCohort.get(cohort);
     if (!entry) {
       entry = { full: 0, coarse: 0, spacingChecks: 0 };
       this.byCohort.set(cohort, entry);
     }
+    this.byActor.set(actor, entry);
     return entry;
   }
 

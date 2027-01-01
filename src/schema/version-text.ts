@@ -212,7 +212,7 @@ export const renderVersion01Plan = (source: string, doc: Document, plan: Version
   const edit = (change: Omit<Edit, "order">) => edits.push({ ...change, order: edits.length });
   const versionNode = topPair(root, "simfile_version")!.value;
   const [start, end] = rangeOf(versionNode);
-  edit({ at: start, end, text: source.slice(start, end).replace(/0\.1/u, version) });
+  edit({ at: start, end, text: source.slice(start, end).replace(/0\.[12]/u, version) });
   if (plan.sets.length > 0) {
     const first = ["actors", "cohorts"].map((key) => topPair(root, key)).filter((pair) => pair !== undefined)
       .map(keyAt).sort((a, b) => a - b)[0]!;

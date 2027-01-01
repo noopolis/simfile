@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { chunkText, prettyJsonParts } from "./run-text.js";
+import { MemorySpool, prettyJsonParts, StreamedArray } from "./run-text.js";
 
 describe("run text", () => {
   it("parts join to exactly JSON.stringify(value, null, 2) and a newline", () => {
@@ -13,10 +13,14 @@ describe("run text", () => {
     for (const value of values) assert.equal([...prettyJsonParts(value)].join(""), `${JSON.stringify(value, null, 2)}\n`);
   });
 
-  it("chunks reach the size before they break, and join back to the text", () => {
-    const parts = ["ab", "cde", "f", "ghij", "k"];
-    const chunks = [...chunkText(parts, 4)];
-    assert.deepEqual(chunks, ["abcde", "fghij", "k"]);
-    assert.deepEqual([...chunkText([], 4)], []);
+  it("an array streamed element by element into a spool prints as the whole array does", () => {
+    for (const items of [[], [{ a: 1 }], [{ a: [1, { b: "x\ny" }] }, undefined, [], "é"]]) {
+      const array = new StreamedArray(new MemorySpool());
+      for (const item of items) array.push(item);
+      array.close();
+      const text = [...prettyJsonParts<MemorySpool>({ run_id: "r", samples: array, version: "v" })]
+        .map((part) => typeof part === "string" ? part : part.pieces().join("")).join("");
+      assert.equal(text, `${JSON.stringify({ run_id: "r", samples: items, version: "v" }, null, 2)}\n`);
+    }
   });
 });

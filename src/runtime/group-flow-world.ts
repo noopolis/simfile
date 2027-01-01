@@ -7,7 +7,7 @@ import { resolveProfileById } from "../schema/profiles.js";
 import { FlowJourneys } from "./group-flow-journeys.js";
 import { classGate, linkSpecClasses, profileNetworks } from "./group-flow-profiles.js";
 import { FlowRides } from "./group-flow-rides.js";
-import { flowGroups } from "./group-flow-trips.js";
+import { flowGroups, travelsAsGroups } from "./group-flow-trips.js";
 import { GroupFlows, linkBetween, usesGroupFlows, type FlowLink, type FlowNode, type FlowObserver, type FlowTick } from "./group-flows.js";
 import type { RoutePlanner } from "./route-planner.js";
 import type { ScheduledServices } from "./scheduled-services.js";
@@ -36,15 +36,14 @@ export interface GroupFlowTick extends FlowTick {
 
 export interface GroupFlowWorld {
   readonly journeys: FlowJourneys;
-  step(tick: number): GroupFlowTick;
+  step(tick: number, summary?: boolean): GroupFlowTick;
 }
 
 /** The travelling groups of a world with `navigation.flow_groups`, or nothing when it has none. */
 export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): GroupFlowWorld | undefined => {
   const nav = simfile.navigation;
   if (!usesGroupFlows(simfile) || !nav || !deps.members) return undefined;
-  const specs = flowGroups(simfile, deps.members);
-  if (specs.length === 0) return undefined;
+  if (!deps.members.cohortIds.some(id => travelsAsGroups(simfile, id))) return undefined;
   const spacing = nav.foot_spacing ?? 0.65;
   const nodes: FlowNode[] = nav.nodes.map((pose) => ({ x: pose[0], z: pose[2] }));
   const adj: number[][] = nodes.map(() => []);
@@ -76,12 +75,17 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   }
   for (const [id, body] of Object.entries(simfile.bodies ?? {})) eyes.push({ id, x: body.at[0], z: body.at[2], radius });
   flows.setObservers(eyes);
+  // Local visit demand reserves the crossing links for those journeys. Other routes use
+  // parallel streets where connected. If no alternative exists, share the crossing budget.
+  const reserved = new Set(nav.flow_demand?.visits.flatMap(v => (v.edges ?? []).flatMap(([a,b]) => [a + ">" + b, b + ">" + a])));
+  const through = reserved.size ? adj.map((row, i) => row.filter(j => !reserved.has(i + ">" + j))) : adj;
   const walks = new Map<string, { route: readonly number[]; metres: number } | undefined>();
-  const walkRoute = (from: string, to: string) => {
-    const key = `${from}\u0000${to}`;
+  const walkRoute = (from: string, to: string, local = false) => {
+    const key = `${local}\u0000${from}\u0000${to}`;
     if (walks.has(key)) return walks.get(key);
     const a = nodeOf(from), b = nodeOf(to);
-    const route = a === undefined || b === undefined ? undefined : shortest(adj, a, b);
+    const route = a === undefined || b === undefined ? undefined
+      : local || through === adj ? shortest(adj, a, b) : shortest(through, a, b) ?? shortest(adj, a, b);
     let metres = 0;
     for (let i = 0; route && i < route.length - 1; i += 1) metres += lengths.get(`${route[i]}>${route[i + 1]}`) ?? 0;
     const walk = route && { route, metres };
@@ -97,7 +101,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   const rideFlows = new Map([...networks].map(([id, network]) => [id, network.flows]));
   const walkSpeed = resolveProfileById(simfile, "walk").speed ?? simfile.movement?.walk_speed ?? 1.34;
   const rides = networks.size > 0 ? new FlowRides({ simfile, networks, walkSpeed, secondsPerTick: deps.secondsPerTick, walkBack, walkRoute }) : undefined;
-  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute, ...(rides && { rides, rideFlows }) }, specs);
+  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute, ...(rides && { rides, rideFlows }) }, flowGroups(simfile, deps.members));
   if (deps.services) {
     deps.services.crowd = journeys;
     journeys.boarding = true;
@@ -105,10 +109,10 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   }
   return {
     journeys,
-    step(tick) {
+    step(tick, summary) {
       journeys.beforeWalk(tick);
-      const walked = flows.step(tick);
-      const ridden = [...rideFlows].map(([id, ride]) => [id, ride.step(tick)] as const);
+      const walked = flows.step(tick, summary);
+      const ridden = [...rideFlows].map(([id, ride]) => [id, ride.step(tick, summary)] as const);
       journeys.afterWalk(flows.takeArrivals(), tick);
       for (const [, ride] of rideFlows) journeys.afterWalk(ride.takeArrivals(), tick);
       const { at, travelling } = journeys.counts();

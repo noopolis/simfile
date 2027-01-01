@@ -60,8 +60,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Examples are written in the current Simfile version
-        run: for simfile in examples/*/Simfile; do node dist/cli/index.js migrate "$simfile" --check; done
+      - name: Validate bundled projects and check their upgrade to the current format
+        run: |
+          cp -R examples "$RUNNER_TEMP/examples"
+          for simfile in examples/*/Simfile; do
+            node dist/cli/index.js validate "$simfile"
+            node dist/cli/index.js migrate "$RUNNER_TEMP/$simfile"
+            node dist/cli/index.js migrate "$RUNNER_TEMP/$simfile" --check
+          done
       - name: Run every suite except the dynamics sandbox builds
         run: >-
           node dist/scripts/run-tests.js

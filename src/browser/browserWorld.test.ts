@@ -157,3 +157,70 @@ describe("browser world session", () => {
     assert.deepEqual(run(true), run(false));
   });
 });
+
+describe("group member observations", () => {
+  const source = `simfile_version: "0.2"
+name: morning
+clock: { seed: morning, tick: 1s, sim_per_tick: 15s }
+places:
+  home: { at: home }
+  market: { at: shop }
+map:
+  points: { home: [0, 0], shop: [180, 0] }
+  ways: [home - shop]
+navigation: { foot_spacing: 0.65, flow_groups: true }
+movement: { walk_speed: 1.4 }
+policies:
+  walker: { kind: goal_seeker, margin: 0s, modes: { walk: 1 } }
+access:
+  pedestrian: { senses: [sense:agenda, sense:here], affordances: [affordance:go] }
+cohorts:
+  retail:
+    count: 8
+    access: pedestrian
+    policy: walker
+    start: house
+    anchors: { house: [home], job: [market] }
+    goals: [{ at: job, by: "00:05", stay: 8h }]
+`;
+  const options = { runId: "morning", seed: "repeat", ticks: 28 };
+  it("unseen steps preserve every event, count, landing and resumed step for ten seeds", () => {
+    for (let i = 0; i < 10; i++) {
+      const open = () => createBrowserWorld(source, { ...options, seed: String(i), flowDetail: "v1" });
+      const full = open(), jump = open();
+      while (!full.done) {
+        const expected = full.step();
+        const hidden = full.tick < 16 || (full.tick > 17 && full.tick < 27);
+        const actual = jump.step([], hidden ? "summary" : "full");
+        if (!hidden) assert.deepEqual(actual, expected);
+        else {
+          assert.equal(actual.sample.crowd?.detail, undefined);
+          assert.deepEqual(actual.events, expected.events);
+          assert.deepEqual(actual.sample.variables, expected.sample.variables);
+          assert.deepEqual(actual.sample.crowd?.at, expected.sample.crowd?.at);
+          assert.equal(actual.sample.crowd?.travelling, expected.sample.crowd?.travelling);
+        }
+      }
+      assert.deepEqual(jump.finish(), full.finish());
+    }
+  });
+  it("only enriches opted-in samples and captures intermediate positions at their own ticks", () => {
+    const bare = createBrowserWorld(source, options);
+    const open = () => createBrowserWorld(source, { ...options, flowDetail: "v1" });
+    const full = open(), replay = open();
+    const snapshots = [];
+    while (!bare.done) {
+      const expected = bare.step(), actual = full.step();
+      assert.equal(expected.sample.crowd?.detail, undefined);
+      assert.deepEqual(actual.events, expected.events);
+      assert.deepEqual(actual, replay.step());
+      const detail = actual.sample.crowd!.detail!;
+      assert.equal(detail.version, 1);
+      snapshots.push(detail);
+    }
+    assert.ok(snapshots.some(frame => frame.walks.length));
+    const jump = open().seek(options.ticks, { sampleEvery: 1, fidelity: "full" });
+    assert.deepEqual(jump.samples?.map(sample => sample.crowd?.detail), snapshots);
+    assert.deepEqual(jump.sample.crowd?.detail, snapshots.at(-1));
+  });
+});

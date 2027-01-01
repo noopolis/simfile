@@ -1,3 +1,4 @@
+import { advanceIsolated, isolatedCourses } from "./isolated-courses.js";
 import { resolveRoadDeadlocks, roadStallTicks, type RoadBodyNode, type RoadDeadlockState } from "../runtime/clearance-deadlock.js";
 import type { Envelope } from "../runtime/clearance-geometry.js";
 import { effectiveStopAt, reported, type GuidedTrip } from "../runtime/navigation-trip.js";
@@ -100,7 +101,9 @@ export const advanceBodiesViaWasm = (
   ordered.sort((a, b) => rank(a) - rank(b) || a.journey!.departed - b.journey!.departed || (a.id < b.id ? -1 : 1));
 
   // Runs Wasm completely before committing any JS deadlock/body mutations.
-  bridge.stepBodies(ordered.map((b) => toEntry(b, resolvedDeadlocks.get(b))), stationary, slicesPerTick);
+  const { shared, isolated } = isolatedCourses(ordered.map((b) => toEntry(b, resolvedDeadlocks.get(b))), stationary, slicesPerTick);
+  if (shared.length) bridge.stepBodies(shared, stationary, slicesPerTick);
+  for (const entry of isolated) advanceIsolated(entry, slicesPerTick);
 
   for (let i = 0; i < ordered.length; i += 1) {
     const b = ordered[i]!;

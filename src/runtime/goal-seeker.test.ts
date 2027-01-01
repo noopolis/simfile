@@ -14,7 +14,7 @@ const situation = (overrides: Partial<Situation> = {}, entry: AgendaEntry = work
 });
 const options: TravelOption[] = [{ key: "tram", mode: "tram", ticks: 20 }, { key: "walk", mode: "walk", ticks: 30 }];
 const map: PublicMap = { secondsPerTick: 60, options: () => options };
-const store = (): HabitStore => ({ habit: new Map() });
+const store = (): HabitStore => ({});
 const noDraw = () => { throw new Error("a fixed margin draws nothing"); };
 const journey = (legs: PlannerLeg[]): PlannerAnswer => ({
   lookup: legs.map((leg) => leg.mode).join(">"), instrument: "planner", snapshot: 0,
@@ -58,7 +58,7 @@ describe("goal_seeker", () => {
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, { ...thumb, takes: { about: H, error: 600 } }), store(), off), { acts: [], next: 469 });
     assert.deepEqual(keys, ["0:thumb"], "the misjudgment is keyed by goal, not by day");
     const memory = store();
-    memory.habit.set(habitKey("home", "work", "tram"), 20);
+    memory.habit = new Map([[habitKey("home", "work", "tram"), 20]]);
     assert.deepEqual(decideGoalSeeker(policy, map, situation({}, thumb), memory, noDraw), { acts: [], next: 519 }, "habit, once learned, wins");
   });
 
@@ -70,7 +70,7 @@ describe("goal_seeker", () => {
     const decision = decideGoalSeeker(compileGoalSeeker({ kind: "goal_seeker", estimate: "habit" }), two,
       situation({ now: { tick: 528, sim_time: 528 * 60, day: 0 } }, { ...work, takes: { about: 12 * 60, error: 0 } }), memory, noDraw);
     assert.deepEqual(decision, { acts: [{ affordance: "affordance:go", input: { to: "work", route: "walk" } }] });
-    assert.deepEqual([memory.habit.get(habitKey("home", "work", "walk")), memory.habit.get(habitKey("home", "work", "cart"))], [12, 108]);
+    assert.deepEqual([memory.habit!.get(habitKey("home", "work", "walk")), memory.habit!.get(habitKey("home", "work", "cart"))], [12, 108]);
   });
 
   it("with a planner, weighs each journey's time by its mode preference, so a much faster bus beats a slower tram", () => {
@@ -106,8 +106,10 @@ describe("goal_seeker", () => {
   it("estimates from its own habit and learns it from each trip", () => {
     const policy = compileGoalSeeker({ kind: "goal_seeker", estimate: "habit", learn: 0.5 });
     const memory = store();
+    decideGoalSeeker(policy, map, situation(), memory, noDraw);
+    assert.deepEqual(memory, {}, "a decision alone keeps no habit");
     learnHabit(memory, habitKey("home", "work", "tram"), 20, 40, policy.learn);
-    assert.equal(memory.habit.get(habitKey("home", "work", "tram")), 30);
+    assert.equal(memory.habit!.get(habitKey("home", "work", "tram")), 30);
     // With a 30-tick habit the tram and the walk tie; the first way wins, and it leaves 30 ticks ahead.
     assert.deepEqual(decideGoalSeeker(policy, map, situation(), memory, noDraw), { acts: [], next: 509 });
   });

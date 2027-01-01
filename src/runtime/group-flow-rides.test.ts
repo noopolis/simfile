@@ -153,3 +153,13 @@ describe("flow groups on a riding profile", () => {
     assert.equal(mostParked, 0);
   });
 });
+
+it("a bike journey with a final walk respects the walking budget before leaving home", () => {
+  const limits = { version: 1, walkers: Array(24).fill(0), visits: [] };
+  const quiet = town().replace("navigation:\n", "navigation:\n  flow_demand: " + JSON.stringify(limits) + "\n");
+  const result = run(quiet, 240);
+  assert.equal(result.endHome, 20);
+  assert.equal(result.mostParked, 0);
+  assert.equal(result.mostAtWork, 0);
+  assert.ok(run(town(), 240).mostAtWork > 0);
+});

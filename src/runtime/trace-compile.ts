@@ -82,7 +82,7 @@ export type TravelResolver = (riders: readonly string[], from: string, to: strin
  * The ways a party can take between two places, declared routes in id order, then a derived
  * walk. With waypoints, only the walk derived through them.
  */
-export type TravelOptions = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[]) => { option: TravelOption; travel: TravelRoute }[];
+export type TravelOptions = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[], declaredOnly?: boolean) => { option: TravelOption; travel: TravelRoute }[];
 
 export interface CompiledTraceRuntime {
   clearance?: ClearanceWorld;
@@ -333,10 +333,20 @@ export const compileRuntime = (
     const walk = derived(riders, from, to);
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...derivedMeta(riders) };
   };
-  const travelOptions: TravelOptions = (riders, from, to, through) => {
+  // The graph already shares paths by profile and stops. A separate cache keyed
+  // by a single rider's name duplicates those paths across a large crowd.
+  const optionWalk = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[]) => {
+    if (!derived || !speedOf || !simfile.navigation?.flow_groups || restTracker || riders.length !== 1)
+      return derived?.(riders, from, to, through);
+    const rider = riders[0]!, profile = profileOf(rider);
+    const speed = speedOf(rider) ?? profile.speed;
+    return speed === undefined ? undefined : derived.forProfile(rider, profile, speed, from, to, through);
+  };
+  const travelOptions: TravelOptions = (riders, from, to, through, declaredOnly) => {
+    if (declaredOnly && through?.length) return [];
     const meta = derivedMeta(riders);
     if (through && through.length > 0) {
-      const walk = derived?.(riders, from, to, through);
+      const walk = optionWalk(riders, from, to, through);
       return walk ? [{ option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
         travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : [];
     }
@@ -345,7 +355,8 @@ export const compileRuntime = (
       option: { key: declared.id, mode: declared.mode ?? (declared.walk ? "walk" : "route"), ticks: declared.ticks },
       travel: excluded.length > 0 ? { ...declared, excluded } : declared
     }));
-    const walk = derived?.(riders, from, to);
+    if (declaredOnly) return options;
+    const walk = optionWalk(riders, from, to);
     const direct = walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
       travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;
     if (!restTracker || !derived || riders.length === 0) return direct;

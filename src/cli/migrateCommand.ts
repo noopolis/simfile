@@ -11,7 +11,7 @@ import { deepEqual } from "../schema/version.js";
 import { formatCliError, simfileCliUsage } from "./cliShared.js";
 
 /**
- * `simfile migrate <path> [--check]`: rewrites a 0.1 Simfile as 0.2 in place. With `--check` it
+ * `simfile migrate <path> [--check]`: rewrites older files as 0.3 in place. With `--check` it
  * writes nothing and exits 1 when the file still needs migrating, for CI.
  */
 export const runMigrateCommand = async (argv: readonly string[]): Promise<number> => {
@@ -41,7 +41,7 @@ export const runMigrateCommand = async (argv: readonly string[]): Promise<number
     if (before !== undefined) {
       const after = parseSimfileSource(migrated.text, { path, files });
       if (!deepEqual({ ...after.simfile, simfile_version: undefined }, { ...before.simfile, simfile_version: undefined })) {
-        throw new Error("migration verification failed: rewritten 0.2 model does not match the lowered 0.1 model");
+        throw new Error("migration verification failed: rewritten model does not match the source");
       }
     }
     await writeFile(path, migrated.text, "utf8");

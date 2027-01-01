@@ -59,6 +59,27 @@ describe("browser world record", () => {
     assert.deepEqual(browserRecord(source, options, []), local);
   });
 
+  it("writes the record into the host's spools tick by tick, and joined they are the files simfile run --local writes", async () => {
+    const options = { runId: "record-walk", seed: "seeded-walk", ticks: WALK_TICKS };
+    const spools: { text: string; write(text: string): void }[] = [];
+    const sink = { spool: () => { const spool = { text: "", write(text: string) { spool.text += text; } }; spools.push(spool); return spool; } };
+    const world = createBrowserWorld(WALK_SOURCE, { ...options, record: sink });
+    const grouped = actsByTick(WALK_ACTS);
+    const written: number[] = [];
+    while (!world.done) {
+      world.step(grouped.get(world.tick));
+      written.push(spools.reduce((sum, spool) => sum + spool.text.length, 0));
+    }
+    // Every tick adds to the spools as it steps; nothing waits for the end of the run.
+    assert.ok(written.every((size, at) => size > (written[at - 1] ?? 0)), JSON.stringify(written));
+    world.finish();
+    assert.throws(() => world.record({ sourcePath: "Simfile" }), /recordParts/);
+    const joined = world.recordParts({ sourcePath: "Simfile", engine: engineIdentity() })
+      .map((file) => ({ path: file.path, text: file.parts.map((part) => typeof part === "string" ? part : spools.find((spool) => spool === part)!.text).join("") }))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+    assert.deepEqual(joined, await localRecord(WALK_SOURCE, options, WALK_ACTS));
+  });
+
   it("refuses what a batch run cannot reproduce, and a record before the run ends", () => {
     const world = createBrowserWorld(WALK_SOURCE, { runId: "refuse", ticks: WALK_TICKS, record: true });
     assert.throws(() => world.seek(2), /recorded browser world cannot seek/);

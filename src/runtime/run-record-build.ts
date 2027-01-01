@@ -4,21 +4,17 @@ import { sha256Hex } from "../kernel/sha256.js";
 import {
   evaluateContainmentMarker,
   evaluatePropagationMarker,
-  scanMarkers,
-  type MarkerCoverageResult
+  type MarkerCoverageResult,
+  type MarkerHit
 } from "../ledger/markers.js";
 import { stableStringify } from "../ledger/stable.js";
 import { createCanonicalLedgerEventValidator } from "../ledger/validation.js";
-import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult } from "../report/probes.js";
+import { evaluateProbe, type ProbeDefinition, type ProbeEvaluationResult, type ProbeSample } from "../report/probes.js";
 import { evaluateTranscriptAcceptance, type TranscriptAcceptanceResult } from "../report/transcripts.js";
 import type { FidelityTickSpan } from "../schema/fidelity.js";
 import type { Simfile } from "../schema/model.js";
-import { readSimfilePlaceUses, readSimfileStreetNames } from "../schema/parse.js";
-import { emptyProjectViewerExtensionsBytes } from "../viewer-extension/emptyDeclaration.js";
-import { chunkText, prettyJsonParts } from "./run-text.js";
 import { declareStreams, type EngineIdentity } from "./stream-declaration.js";
-import type { QueuedWorldAct, RuntimeTrace, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "./types.js";
-import { buildViewerTrace, type ViewerContractTrace } from "./viewer-trace.js";
+import type { QueuedWorldAct, RecordedRun, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "./types.js";
 
 /** What a run record is built from, wherever it is written. */
 export interface RunRecordInput {
@@ -92,22 +88,35 @@ export interface MoltnetDeliveryArtifact {
 
 const sha256 = sha256Hex;
 
-const evaluateMarkers = (simfile: Simfile, trace: RuntimeTrace): MarkerCoverageResult[] => {
-  const hits = scanMarkers(trace.events, simfile.markers);
-  return Object.entries(simfile.markers).map(([markerId, marker]) => {
+export const evaluateMarkers = (simfile: Simfile, hits: Readonly<Record<string, MarkerHit[]>>): MarkerCoverageResult[] =>
+  Object.entries(simfile.markers).map(([markerId, marker]) => {
     const markerHits = hits[markerId] ?? [];
     return marker.mode === "containment"
       ? evaluateContainmentMarker(markerId, marker, markerHits)
       : evaluatePropagationMarker(markerId, marker, markerHits);
   });
-};
 
-const evaluateProbes = (simfile: Simfile, trace: RuntimeTrace): ProbeEvaluationResult[] =>
-  Object.entries(simfile.probes).map(([probeId, probe]) =>
-    evaluateProbe(probeId, { events: trace.events, samples: trace.samples }, probe as ProbeDefinition)
-  );
+export const evaluateProbes = (
+  simfile: Simfile,
+  events: readonly RuntimeTraceEvent[],
+  samples: readonly ProbeSample[]
+): ProbeEvaluationResult[] =>
+  Object.entries(simfile.probes).map(([probeId, probe]) => evaluateProbe(probeId, { events, samples }, probe as ProbeDefinition));
 
-const manifestFor = (options: RunRecordInput, trace: RuntimeTrace): Record<string, unknown> => {
+/** What probes read of a sample: the whole run's samples cut to this, so a probe world keeps no positions. */
+export const probeSample = ({ tick, sim_time, phase, variables, fidelity }: RuntimeVariableSample): ProbeSample =>
+  ({ tick, sim_time, phase, variables, ...(fidelity !== undefined && { fidelity }) });
+
+/** How a run ended, as its manifest declares it. */
+export interface RunRecordEnding {
+  fidelitySchedule?: readonly FidelityTickSpan[];
+  /** Present when the world has cohorts: its trip detail and every stream's last seq. */
+  recorded?: Pick<RecordedRun, "tripDetail" | "streams">;
+  /** `streamDigest` of a stream over every event of the run. */
+  digest: (stream: string) => string;
+}
+
+export const manifestFor = (options: RunRecordInput, ending: RunRecordEnding): Record<string, unknown> => {
   const artifacts: Record<string, string> = {
     ledger: "ledger.jsonl",
     report: "report.json",
@@ -135,31 +144,26 @@ const manifestFor = (options: RunRecordInput, trace: RuntimeTrace): Record<strin
       })
     },
     artifacts,
-    ...(trace.fidelitySchedule && { fidelity_schedule: trace.fidelitySchedule }),
+    ...(ending.fidelitySchedule && { fidelity_schedule: ending.fidelitySchedule }),
     // A world with cohorts declares every stream it writes and each it withholds, so an omission is never a gap.
-    ...(trace.recorded && { streams: declareStreams({ ...options, ...(trace.fidelitySchedule && { fidelitySchedule: trace.fidelitySchedule }), events: trace.events, recorded: trace.recorded }) })
+    ...(ending.recorded && { streams: declareStreams({ ...options, ...(ending.fidelitySchedule && { fidelitySchedule: ending.fidelitySchedule }), digest: ending.digest, recorded: ending.recorded }) })
   };
 };
 
-const telemetryFor = (simfile: Simfile, trace: RuntimeTrace): TelemetryArtifact => {
-  const snapshotEvery = simfile.telemetry?.snapshot_every;
-  const samples = snapshotEvery === undefined
-    ? trace.samples
-    : trace.samples.filter((sample, index) =>
-      index === trace.samples.length - 1 || sample.tick % snapshotEvery === 0
-    );
-  return {
-    run_id: trace.runId,
-    samples,
-    snapshot_every: snapshotEvery,
-    version: "simfile.telemetry.v1"
-  };
-};
+/** The telemetry artifact in its key order; `samples` is the array or its stream. */
+export const telemetryShape = (simfile: Simfile, runId: string, samples: unknown): Record<string, unknown> => ({
+  run_id: runId,
+  samples,
+  snapshot_every: simfile.telemetry?.snapshot_every,
+  version: "simfile.telemetry.v1"
+});
 
 const MOLTNET_EVENT_KINDS = new Set(["world.dm", "world.message"]);
 
-const markerIdsByEvent = (simfile: Simfile, trace: RuntimeTrace): Map<string, string[]> => {
-  const hits = scanMarkers(trace.events, simfile.markers);
+/** Whether an event belongs in the Moltnet artifact. */
+export const isMoltnetEvent = (event: RuntimeTraceEvent): boolean => MOLTNET_EVENT_KINDS.has(event.kind);
+
+const markerIdsByEvent = (hits: Readonly<Record<string, MarkerHit[]>>): Map<string, string[]> => {
   const markersByEvent = new Map<string, string[]>();
 
   for (const [markerId, markerHits] of Object.entries(hits)) {
@@ -178,7 +182,7 @@ const markerIdsByEvent = (simfile: Simfile, trace: RuntimeTrace): Map<string, st
 };
 
 const toMoltnetEntry = (
-  event: RuntimeTrace["events"][number],
+  event: RuntimeTraceEvent,
   markersByEvent: ReadonlyMap<string, string[]>
 ): MoltnetArtifactEntry => {
   const payload = event.payload && typeof event.payload === "object"
@@ -201,32 +205,32 @@ const toMoltnetEntry = (
   };
 };
 
-const buildMoltnetArtifact = (
+/** The Moltnet artifact from the run's `world.dm` and `world.message` events, in run order. */
+export const buildMoltnetArtifact = (
   kind: MoltnetArtifactKind,
-  simfile: Simfile,
-  trace: RuntimeTrace
+  runId: string,
+  events: readonly RuntimeTraceEvent[],
+  hits: Readonly<Record<string, MarkerHit[]>>
 ): MoltnetDeliveryArtifact | MoltnetTranscriptArtifact => {
-  const markersByEvent = markerIdsByEvent(simfile, trace);
-  const entries = trace.events
-    .filter((event) => MOLTNET_EVENT_KINDS.has(event.kind))
-    .map((event) => toMoltnetEntry(event, markersByEvent));
+  const markersByEvent = markerIdsByEvent(hits);
+  const entries = events.filter(isMoltnetEvent).map((event) => toMoltnetEntry(event, markersByEvent));
 
   return kind === "delivery"
     ? {
       source: "harness-derived",
       deliveries: entries,
-      run_id: trace.runId,
+      run_id: runId,
       version: "simfile.moltnet.delivery.v1"
     }
     : {
       source: "harness-derived",
       entries,
-      run_id: trace.runId,
+      run_id: runId,
       version: "simfile.moltnet.transcript.v1"
     };
 };
 
-const reportMoltnetSection = (options: RunRecordInput): RunReport["moltnet"] | undefined => {
+export const reportMoltnetSection = (options: RunRecordInput): RunReport["moltnet"] | undefined => {
   if (options.moltnetArtifact !== "transcript") {
     return undefined;
   }
@@ -235,60 +239,17 @@ const reportMoltnetSection = (options: RunRecordInput): RunReport["moltnet"] | u
   };
 };
 
-/** Everything a run record holds, built from the run's trace; each host writes it its own way. */
-export interface RunRecordContents {
-  /** The trace the ledger, telemetry and viewer hold: what `trip_detail` records. */
-  written: RuntimeTrace;
-  manifest: Record<string, unknown>;
-  report: RunReport;
-  telemetry: TelemetryArtifact;
-  viewerTrace: ViewerContractTrace;
-  viewerExtensions: Uint8Array;
-  moltnet?: { path: string; artifact: MoltnetDeliveryArtifact | MoltnetTranscriptArtifact };
-}
-
-export const buildRunRecord = (input: RunRecordInput, trace: RuntimeTrace): RunRecordContents => {
-  // Rules and probes saw every event; the ledger, telemetry and viewer hold what trip_detail records.
-  const written: RuntimeTrace = trace.recorded ? { ...trace, events: trace.recorded.events, samples: trace.recorded.samples } : trace;
-  const markers = evaluateMarkers(input.simfile, trace);
-  const probes = evaluateProbes(input.simfile, trace);
-  const moltnet = reportMoltnetSection(input);
-  const report: RunReport = {
-    markers,
-    ...(moltnet ? { moltnet } : {}),
-    probes,
-    run_id: input.runId,
-    seed: input.seed,
-    ticks: input.ticks,
-    world_acts: trace.actResults
-  };
-  // Street names are presentation only: the engine never sees them, the viewer prints them.
-  const streets = readSimfileStreetNames(input.sourceText, { path: input.sourcePath, files: input.sourceFiles });
-  const places = readSimfilePlaceUses(input.sourceText, { path: input.sourcePath, files: input.sourceFiles });
-  return {
-    written,
-    manifest: manifestFor(input, trace),
-    report,
-    telemetry: telemetryFor(input.simfile, written),
-    viewerTrace: buildViewerTrace(input.simfile, written, markers, probes, streets, places),
-    viewerExtensions: input.viewerExtensionsBytes ?? emptyProjectViewerExtensionsBytes(),
-    ...(input.moltnetArtifact && {
-      moltnet: { path: `moltnet-${input.moltnetArtifact}.json`, artifact: buildMoltnetArtifact(input.moltnetArtifact, input.simfile, trace) }
-    })
-  };
-};
-
-/** The ledger as written: one canonical line per event, each validated (envelope, per-stream seq, causes) on the way out. */
-export const ledgerLines = function* (events: readonly RuntimeTraceEvent[], runId: string): Generator<string> {
+/** Canonical ledger lines, each validated (envelope, per-stream seq, causes) on the way out. */
+export const createLedgerLines = (runId: string): ((event: RuntimeTraceEvent) => string) => {
   const validator = createCanonicalLedgerEventValidator({ runId });
-  for (const event of events) {
+  return (event) => {
     const line = stableStringify(event);
     validator.validate(JSON.parse(line) as unknown);
-    yield `${line}\n`;
-  }
+    return `${line}\n`;
+  };
 };
 
-export const manifestYaml = (contents: RunRecordContents): string => YAML.stringify(contents.manifest);
+export const manifestYaml = (manifest: Record<string, unknown>): string => YAML.stringify(manifest);
 
 /** `JSON.stringify(value, null, 2)` and a newline: the bytes of every pretty JSON artifact. */
 export const prettyJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -298,22 +259,3 @@ export interface RunRecordFile {
   path: string;
   chunks: readonly string[];
 }
-
-/**
- * The run record's files, each the very bytes `writeRunRecord` puts on disk (join a file's chunks),
- * for a host that keeps them in memory (a browser world).
- */
-export const runRecordFiles = (input: RunRecordInput, trace: RuntimeTrace): RunRecordFile[] => {
-  const contents = buildRunRecord(input, trace);
-  const file = (path: string, parts: Iterable<string>): RunRecordFile => ({ path, chunks: [...chunkText(parts)] });
-  const pretty = (value: object) => prettyJsonParts(value as Record<string, unknown>);
-  return [
-    file("ledger.jsonl", ledgerLines(contents.written.events, input.runId)),
-    file("manifest.yaml", [manifestYaml(contents)]),
-    file("report.json", [prettyJson(contents.report)]),
-    file("telemetry.json", pretty(contents.telemetry)),
-    file("viewer-trace.json", pretty(contents.viewerTrace)),
-    file("viewer-extensions.json", [new TextDecoder().decode(contents.viewerExtensions)]),
-    ...(contents.moltnet ? [file(contents.moltnet.path, [prettyJson(contents.moltnet.artifact)])] : [])
-  ];
-};

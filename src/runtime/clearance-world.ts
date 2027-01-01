@@ -13,7 +13,7 @@ import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, 
 import { overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
 import { advanceBodiesJs } from "./clearance-step-js.js";
-import { applyConflictYield, yieldCoarseCrowd } from "./conflict-yield.js";
+import { applyConflictYield, conflictFeet, yieldCoarseCrowd } from "./conflict-yield.js";
 import {
   applySharedNodeYielding, fromStallCourse,
   type Forecast, type YieldBodyView
@@ -257,7 +257,7 @@ export class ClearanceWorld {
     return this.bodies.get(id)?.at;
   }
 
-  advance(tick: number, transit: Map<string, TransitState>, simTime?: number, presence?: Readonly<Record<string, string>>): void {
+  advance(tick: number, transit: Map<string, TransitState>, simTime?: number, presence?: Readonly<Record<string, string>>, retain?: (actor: string) => boolean): void {
     const feet = this.navigation?.feet, crowd = this.navigation?.crowdDetail;
     if (this.navigation?.hasOpenings) {
       for (const walk of this.walks.keys()) walk.syncOpening(tick);
@@ -266,14 +266,13 @@ export class ClearanceWorld {
     if (this.hasProfiles && this.navigation) {
       const bodyViews = this.activeBodyViews();
       applySharedNodeYielding(this.navigation, this.walks, bodyViews, transit);
-      applyConflictYield(
-        this.navigation,
-        [...this.walks.keys()].map((walk) => ({
-          at: walk.pose.at, priority: walk.profile?.yieldPriority ?? 0, trip: walk.trip,
-          skip: walk.done || walk.isCoarse
-        })),
-        bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })),
-      );
+      if (this.navigation.conflicts.length) {
+        // Riders' walks to a stop are not in `walks`, so their holds from the last tick are dropped here.
+        const riders = [...this.services?.footWalks() ?? []];
+        for (const walk of riders) delete walk.trip.yieldStopAt;
+        applyConflictYield(this.navigation, conflictFeet([...this.walks.keys(), ...riders]),
+          bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })), tick);
+      }
     }
     this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {
@@ -296,8 +295,9 @@ export class ClearanceWorld {
       if (foot.finished) this.exiting.delete(trip);
     }
     for (const [walk, riders] of this.walks) {
-      const interval = walk.advance(footSlices);
-      const motion = footMotion(interval);
+      const visible = !retain || riders.some(retain);
+      const interval = walk.advance(footSlices, 0, visible);
+      const motion = visible || walk.done ? footMotion(interval) : undefined;
       for (const actor of riders) {
         const state = transit.get(actor)!;
         state.motion = motion;
@@ -384,17 +384,16 @@ export class ClearanceWorld {
       if (body.trail && body.trail.every(at => at === body.trail![0])) delete body.trail;
     }
   }
-
-  sample(): BodySample[] {
+  sample(summary = false): BodySample[] {
     return Array.from(this.bodies.values(), body => {
-      const service = this.services?.sample(body.id);
+      const service = this.services?.sample(body.id, summary);
       const trip = body.journey;
       const blocked = body.heldAtStop || (trip?.stopAt !== undefined && trip.progressSteps >= trip.stopAt);
       const waitingSignal = !blocked && trip?.waitingStopAt !== undefined && trip.progressSteps >= trip.waitingStopAt - 1e-10;
       const navigation = blocked ? "blocked" : waitingSignal ? "waiting" : trip?.navigation?.detour ? "detour" : undefined;
       const skipping = trip?.skipped && trip.goals ? { nextStop: trip.goals[trip.skipped], skipping: trip.goals.slice(0, trip.skipped) } : undefined;
       return { id: body.id, ...(navigation && { navigation }), ...(body.profile && { profile: body.profile }), at: [...body.at], ...(!service && body.place && { place: body.place }), ...service, ...skipping,
-        ...(body.waiting && { waiting: true }), ...(body.trail && { trail: body.trail.map(at => [...at] as BodyPose) }) };
+        ...(body.waiting && { waiting: true }), ...(!summary && body.trail && { trail: body.trail.map(at => [...at] as BodyPose) }) };
     });
   }
 }

@@ -295,12 +295,12 @@ export class ScheduledServices {
       (kind, agent, service, body, stop, c) => this.transitions.push({ kind, agent, service, body, stop, ...(c && { causes: c }) }), allow, causes);
   }
 
+  /** Riders walking to or from their stop. */
+  *footWalks(): Iterable<FootJourney> { for (const booking of this.bookings.values()) if (booking.walk) yield booking.walk; }
   /** Syncs observer-driven detail for every active rider walk before foot traffic steps. */
   syncDetail(): void { for (const booking of this.bookings.values()) booking.walk?.syncDetail(); }
-
   /** Syncs timed-opening waits for every active rider walk at `tick`. */
   syncOpenings(tick: number): void { for (const booking of this.bookings.values()) booking.walk?.syncOpening(tick); }
-
   advance(tick: number, transit: Map<string, TransitState>,
     physicalMotion: (id: string) => number[] | undefined,
     depart: (id: string, from: string, to: string, path: ClearanceCourse, ticks: number, via?: NavigationGates,
@@ -374,7 +374,7 @@ export class ScheduledServices {
     const run = this.runs.get(id); return run ? { service: run.line, mode: this.lines.get(run.line)!.spec.mode } : undefined;
   }
 
-  sample(id: string): Partial<BodySample> | undefined {
+  sample(id: string, summary = false): Partial<BodySample> | undefined {
     const run = this.runs.get(id);
     if (!run) return;
     const { mode, stops, terminal } = this.lines.get(run.line)!.spec;
@@ -382,6 +382,6 @@ export class ScheduledServices {
     return { service: run.line, mode, ...(!run.moving && { stop: stop.id }), ...(run.closed && { outOfService: true }),
       ...(!run.moving && stop.id === terminal && { layoverUntil: run.since + stop.dwell_ticks }),
       nextStop: stops[(run.index + 1) % stops.length].id, lap: run.lap,
-      passengers: [...run.passengers].sort(), progress: run.fraction };
+      ...(!summary && { passengers: [...run.passengers].sort() }), progress: run.fraction };
   }
 }

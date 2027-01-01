@@ -6,7 +6,9 @@ import { createSimfileTraceSession, type SeekOptions } from "../runtime/trace-se
 import type { ObserveResult } from "../runtime/goal-engine.js";
 import type { QueuedWorldAct, RuntimeTraceEvent, RuntimeVariableSample, WorldActResult } from "../runtime/types.js";
 import type { RunRecordFile } from "../runtime/run-record-build.js";
-import { createBrowserRecording, type BrowserRunRecordOptions } from "./browserRecord.js";
+import type { RunRecordStreamFile } from "../runtime/run-record-stream.js";
+import type { RecordSpool } from "../runtime/run-text.js";
+import { createBrowserRecording, type BrowserRecordSink, type BrowserRunRecordOptions } from "./browserRecord.js";
 
 /** Largest Simfile source the browser entry will parse, in UTF-16 code units. */
 export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
@@ -15,6 +17,8 @@ export const BROWSER_WORLD_MAX_SOURCE_CODE_UNITS = 1_048_576;
 export const BROWSER_WORLD_MAX_TICKS = 100_000;
 
 export interface BrowserWorldOptions {
+  /** Recorded world.input payloads in event order, for exact replay. */
+  inputTape?: readonly unknown[];
   /** Run identity stamped on every event (`simfile:<runId>:<seq>`). */
   runId: string;
   /** Seed for deterministic random draws. Defaults to the Simfile's `clock.seed`, like `simfile run`. */
@@ -31,6 +35,8 @@ export interface BrowserWorldOptions {
    * `crowd` (default) leaves out the events and transit of crowd trips and keeps the crowd as
    * place counts in `sample.crowd`; `everyone` hands back every event. The run is the same either way.
    */
+  /** Attach a read-only group snapshot to returned samples. This never changes the run record. */
+  flowDetail?: "v1";
   tripDetail?: "crowd" | "everyone";
   /** Optional runtime fidelity span overrides (`[{ from_tick, to_tick, level }]`). */
   fidelitySchedule?: readonly FidelityTickSpan[];
@@ -39,9 +45,10 @@ export interface BrowserWorldOptions {
   /**
    * Keeps the run for `record()`: the files `simfile run --local` writes for the same Simfile, seed,
    * ticks and acts. A recorded world steps every tick in full and refuses `seek` and `scheduleNavigation`,
-   * which a batch run cannot reproduce.
+   * which a batch run cannot reproduce. Given a sink, the record is written into the host's spools as the
+   * world steps (`recordParts()`), so a long run never holds its trace.
    */
-  record?: boolean;
+  record?: boolean | BrowserRecordSink;
 }
 
 export interface BrowserWorldSeek {
@@ -85,7 +92,7 @@ export interface BrowserWorldSession {
   /** Validates the batch, then returns the next boundary's closed sections without advancing the clock. */
   scheduleNavigation(changes: readonly NavigationChange[]): string[];
   /** Advances exactly one tick, first ingesting any acts through the native world.act rules. */
-  step(acts?: readonly QueuedWorldAct[]): BrowserWorldStep;
+  step(acts?: readonly QueuedWorldAct[], observation?: "full" | "summary"): BrowserWorldStep;
   /** Advances deterministically to `targetTick` (default `"coarse"` with `"full"` handoff); timer-free. */
   seek(targetTick: number, options?: SeekOptions): BrowserWorldSeek;
   /** Active execution fidelity level (`"full"` or `"coarse"`). */
@@ -102,9 +109,14 @@ export interface BrowserWorldSession {
   finish(): RuntimeTraceEvent[];
   /** After `finish`, on a world created with `record: true`: the run record's files, byte for byte as `simfile run --local` writes them. */
   record(options: BrowserRunRecordOptions): RunRecordFile[];
+  /**
+   * After `finish`, on a recorded world: each file of the run record as literal text and the spools the world
+   * wrote into while it stepped (the sink's, or in-memory ones), in order. Joined, they are `record()`'s files.
+   */
+  recordParts(options: BrowserRunRecordOptions): RunRecordStreamFile<RecordSpool>[];
 }
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record"]);
+const OPTION_KEYS: ReadonlySet<string> = new Set(["runId", "seed", "ticks", "files", "tripDetail", "fidelitySchedule", "wasmCore", "record", "flowDetail", "inputTape"]);
 const RUNTIME_NAME = "simfile/browser";
 
 const validateFidelitySchedule = (schedule: unknown): readonly FidelityTickSpan[] | undefined => {
@@ -135,8 +147,8 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
     }
   }
   const { runId, seed, ticks, files, tripDetail, fidelitySchedule, wasmCore, record } = options;
-  if (record !== undefined && typeof record !== "boolean") {
-    throw new TypeError("createBrowserWorld record must be a boolean when provided");
+  if (record !== undefined && typeof record !== "boolean" && (record === null || typeof record !== "object" || typeof record.spool !== "function")) {
+    throw new TypeError("createBrowserWorld record must be a boolean or a sink with spool() when provided");
   }
   if (typeof runId !== "string" || runId.length === 0) {
     throw new TypeError("createBrowserWorld runId must be a non-empty string");
@@ -154,6 +166,7 @@ const readOptions = (options: BrowserWorldOptions): BrowserWorldOptions => {
   if (tripDetail !== undefined && tripDetail !== "crowd" && tripDetail !== "everyone") {
     throw new TypeError("createBrowserWorld tripDetail must be crowd or everyone when provided");
   }
+  if (options.flowDetail !== undefined && options.flowDetail !== "v1") throw new TypeError("flowDetail must be v1");
   const validatedSchedule = validateFidelitySchedule(fidelitySchedule);
   if (wasmCore !== undefined && typeof wasmCore !== "boolean") {
     throw new TypeError("createBrowserWorld wasmCore must be a boolean when provided");
@@ -193,14 +206,18 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
   const seed = requestedSeed ?? simfile.clock.seed;
   const session = createSimfileTraceSession(simfile, {
     runId, seed, ticks,
+    ...(options.inputTape !== undefined && { inputTape: options.inputTape }),
     ...(tripDetail && { tripDetail }),
     ...(fidelitySchedule && { fidelitySchedule }),
     ...(wasmCore && { wasmCore })
   }, RUNTIME_NAME);
+  const observer = options.flowDetail === "v1" ? session.observeFlows?.() : undefined;
+  const observed = (sample: RuntimeVariableSample): RuntimeVariableSample => observer && sample.crowd
+    ? { ...sample, crowd: { ...sample.crowd, detail: observer.snapshot() } } : sample;
   const recording = record ? createBrowserRecording({
     simfile, session, sourceText: text, ...(files && { sourceFiles: files }), runId, seed, ticks,
     ...(tripDetail && { tripDetail }), ...(fidelitySchedule && { fidelitySchedule }), ...(wasmCore && { wasmCore })
-  }) : undefined;
+  }, record === true ? undefined : record) : undefined;
   const unrecorded = (call: string): void => {
     if (recording) throw new Error(`a recorded browser world cannot ${call}: simfile run --local could not reproduce it`);
   };
@@ -218,7 +235,7 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     }
   };
 
-  const step = (acts: readonly QueuedWorldAct[] = []): BrowserWorldStep => {
+  const step = (acts: readonly QueuedWorldAct[] = [], observation: "full" | "summary" = "full"): BrowserWorldStep => {
     if (!Array.isArray(acts)) {
       throw new TypeError("browser world step acts must be an array when provided");
     }
@@ -227,10 +244,14 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     }
     // Malformed acts throw here, before any act is registered or the tick
     // advances, so a rejected call leaves the session exactly as it was.
+    // A summary is for an unseen tick. It still runs all mechanics and emits every event,
+    // but leaves out link loads, flow detail, vehicle trails and passenger manifests.
+    const summary = observation === "summary" && !recording;
     const submitted = session.ingestWorldActs(acts);
     return guard(() => {
-      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true })).recorded;
-      return { sample, events, actResults: submitted.map((result) => ({ ...result })) };
+      const { sample, events } = (recording ? recording.step(acts) : session.step({ recordedOnly: true, summary })).recorded;
+      if (summary) observer?.flushLocations();
+      return { sample: summary ? sample : observed(sample), events, actResults: submitted.map((result) => ({ ...result })) };
     });
   };
 
@@ -252,14 +273,22 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
       throw new TypeError("browser world seek onSample must be a function");
     }
     return guard(() => {
-      const result = session.seek(targetTick, seekOptions);
+      const onSample = seekOptions.onSample;
+      const samples: RuntimeVariableSample[] | undefined = observer && seekOptions.sampleEvery !== undefined ? [] : undefined;
+      const result = session.seek(targetTick, observer && (onSample || samples)
+        ? { ...seekOptions, onSample: sample => {
+          const snapshot = observed(sample);
+          samples?.push(snapshot);
+          onSample?.(snapshot);
+        } }
+        : seekOptions);
       return {
         tick: result.tick,
         stepped: result.stepped,
         fidelity: result.fidelity,
         currentFidelity: result.currentFidelity,
-        sample: result.recorded.sample,
-        ...(result.recorded.samples && { samples: result.recorded.samples }),
+        sample: observed(result.recorded.sample),
+        ...(result.recorded.samples && { samples: samples ?? result.recorded.samples }),
         events: result.recorded.events,
         ...(result.handoff && { handoff: result.handoff })
       };
@@ -308,6 +337,10 @@ export const createBrowserWorld = (source: string, options: BrowserWorldOptions)
     record(recordOptions) {
       if (!recording) throw new Error("create the browser world with record: true to take its record");
       return recording.files(recordOptions);
+    },
+    recordParts(recordOptions) {
+      if (!recording) throw new Error("create the browser world with record: true to take its record");
+      return recording.parts(recordOptions);
     }
   };
 };

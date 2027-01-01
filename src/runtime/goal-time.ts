@@ -20,6 +20,9 @@ export interface CompiledGoal {
   through?: SimfileGoal["through"];
 }
 
+/** What a goal is on one day: the place and times that can differ between days and members. */
+export type DayGoal = Pick<CompiledGoal, "at" | "by" | "notBefore" | "stay">;
+
 const timeOfDay = (clock: string): number => {
   const [hours, minutes] = clock.split(":").map(Number);
   return hours! * 3600 + minutes! * 60;
@@ -54,7 +57,7 @@ export const activeOn = (goal: CompiledGoal, day: number): boolean =>
  * "home by 01:00, not before 23:00" crosses midnight. A late previous goal never moves it:
  * the actor then leaves as soon as it can and arrives late, or misses the goal.
  */
-export const deadlineOn = (goal: CompiledGoal, day: number): number | undefined => {
+export const deadlineOn = (goal: DayGoal, day: number): number | undefined => {
   if (goal.by === undefined) return undefined;
   const start = day * SECONDS_PER_DAY;
   return goal.by >= (goal.notBefore ?? 0) ? start + goal.by : start + SECONDS_PER_DAY + goal.by;

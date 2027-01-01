@@ -119,3 +119,23 @@ describe("group flows", () => {
     assert.ok((flows.step(5).loads["2>3"] ?? 0) > 0, "did not cross once open");
   });
 });
+
+it("compacts spent walking packets in place without passing survivors as arguments", () => {
+  const flows = new GroupFlows({ ...street(1), packets: [] });
+  const packets = flows["packets"];
+  flows.launch("first", 1, [0, 1], 1, 0.8, 0);
+  flows.launch("last", 1, [0, 1], 1, 0.8, 1);
+  const [first, last] = packets;
+  const spent = { ...first!, count: 0 };
+  // Reuse three records to exercise a large crowd without simulating its walks.
+  const count = 150_000;
+  packets.length = 3 * count;
+  packets.fill(spent, 0, 2 * count);
+  packets.fill(first!, 2 * count, packets.length - 1);
+  packets[packets.length - 1] = last!;
+  flows["spent"] = 2 * count;
+  flows.takeArrivals();
+  assert.equal(packets.length, count);
+  assert.equal(packets[0], first);
+  assert.equal(packets.at(-1), last);
+});

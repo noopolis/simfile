@@ -86,7 +86,7 @@ describe("declared outings that overlap", () => {
   it("never send one person on two outings at once", () => {
     const both = town("town", "  outings:\n    - { id: errand, share: 0.6, at: \"10:30\", spread_minutes: 30, stay_minutes: 30 }\n    - { id: coffee, share: 0.6, at: \"10:45\", spread_minutes: 30, stay_minutes: 20 }\n    - { id: evening, share: 0.6, at: \"19:00\", spread_minutes: 30, stay_minutes: 60 }\n");
     const { simfile } = parseSimfileSource(both);
-    const out = new Map<string, string[]>();
+    const out = new Map<number, string[]>();
     for (const group of flowGroups(simfile, new CohortMembers(simfile, "seed"))) {
       const outing = /\.([a-z]+)$/u.exec(group.id)?.[1];
       if (outing) for (const member of group.members) out.set(member, [...(out.get(member) ?? []), outing]);
@@ -96,4 +96,37 @@ describe("declared outings that overlap", () => {
     assert.ok([...out.values()].some((outings) => outings.includes("errand") && outings.includes("evening")), "an evening out still follows a morning errand");
     assert.equal([...out.values()].filter((outings) => outings.includes("coffee")).length, 16, "the coffee takes the 16 not on the errand");
   });
+});
+
+it("a shorter flow window preserves individual times, anchors and membership without changing the default", () => {
+  const base = town("morning").replace('by: "08:00"', 'by: { uniform: ["08:00", "08:09"] }');
+  const group = (seconds?: number) => {
+    const { simfile } = parseSimfileSource(seconds === undefined ? base : base.replace("count: 40", "count: 40\n    flow_window_seconds: " + seconds));
+    const members = new CohortMembers(simfile, "seed");
+    const journeys = [...flowGroups(simfile, members)];
+    for (const trip of journeys) {
+      assert.equal(trip.start, "home");
+      const times = trip.members.map(index => members.goalTime("crowd", index, 0, 0, "by")!);
+      assert.ok(Math.max(...times) - Math.min(...times) < (seconds ?? 600));
+    }
+    return journeys;
+  };
+  assert.deepEqual(group(), group(600));
+  assert.equal(group().length, 1);
+  assert.ok(group(15).length > 10);
+  assert.deepEqual(group(15).flatMap(j => j.members).sort(), group()[0]!.members.slice().sort());
+  assert.throws(() => group(0));
+});
+
+it("a flexible party shares its actual destination even if its agenda names a different place", () => {
+  const demand = { version: 1, walkers: Array(24).fill(10), visits: [{ cohorts: ["crowd"], anchor: "shop", stay_minutes: 20 }] };
+  const source = town("visits", "  flow_demand: " + JSON.stringify(demand) + "\n")
+    .replace("job: [work]", "job: [work], shop: [work, store]")
+    .replace("  work: { at: work }", "  work: { at: work }\n  store: { at: work }");
+  const { simfile } = parseSimfileSource(source);
+  const members = new CohortMembers(simfile, "fixture");
+  const groups = [...flowGroups(simfile, members)];
+  const shops = (ids: number[]) => new Set(ids.map(index => members.setup(`crowd.${index}`)!.anchors.get("shop")));
+  assert.equal(shops(groups.flatMap(g => g.members)).size, 2);
+  for (const group of groups) assert.equal(shops(group.members).size, 1);
 });

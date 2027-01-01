@@ -32,6 +32,7 @@ export class ProfileRestTracker {
   private readonly active = new Map<string, string>();
   private readonly parked = new Map<string, Map<string, string>>();
   private readonly counts = new Map<string, Map<string, number>>();
+  private readonly hubs = new Map<string, string[]>();
   private readonly placeIds: readonly string[];
   readonly transitions: ProfileSwitchTransition[] = [];
   version = 0;
@@ -175,13 +176,15 @@ export class ProfileRestTracker {
       return this.canSwitchAt(actor, ownParked, fromProfile, toProfile) && this.hasRoom(ownParked, fromProfile, partySize)
         ? [ownParked] : [];
     }
-    const out: string[] = [];
-    for (const place of this.placeIds) {
-      if (this.canSwitchAt(actor, place, fromProfile, toProfile) && this.hasRoom(place, fromProfile, partySize)) {
-        out.push(place);
-      }
+    // With no vehicle to reclaim, eligibility depends only on the two profiles.
+    // Occupancy can change on each arrival, so capacity is checked on every use.
+    const key = fromProfile + "\0" + toProfile;
+    let hubs = this.hubs.get(key);
+    if (!hubs) {
+      hubs = this.placeIds.filter(place => this.canSwitchAt(actor, place, fromProfile, toProfile));
+      this.hubs.set(key, hubs);
     }
-    return out;
+    return hubs.filter(place => this.hasRoom(place, fromProfile, partySize));
   }
 
   /** Finds the nearest open resting place for `actor` (different from `fullPlace`) when replanning on `hold: "full"`. */
