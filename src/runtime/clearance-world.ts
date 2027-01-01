@@ -13,7 +13,7 @@ import type { BodyPose, BodySpec, ClearanceCourse, RouteClearance, ServiceSpec, 
 import { overlaps, poseOnCourse, samePose, sweptEnvelope, type Envelope } from "./clearance-geometry.js";
 import type { RoadDeadlockState } from "./clearance-deadlock.js";
 import { advanceBodiesJs } from "./clearance-step-js.js";
-import { applyConflictYield, yieldCoarseCrowd } from "./conflict-yield.js";
+import { applyConflictYield, conflictFeet, yieldCoarseCrowd } from "./conflict-yield.js";
 import {
   applySharedNodeYielding, fromStallCourse,
   type Forecast, type YieldBodyView
@@ -266,13 +266,13 @@ export class ClearanceWorld {
     if (this.hasProfiles && this.navigation) {
       const bodyViews = this.activeBodyViews();
       applySharedNodeYielding(this.navigation, this.walks, bodyViews, transit);
-      if (this.navigation.conflicts.length) applyConflictYield(
-        this.navigation, [...this.walks.keys()].map((walk) => ({
-          at: walk.pose.at, priority: walk.profile?.yieldPriority ?? 0, trip: walk.trip,
-          skip: walk.done || walk.isCoarse
-        })),
-        bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })),
-      );
+      if (this.navigation.conflicts.length) {
+        // Riders' walks to a stop are not in `walks`, so their holds from the last tick are dropped here.
+        const riders = [...this.services?.footWalks() ?? []];
+        for (const walk of riders) delete walk.trip.yieldStopAt;
+        applyConflictYield(this.navigation, conflictFeet([...this.walks.keys(), ...riders]),
+          bodyViews.map((body) => ({ at: body.at, priority: body.yieldPriority, trip: body.trip })), tick);
+      }
     }
     this.groups?.enforceCohesion(this.walkByActor, transit, tick);
     if (feet && crowd) {
