@@ -1,10 +1,15 @@
-import { activeOn, arrivalOutcome, dayOf, deadlineOn, givesUpAt, type CompiledGoal } from "./goal-time.js";
+import type { MemberSetup } from "./cohort-members.js";
+import { activeOn, arrivalOutcome, dayOf, deadlineOn, givesUpAt, type CompiledGoal, type DayGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY, type AgendaEntry, type AgendaObservation, type GoalState } from "./goal-types.js";
 
 /** One goal on one day: it opens, then ends met, late or missed. */
 interface Instance {
+  /** The goal as written, shared by every day and every member. Its place and times may be the day's own, below. */
   goal: CompiledGoal;
   day: number;
+  at: string;
+  stay: number;
+  notBefore?: number;
   opens?: number;
   by?: number;
   state: GoalState;
@@ -16,8 +21,12 @@ interface Instance {
   endsAt?: number;
 }
 
+const NO_REQUIRED_WAYPOINTS: readonly string[] = Object.freeze([]);
+
+const asWritten = (goal: CompiledGoal): DayGoal => goal;
+
 const requiredWaypoints = (goal: CompiledGoal): readonly string[] =>
-  (goal.through ?? []).filter((entry): entry is string => typeof entry === "string");
+  goal.through?.filter((entry): entry is string => typeof entry === "string") ?? NO_REQUIRED_WAYPOINTS;
 
 const coversInOrder = (required: readonly string[], visited: readonly string[]): boolean => {
   let matched = 0;
@@ -51,16 +60,17 @@ export class ActorAgenda {
 
   /**
    * `resolve` gives a goal as the actor holds it on one day (a cohort member's own anchors and
-   * spreads drawn for that day); by default every day's goal is the goal as written.
+   * spreads drawn for that day); by default every day's goal is the goal as written. A cohort's
+   * agendas share one `resolve` and one `goals`, and each passes its own `member`.
    */
   constructor(private readonly goals: readonly CompiledGoal[],
-    private readonly resolve: (goal: CompiledGoal, day: number) => CompiledGoal = (goal) => goal,
+    private readonly resolve: (goal: CompiledGoal, day: number, member: MemberSetup | undefined) => DayGoal = asWritten,
     /** How far into a day the next day's instances are made: 0 (midnight) for a named actor, spread for cohort members. */
-    private readonly lead = 0) {}
+    private readonly lead = 0, private readonly member?: MemberSetup) {}
 
   /** An independent copy, for a group of travellers that splits. */
   clone(): ActorAgenda {
-    const copy = new ActorAgenda(this.goals, this.resolve, this.lead);
+    const copy = new ActorAgenda(this.goals, this.resolve, this.lead, this.member);
     copy.nextDay = this.nextDay;
     copy.instances.push(...this.instances.map((instance) => ({ ...instance })));
     return copy;
@@ -73,16 +83,17 @@ export class ActorAgenda {
     for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
       for (const goal of this.goals) {
         if (!activeOn(goal, this.nextDay)) continue;
-        const held = this.resolve(goal, this.nextDay);
+        const held = this.resolve(goal, this.nextDay, this.member);
         const by = deadlineOn(held, this.nextDay);
-        this.instances.push({ goal: held, day: this.nextDay, state: "upcoming", required: requiredWaypoints(held), visited: 0, ...(by !== undefined && { by }) });
+        this.instances.push({ goal, day: this.nextDay, at: held.at, stay: held.stay, ...(held.notBefore !== undefined && { notBefore: held.notBefore }),
+          state: "upcoming", required: requiredWaypoints(goal), visited: 0, ...(by !== undefined && { by }) });
       }
     const outcomes: GoalOutcome[] = [];
     this.instances.forEach((instance, i) => {
       if (instance.state === "upcoming" && instance.opens === undefined) instance.opens = this.openingOf(instance, i);
       if (instance.state === "upcoming" && instance.opens !== undefined && simTime >= instance.opens) {
         instance.state = "open";
-        if (here === instance.goal.at && this.waypointsMet(instance, arrivedThrough)) outcomes.push(this.close(instance, "met", simTime, simTime));
+        if (here === instance.at && this.waypointsMet(instance, arrivedThrough)) outcomes.push(this.close(instance, "met", simTime, simTime));
       }
       if (instance.state === "open" && simTime >= givesUpAt(instance.goal, instance.opens!, instance.by))
         outcomes.push(this.close(instance, "missed", simTime));
@@ -108,7 +119,7 @@ export class ActorAgenda {
    * it ends missed.
    */
   arrive(place: string, simTime: number, passed?: readonly string[]): GoalOutcome | undefined {
-    const open = this.instances.filter((instance) => instance.state === "open" && instance.goal.at === place
+    const open = this.instances.filter((instance) => instance.state === "open" && instance.at === place
       && simTime < givesUpAt(instance.goal, instance.opens!, instance.by)
       && this.waypointsMet(instance, passed))
       .sort((a, b) => (a.by ?? a.opens!) - (b.by ?? b.opens!))[0];
@@ -123,9 +134,14 @@ export class ActorAgenda {
 
   /** Share the agenda reading between engine ticks until an exposed field changes. */
   observe(): AgendaObservation {
-    return this.observation ??= {
+    return this.observation ??= this.snapshot();
+  }
+
+  /** A detached reading for a single decision. */
+  snapshot(): AgendaObservation {
+    return {
       goals: this.instances.map((instance): AgendaEntry => ({
-        goal: instance.goal.index, day: instance.day, at: instance.goal.at,
+        goal: instance.goal.index, day: instance.day, at: instance.at,
         ...(instance.opens !== undefined && { opens: instance.opens }),
         ...(instance.by !== undefined && { by: instance.by }),
         ...(instance.goal.early !== undefined && { early: instance.goal.early }),
@@ -151,7 +167,7 @@ export class ActorAgenda {
 
   private openingOf(instance: Instance, index: number): number | undefined {
     const start = instance.day * SECONDS_PER_DAY;
-    if (instance.goal.notBefore !== undefined) return start + instance.goal.notBefore;
+    if (instance.notBefore !== undefined) return start + instance.notBefore;
     for (let i = index - 1; i >= 0; i -= 1) {
       const previous = this.instances[i]!;
       if (previous.day === instance.day) return previous.endsAt;
@@ -162,10 +178,10 @@ export class ActorAgenda {
   private close(instance: Instance, state: "met" | "late" | "missed", simTime: number, arrived?: number): GoalOutcome {
     this.observation = undefined;
     instance.state = state;
-    instance.endsAt = state === "missed" ? simTime : simTime + instance.goal.stay;
+    instance.endsAt = state === "missed" ? simTime : simTime + instance.stay;
     const late = state === "late" && instance.by !== undefined ? Math.round((simTime - instance.by) / 60 * 100) / 100 : undefined;
     return {
-      kind: `goal.${state}`, goal: instance.goal.index, day: instance.day, place: instance.goal.at,
+      kind: `goal.${state}`, goal: instance.goal.index, day: instance.day, place: instance.at,
       ...(instance.by !== undefined && { by: instance.by }),
       ...(arrived !== undefined && { arrived }),
       ...(late !== undefined && { minutesLate: late })

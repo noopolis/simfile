@@ -4,7 +4,7 @@ import { memberId, PARAM_BOUNDS, parseMemberId, type ClockValue, type CohortGoal
 import type { Simfile } from "../schema/model.js";
 import { DEFAULT_GROUP_COHESION } from "../schema/profiles.js";
 import type { LinkedGroupSpec } from "./linked-groups.js";
-import { compileGoal, type CompiledGoal } from "./goal-time.js";
+import { compileGoal, type CompiledGoal, type DayGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY } from "./goal-types.js";
 
 /** One member's setup draws: where it starts, its own anchors and its parameters. */
@@ -107,6 +107,8 @@ interface CohortEntry {
   start: string;
   /** Each goal with its fixed fields compiled; `at`, `by`, `not_before` and `stay` resolved per member per day. */
   goals: CompiledCohortGoal[];
+  /** The goals with their fixed fields: one list for every agenda of the cohort. */
+  bases: readonly CompiledGoal[];
   anchors: Map<string, Weighted>;
   params: Partial<Record<keyof typeof PARAM_BOUNDS, ValueDraw>>;
   /** Each anchor's drawn place per member, as an index into its places (-1: not drawn yet). */
@@ -141,7 +143,7 @@ export class CohortMembers {
         if (value !== undefined) params[name] = valueDraw(value, PARAM_FORMS[name], PARAM_BOUNDS[name]);
       }
       const entry: CohortEntry = {
-        id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
+        bases: [], id, spec, seed: cohortSeed, start: spec.start ?? Object.keys(spec.anchors)[0]!,
         goals: spec.goals.map((goal, index) => ({
           spec: goal,
           base: compileGoal({ ...goal, at: typeof goal.at === "string" ? goal.at : "", by: undefined, not_before: undefined, stay: undefined }, index),
@@ -153,6 +155,7 @@ export class CohortMembers {
         anchors: new Map(Object.entries(spec.anchors).map(([name, places]) => [name, weighted(places)])),
         params, picks: new Map()
       };
+      entry.bases = entry.goals.map((goal) => goal.base);
       this.cohorts.set(id, entry);
       if (spec.group_size !== undefined) {
         let cursor = 0, groupIndex = 0;
@@ -309,17 +312,20 @@ export class CohortMembers {
   }
 
   /** A cohort's goals with their fixed fields: the days they repeat on, windows, waypoints. */
-  goals(cohort: string): CompiledGoal[] {
-    return this.cohorts.get(cohort)?.goals.map((goal) => goal.base) ?? [];
+  goals(cohort: string): readonly CompiledGoal[] {
+    return this.cohorts.get(cohort)?.bases ?? [];
   }
 
-  /** A member's goal `goal` as it holds it on `day`: its own anchors, and spreads drawn for that day. */
-  goalOn(member: MemberSetup, goal: number, day: number): CompiledGoal {
-    const cohort = this.cohorts.get(member.cohort)!, { base, stay: drawStay } = cohort.goals[goal]!;
+  /** The one day resolver every member's agenda shares. */
+  readonly resolveGoal = (goal: CompiledGoal, day: number, member: MemberSetup | undefined): DayGoal => this.goalOn(member!, goal.index, day);
+
+  /** A member's place and times for goal `goal` on `day`: its own anchors, and spreads drawn for that day. */
+  goalOn(member: MemberSetup, goal: number, day: number): DayGoal {
+    const cohort = this.cohorts.get(member.cohort)!, { stay: drawStay } = cohort.goals[goal]!;
     const at = this.goalPlace(member.cohort, member.index, goal, day);
     const by = this.goalTime(member.cohort, member.index, goal, day, "by");
     const notBefore = this.goalTime(member.cohort, member.index, goal, day, "not_before");
     const stay = drawStay ? drawStay(this.goalUnit(cohort, member.index, goal, day, "stay")) : 0;
-    return { ...base, at, stay, ...(by !== undefined && { by }), ...(notBefore !== undefined && { notBefore }) };
+    return { at, stay, ...(by !== undefined && { by }), ...(notBefore !== undefined && { notBefore }) };
   }
 }

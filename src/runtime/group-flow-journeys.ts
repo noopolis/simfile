@@ -64,9 +64,9 @@ export class FlowJourneys implements ServiceCrowd {
       if (policy.kind !== "goal_seeker") continue;
       this.cohorts.add(setup.cohort);
       const agenda = spec.goals ? new ActorAgenda(spec.goals)
-        : new ActorAgenda(members.goals(setup.cohort), (goal, day) => members.goalOn(setup, goal.index, day), members.agendaLead(setup));
+        : new ActorAgenda(members.goals(setup.cohort), members.resolveGoal, members.agendaLead(setup), setup);
       const journey: Journey = {
-        id: spec.id, leader: spec.leader, members: spec.members, agenda, store: { habit: new Map() }, place: spec.start,
+        id: spec.id, leader: spec.leader, members: spec.members, agenda, store: {}, place: spec.start,
         policy: compileGoalSeeker(policy, { ...(setup.margin !== undefined && { margin: setup.margin }), ...(setup.learn !== undefined && { learn: setup.learn }) }),
         ...(policy.planner !== undefined && { planner: world.planners.get(policy.planner) }),
         due: 0, refused: [], splits: 0, outing: spec.goals !== undefined, ...(spec.goals !== undefined && { home: spec.start }),
@@ -228,7 +228,7 @@ export class FlowJourneys implements ServiceCrowd {
     journey.splits += 1;
     const part: Journey = {
       ...journey, id: `${journey.id}/${journey.splits}`, members: journey.members.slice(0, seats), agenda: journey.agenda.clone(),
-      store: { habit: new Map(journey.store.habit) }, refused: [], splits: 0, index: this.journeys.length
+      store: { ...(journey.store.habit && { habit: new Map(journey.store.habit) }) }, refused: [], splits: 0, index: this.journeys.length
     };
     journey.members = journey.members.slice(seats);
     this.journeys.push(part);
@@ -257,7 +257,7 @@ export class FlowJourneys implements ServiceCrowd {
     };
     const decision = decideGoalSeeker(journey.policy, map, {
       now: { tick: tick - 1, sim_time: simTime, day: dayOf(simTime) },
-      senses: { "sense:here": { place }, "sense:agenda": journey.agenda.observe() },
+      senses: { "sense:here": { place }, "sense:agenda": journey.agenda.snapshot() },
       notices: [], due: true, refused: journey.refused.splice(0), affordances: GO
     }, journey.store, (key) => drawUnitForKey(`${seed.trim()}:flow:${journey.id}:${key}`), access);
     const act = decision.acts[0];
