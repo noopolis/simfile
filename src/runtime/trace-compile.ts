@@ -333,11 +333,20 @@ export const compileRuntime = (
     const walk = derived(riders, from, to);
     return walk && { id: "", ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...derivedMeta(riders) };
   };
+  // The graph already shares paths by profile and stops. A separate cache keyed
+  // by a single rider's name duplicates those paths across a large crowd.
+  const optionWalk = (riders: readonly string[], from: string, to: string, through?: readonly ThroughEntry[]) => {
+    if (!derived || !speedOf || !simfile.navigation?.flow_groups || restTracker || riders.length !== 1)
+      return derived?.(riders, from, to, through);
+    const rider = riders[0]!, profile = profileOf(rider);
+    const speed = speedOf(rider) ?? profile.speed;
+    return speed === undefined ? undefined : derived.forProfile(rider, profile, speed, from, to, through);
+  };
   const travelOptions: TravelOptions = (riders, from, to, through, declaredOnly) => {
     if (declaredOnly && through?.length) return [];
     const meta = derivedMeta(riders);
     if (through && through.length > 0) {
-      const walk = derived?.(riders, from, to, through);
+      const walk = optionWalk(riders, from, to, through);
       return walk ? [{ option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
         travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, through: walk.through!, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : [];
     }
@@ -347,7 +356,7 @@ export const compileRuntime = (
       travel: excluded.length > 0 ? { ...declared, excluded } : declared
     }));
     if (declaredOnly) return options;
-    const walk = derived?.(riders, from, to);
+    const walk = optionWalk(riders, from, to);
     const direct = walk ? [...options, { option: { key: DERIVED_WALK, mode: meta.mode ?? "walk", ticks: walk.ticks },
       travel: { id: DERIVED_WALK, ticks: walk.ticks, walk: walk.walk, ...(walk.excluded && { excluded: walk.excluded }), ...meta } }] : options;
     if (!restTracker || !derived || riders.length === 0) return direct;

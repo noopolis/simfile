@@ -106,13 +106,13 @@ export class WalkingDemand {
       let attempts = Math.min(list.length - pool.next, 80);
       while (attempts-- > 0 && (local ? pool.credit >= 1 : this.room >= 1)) {
         const j = list[pool.next++]!;
-        const setup = this.world.members.setup(j.leader)!;
-        const to = j.place === setup.start ? setup.anchors.get(pool.rule.anchor) : setup.start;
+        const start = this.world.members.start(j.leader)!;
+        const to = j.place === start ? this.world.members.anchor(j.leader, pool.rule.anchor) : start;
         const path = to && this.world.walkRoute(j.place!, to, local);
         if (!to || !path || path.route.length < 2) continue;
         if (!local && !this.admit(path.route, j.members.length)) { list.push(j); continue; }
         if (local) { pool.credit -= j.members.length; this.room -= j.members.length; }
-        const speed = setup.walkSpeed ?? this.world.simfile.movement?.walk_speed ?? 1.34;
+        const speed = this.world.members.parameters(j.leader)!.walkSpeed ?? this.world.simfile.movement?.walk_speed ?? 1.34;
         launch(j, to, path.route, speed * this.world.secondsPerTick);
       }
       if (pool.next > 512 && pool.next * 2 > list.length) {

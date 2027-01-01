@@ -49,10 +49,18 @@ export type Hop =
   | { kind: "ride"; to: string; ride: Ride; run: string }
   | { kind: "exit"; to: string; until: number };
 
+/** Each journey belongs to one cohort. A member's index is enough until a public event needs its id. */
+export interface Roster {
+  cohort: string;
+  own: Journey[];
+  away: Map<number, Journey>;
+}
+
 export interface Journey {
   id: string;
   leader: string;
-  members: string[];
+  roster: Roster;
+  members: number[];
   policy: CompiledGoalSeeker;
   planner?: RoutePlanner;
   agenda: ActorAgenda;
@@ -61,7 +69,7 @@ export interface Journey {
   /** The tick it next decides at, while it stands at a place. */
   due: number;
   hop?: Hop;
-  refused: { input: GoInput; code: GoRefusal }[];
+  refused?: { input: GoInput; code: GoRefusal }[];
   splits: number;
   /** A shared trip out: its members are also in their own group, which counts them only while they are home. */
   outing: boolean;

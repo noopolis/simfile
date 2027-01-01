@@ -5,7 +5,7 @@ interface Contribution {
   place?: string;
   count: number;
   offsets?: Record<string, number>;
-  claimed?: readonly string[];
+  claimed?: readonly number[];
 }
 
 /** Replace one group's contribution to the census. Only outings can subtract
@@ -14,7 +14,6 @@ export class JourneyCounts {
   private readonly stamps: Contribution[] = [];
   private readonly at: Record<string, number> = {};
   private travelling = 0;
-  constructor(private readonly own: ReadonlyMap<string, Journey>, private readonly away: Map<string, Journey>) {}
 
   counts(): { at: Record<string, number>; travelling: number } {
     const at: Record<string, number> = {};
@@ -24,8 +23,8 @@ export class JourneyCounts {
 
   update(journey: Journey): void {
     let outings: Set<Journey> | undefined;
-    if (!journey.outing && this.away.size) for (const member of journey.members) {
-      const outing = this.away.get(member);
+    if (!journey.outing && journey.roster.away.size) for (const member of journey.members) {
+      const outing = journey.roster.away.get(member);
       if (outing) (outings ??= new Set()).add(outing);
     }
     this.replace(journey);
@@ -43,7 +42,7 @@ export class JourneyCounts {
     this.travelling -= stamp.travel;
     if (stamp.place !== undefined) this.placed(stamp.place, -stamp.count);
     if (stamp.offsets) for (const place in stamp.offsets) this.placed(place, -stamp.offsets[place]!);
-    if (stamp.claimed) for (const member of stamp.claimed) if (this.away.get(member) === journey) this.away.delete(member);
+    if (stamp.claimed) for (const member of stamp.claimed) if (journey.roster.away.get(member) === journey) journey.roster.away.delete(member);
 
     const { hop, place, members } = journey;
     stamp.count = members.length;
@@ -58,8 +57,8 @@ export class JourneyCounts {
       const offsets: Record<string, number> = {};
       if (!hop && place !== undefined) offsets[place] = members.length;
       for (const member of members) {
-        this.away.set(member, journey);
-        const own = this.own.get(member);
+        journey.roster.away.set(member, journey);
+        const own = journey.roster.own[member];
         if (own?.hop) stamp.travel--;
         else if (own?.place !== undefined) offsets[own.place] = (offsets[own.place] ?? 0) - 1;
       }

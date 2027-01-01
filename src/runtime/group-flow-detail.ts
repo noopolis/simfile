@@ -1,6 +1,6 @@
 // Optional observer. The browser asks for a self-contained snapshot, including after a seek.
 // Keep one place code per member, updating only journeys that changed since the previous read.
-import { parseMemberId } from "../schema/cohorts.js";
+import { memberId } from "../schema/cohorts.js";
 import type { Journey, JourneyWorld } from "./group-flow-journey-types.js";
 
 export interface FlowWalk {
@@ -42,19 +42,18 @@ export class FlowObserverV1 {
   private readonly dirty = new Set<Journey>();
   private readonly places: string[];
 
-  constructor(private readonly world: JourneyWorld, private readonly journeys: readonly Journey[],
-    private readonly own: ReadonlyMap<string, Journey>, private readonly away: ReadonlyMap<string, Journey>) {
+  constructor(private readonly world: JourneyWorld, private readonly journeys: readonly Journey[]) {
     this.places = Object.keys(world.simfile.places).sort();
     if (this.places.length > 65535) throw new RangeError("flowDetail v1 supports at most 65535 places");
     this.places.forEach((place, i) => this.codes.set(place, i + 1));
     const rows = new Map<string, Map<string, Uint16Array>>();
     for (const journey of journeys) if (!journey.outing) {
       this.changed(journey);
-      for (const id of journey.members) {
-        const { cohort, index } = parseMemberId(id)!;
+      const { cohort } = journey.roster;
+      for (const index of journey.members) {
         let anchors = rows.get(cohort);
         if (!anchors) rows.set(cohort, anchors = new Map());
-        world.members.anchorPlaces(id, (name, place) => {
+        world.members.anchorPlaces(memberId(cohort, index), (name, place) => {
           let row = anchors.get(name);
           if (!row) anchors.set(name, row = new Uint16Array(world.members.cohort(cohort)!.count));
           row[index] = this.codes.get(place) ?? 0;
@@ -70,9 +69,9 @@ export class FlowObserverV1 {
   // its dirty members against this tick's claims before the next reassignment.
   // Leave encoding and path construction until an actual snapshot is requested.
   flushLocations(): void {
-    for (const journey of this.dirty) for (const id of journey.members) {
-      const current = this.away.get(id) ?? this.own.get(id);
-      const { cohort, index } = parseMemberId(id)!;
+    for (const journey of this.dirty) for (const index of journey.members) {
+      const { cohort, own, away } = journey.roster;
+      const current = away.get(index) ?? own[index];
       let row = this.locations.get(cohort);
       if (!row) {
         row = { codes: new Uint16Array(this.world.members.cohort(cohort)!.count) };
@@ -99,10 +98,12 @@ export class FlowObserverV1 {
     this.world.flows.eachWalk((owner, path, approach) => {
       const journey = this.journeys[owner]!;
       if (journey.hop?.kind !== "walk") return;
-      const members = journey.members.filter(id => (this.away.get(id) ?? this.own.get(id)) === journey);
+      const { cohort, own, away } = journey.roster;
+      const members = journey.members.filter(index => (away.get(index) ?? own[index]) === journey).map(index => memberId(cohort, index));
       if (!members.length) return;
-      const setup = this.world.members.setup(members[0]!)!;
-      walks.push({ members, path, approach, to: journey.hop.to, start: setup.start, anchors: Object.fromEntries(setup.anchors) });
+      const first = members[0]!, anchors: Record<string, string> = {};
+      this.world.members.anchorPlaces(first, (name, place) => { anchors[name] = place; });
+      walks.push({ members, path, approach, to: journey.hop.to, start: this.world.members.start(first)!, anchors });
     });
     return { version: 1, walks, stays: this.update(), places: this.places.slice(), bindings: this.bindings };
   }

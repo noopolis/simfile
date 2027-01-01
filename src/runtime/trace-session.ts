@@ -103,7 +103,7 @@ export const createSimfileTraceSession = (
         const activeId = restTracker.activeProfileId(id, base.id);
         if (activeId !== undefined && activeId !== base.id) return profileOf(id).speed;
       }
-      const setup = members!.setup(id);
+      const setup = members!.parameters(id);
       return setup?.speed ?? (base.id !== undefined ? base.speed : undefined) ?? setup?.walkSpeed ?? base.speed ?? actorWalkSpeed(simfile, id);
     }
     return profileOf(id).speed ?? actorWalkSpeed(simfile, id);

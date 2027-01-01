@@ -4,12 +4,13 @@
 // alights. Nothing here reads a camera, so the same groups board whether watched or not.
 
 import { drawUnitForKey } from "../kernel/stochastic.js";
+import { memberId } from "../schema/cohorts.js";
 import { holderAccessProfile } from "../schema/access.js";
 import { ActorAgenda } from "./goal-agenda.js";
 import { compileGoalSeeker, decideGoalSeeker, type PlannerAccess, type PublicMap } from "./goal-seeker.js";
 import { dayOf } from "./goal-time.js";
 import { DERIVED_WALK, type GoInput, type TravelOption } from "./goal-types.js";
-import type { CrowdRun, Hop, Journey, JourneyWorld, ServiceCrowd } from "./group-flow-journey-types.js";
+import type { CrowdRun, Hop, Journey, JourneyWorld, Roster, ServiceCrowd } from "./group-flow-journey-types.js";
 import type { FlowLeg } from "./group-flow-rides.js";
 import { JourneyCounts } from "./group-flow-counts.js";
 import { FlowObserverV1 } from "./group-flow-detail.js";
@@ -29,15 +30,11 @@ export class FlowJourneys implements ServiceCrowd {
   private readonly riding = new Map<string, Journey[]>();
   private readonly lines = new Map<string, { index: Map<string, number>; travel: number[] }>();
   private readonly modes: string[];
-  private readonly cohorts = new Set<string>();
-  /** Each member's own group, which an outing takes its members out of while it is away. */
-  private readonly own = new Map<string, Journey>();
+  private readonly cohorts = new Map<string, Roster>();
   /** Journeys whose hop or decision falls on this tick. Stale entries are skipped. */
   private readonly wakeAt = new Map<number, Journey[]>();
   private readonly armed = new Array<number | undefined>();
-  /** Member currently away with an outing, so the own group's move can retarget that subtraction. */
-  private readonly away = new Map<string, Journey>();
-  private readonly census = new JourneyCounts(this.own, this.away);
+  private readonly census = new JourneyCounts();
   /** Last tick `beforeWalk` started. A wake at or before it, raised outside that pass, moves to the next tick. */
   private processed = -1;
   private passing = false;
@@ -49,7 +46,7 @@ export class FlowJourneys implements ServiceCrowd {
   /** Optional ledger hook when crowd members board or alight a service body. */
   onTransit?: (kind: "service.boarded" | "service.alighted", agent: string, line: string, body: string, stop: string) => void;
 
-  constructor(private readonly world: JourneyWorld, specs: readonly FlowGroupSpec[]) {
+  constructor(private readonly world: JourneyWorld, specs: Iterable<FlowGroupSpec>) {
     const { simfile, members } = world;
     this.tally = new TripTally(new Set([...Object.values(simfile.services ?? {}).flatMap((line) => line.stops.map((stop) => stop.id)),
       ...Object.values(simfile.routes).flatMap((route) => route.ride ? [route.from, route.to] : [])]));
@@ -58,31 +55,46 @@ export class FlowJourneys implements ServiceCrowd {
     this.modes = [...new Set(["walk", ...Object.keys(simfile.movement_profiles ?? {}),
       ...Object.values(simfile.services ?? {}).map((service) => service.mode),
       ...Object.values(simfile.routes).flatMap((route) => route.mode === undefined ? [] : [route.mode])])].sort();
+    // A compiled policy is immutable. Keep this table local to the world build:
+    // learning and failed routes still belong to individual journeys.
+    const policies = new Map<string, Map<number | undefined, Journey["policy"]>>();
     for (const spec of specs) {
-      const setup = members.setup(spec.leader)!;
-      const policy = simfile.policies![members.cohort(setup.cohort)!.policy]!;
+      const setup = members.parameters(spec.leader)!;
+      const policyId = members.cohort(setup.cohort)!.policy;
+      const policy = simfile.policies![policyId]!;
       if (policy.kind !== "goal_seeker") continue;
-      this.cohorts.add(setup.cohort);
+      let roster = this.cohorts.get(setup.cohort);
+      if (!roster) {
+        roster = { cohort: setup.cohort, own: new Array<Journey>(members.cohort(setup.cohort)!.count), away: new Map() };
+        this.cohorts.set(setup.cohort, roster);
+      }
+      let margins = policies.get(policyId);
+      if (!margins) policies.set(policyId, margins = new Map());
+      let compiled = margins.get(setup.margin);
+      if (!compiled || setup.learn !== undefined) {
+        compiled = compileGoalSeeker(policy, setup);
+        if (setup.learn === undefined) margins.set(setup.margin, compiled);
+      }
       const agenda = spec.goals ? new ActorAgenda(spec.goals)
         : new ActorAgenda(members.goals(setup.cohort), members.resolveGoal, members.agendaLead(setup), setup);
       const journey: Journey = {
-        id: spec.id, leader: spec.leader, members: spec.members, agenda, store: {}, place: spec.start,
-        policy: compileGoalSeeker(policy, { ...(setup.margin !== undefined && { margin: setup.margin }), ...(setup.learn !== undefined && { learn: setup.learn }) }),
+        id: spec.id, leader: spec.leader, roster, members: spec.members, agenda, store: {}, place: spec.start,
+        policy: compiled,
         ...(policy.planner !== undefined && { planner: world.planners.get(policy.planner) }),
-        due: 0, refused: [], splits: 0, outing: spec.goals !== undefined, ...(spec.goals !== undefined && { home: spec.start }),
+        due: 0, refused: undefined, splits: 0, outing: spec.goals !== undefined, ...(spec.goals !== undefined && { home: spec.start }),
         index: this.journeys.length
       };
       const own = holderAccessProfile(simfile, members.cohort(setup.cohort)!);
       if (own !== undefined && world.rideFlows?.has(own)) journey.ride = own;
       this.journeys.push(journey);
-      if (!journey.outing) for (const member of spec.members) this.own.set(member, journey);
+      if (!journey.outing) for (const member of spec.members) roster.own[member] = journey;
     }
     if (simfile.navigation?.flow_demand) this.demand = new WalkingDemand(world, simfile.navigation.flow_demand, this.journeys);
     for (const journey of this.journeys) this.follow(journey);
   }
   private observer?: FlowObserverV1;
   observeFlows(): FlowObserverV1 {
-    return this.observer ??= new FlowObserverV1(this.world, this.journeys, this.own, this.away);
+    return this.observer ??= new FlowObserverV1(this.world, this.journeys);
   }
 
   get size(): number { return this.journeys.length; }
@@ -128,7 +140,7 @@ export class FlowJourneys implements ServiceCrowd {
         const key = `${hop.ride.line}\u0000${hop.ride.board}`, queue = this.waiting.get(key)!;
         queue.splice(queue.indexOf(journey), 1);
         if (queue.length === 0) this.waiting.delete(key);
-        journey.refused.push({ input: { to: hop.to, route: hop.route }, code: "no_way" });
+        journey.refused = [{ input: { to: hop.to, route: hop.route }, code: "no_way" }];
         this.arrive(journey, hop.from, tick, undefined, tick);
       } else if (!journey.hop && journey.place !== undefined && tick >= journey.due) this.decide(journey, tick);
     }
@@ -183,7 +195,8 @@ export class FlowJourneys implements ServiceCrowd {
           const hop = journey.hop as Extract<Hop, { kind: "ride" }>;
           if (run.index !== hop.ride.alight && !run.closed) return true;
           const stop = this.stopId(run.line, run.index);
-          for (const member of journey.members) {
+          for (const index of journey.members) {
+            const member = memberId(journey.roster.cohort, index);
             run.passengers.delete(member);
             if (stop && this.onTransit) this.onTransit("service.alighted", member, run.line, run.id, stop);
           }
@@ -202,7 +215,8 @@ export class FlowJourneys implements ServiceCrowd {
         const first = queue[0]!, hop = first.hop as Extract<Hop, { from: string }>;
         const journey = first.members.length > seats ? this.split(first, seats) : queue.shift()!;
         const stop = this.stopId(run.line, run.index);
-        for (const member of journey.members) {
+        for (const index of journey.members) {
+          const member = memberId(journey.roster.cohort, index);
           run.passengers.add(member);
           if (stop && this.onTransit) this.onTransit("service.boarded", member, run.line, run.id, stop);
         }
@@ -228,11 +242,11 @@ export class FlowJourneys implements ServiceCrowd {
     journey.splits += 1;
     const part: Journey = {
       ...journey, id: `${journey.id}/${journey.splits}`, members: journey.members.slice(0, seats), agenda: journey.agenda.clone(),
-      store: { ...(journey.store.habit && { habit: new Map(journey.store.habit) }) }, refused: [], splits: 0, index: this.journeys.length
+      store: { ...(journey.store.habit && { habit: new Map(journey.store.habit) }) }, refused: undefined, splits: 0, index: this.journeys.length
     };
     journey.members = journey.members.slice(seats);
     this.journeys.push(part);
-    if (!part.outing) for (const member of part.members) this.own.set(member, part);
+    if (!part.outing) for (const member of part.members) part.roster.own[member] = part;
     this.follow(journey);
     return part;
   }
@@ -258,8 +272,9 @@ export class FlowJourneys implements ServiceCrowd {
     const decision = decideGoalSeeker(journey.policy, map, {
       now: { tick: tick - 1, sim_time: simTime, day: dayOf(simTime) },
       senses: { "sense:here": { place }, "sense:agenda": journey.agenda.snapshot() },
-      notices: [], due: true, refused: journey.refused.splice(0), affordances: GO
+      notices: [], due: true, refused: journey.refused ?? [], affordances: GO
     }, journey.store, (key) => drawUnitForKey(`${seed.trim()}:flow:${journey.id}:${key}`), access);
+    journey.refused = undefined;
     const act = decision.acts[0];
     if (act) { this.start(journey, act.input, tick); return; }
     const change = Math.ceil(journey.agenda.nextChange() / spt - 1e-9);
@@ -279,7 +294,7 @@ export class FlowJourneys implements ServiceCrowd {
     if (journey.ride !== undefined && route === DERIVED_WALK) { this.startRide(journey, input, tick); return; }
     const travel = this.world.travelOptions([journey.leader], from, to, input.through, route !== DERIVED_WALK).find((entry) => entry.option.key === route)?.travel;
     if (!travel) {
-      journey.refused.push({ input, code: "no_way" });
+      journey.refused = [{ input, code: "no_way" }];
       journey.due = tick + 1;
       this.follow(journey);
       return;
@@ -315,7 +330,7 @@ export class FlowJourneys implements ServiceCrowd {
     if (input.mode === "walk" && this.demand?.defer(journey, tick)) return this.arm(journey);
     const trip = this.world.rides!.legs(journey.ride!, input.mode, journey.place!, input.to, journey.parked, !!through);
     if (!trip) {
-      journey.refused.push({ input, code: "no_way" });
+      journey.refused = [{ input, code: "no_way" }];
       journey.due = tick + 1;
       this.follow(journey);
       return;

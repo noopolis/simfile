@@ -4,7 +4,7 @@
 // counts as that profile; a trip on foot alone counts as a walk.
 
 /** The trip a journey is on: the main mode it has used so far. */
-export interface TripHolder { trip?: string | undefined; readonly members: readonly string[] }
+export interface TripHolder { trip?: string | undefined; readonly members: readonly number[] }
 
 export class TripTally {
   private readonly done: Record<string, number> = {};

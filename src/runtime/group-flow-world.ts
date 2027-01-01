@@ -7,7 +7,7 @@ import { resolveProfileById } from "../schema/profiles.js";
 import { FlowJourneys } from "./group-flow-journeys.js";
 import { classGate, linkSpecClasses, profileNetworks } from "./group-flow-profiles.js";
 import { FlowRides } from "./group-flow-rides.js";
-import { flowGroups } from "./group-flow-trips.js";
+import { flowGroups, travelsAsGroups } from "./group-flow-trips.js";
 import { GroupFlows, linkBetween, usesGroupFlows, type FlowLink, type FlowNode, type FlowObserver, type FlowTick } from "./group-flows.js";
 import type { RoutePlanner } from "./route-planner.js";
 import type { ScheduledServices } from "./scheduled-services.js";
@@ -43,8 +43,7 @@ export interface GroupFlowWorld {
 export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): GroupFlowWorld | undefined => {
   const nav = simfile.navigation;
   if (!usesGroupFlows(simfile) || !nav || !deps.members) return undefined;
-  const specs = flowGroups(simfile, deps.members);
-  if (specs.length === 0) return undefined;
+  if (!deps.members.cohortIds.some(id => travelsAsGroups(simfile, id))) return undefined;
   const spacing = nav.foot_spacing ?? 0.65;
   const nodes: FlowNode[] = nav.nodes.map((pose) => ({ x: pose[0], z: pose[2] }));
   const adj: number[][] = nodes.map(() => []);
@@ -102,7 +101,7 @@ export const groupFlowsFromSimfile = (simfile: Simfile, deps: GroupFlowDeps): Gr
   const rideFlows = new Map([...networks].map(([id, network]) => [id, network.flows]));
   const walkSpeed = resolveProfileById(simfile, "walk").speed ?? simfile.movement?.walk_speed ?? 1.34;
   const rides = networks.size > 0 ? new FlowRides({ simfile, networks, walkSpeed, secondsPerTick: deps.secondsPerTick, walkBack, walkRoute }) : undefined;
-  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute, ...(rides && { rides, rideFlows }) }, specs);
+  const journeys = new FlowJourneys({ ...deps, simfile, members: deps.members, flows, spacing, walkRoute, ...(rides && { rides, rideFlows }) }, flowGroups(simfile, deps.members));
   if (deps.services) {
     deps.services.crowd = journeys;
     journeys.boarding = true;

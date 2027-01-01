@@ -6,7 +6,7 @@ import { TripTally, type TripHolder } from "./group-flow-trip-tally.js";
 describe("trip tally", () => {
   it("counts a walk to a stop, the ride and the walk on as one trip by the ride's mode", () => {
     const tally = new TripTally(new Set(["stop-a", "stop-b"]));
-    const group: TripHolder = { members: ["m1", "m2"] };
+    const group: TripHolder = { members: [0, 1] };
     tally.leg(group, "walk");
     tally.arrive(group, "stop-a");
     tally.leg(group, "tram");
@@ -20,7 +20,7 @@ describe("trip tally", () => {
 
   it("counts a walk alone as a walk and a ride by profile as the profile", () => {
     const tally = new TripTally(new Set());
-    const walker: TripHolder = { members: ["w"] }, rider: TripHolder = { members: ["r1", "r2", "r3"] };
+    const walker: TripHolder = { members: [0] }, rider: TripHolder = { members: [1, 2, 3] };
     tally.leg(walker, "walk");
     tally.leg(rider, "walk");
     tally.leg(rider, "bike");

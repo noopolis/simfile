@@ -19,7 +19,8 @@ export interface FlowGroupSpec {
   id: string;
   /** The member whose agenda, margins, walking speed and planner profile the group travels by. */
   leader: string;
-  members: string[];
+  /** Member indices within the leader's cohort, in boarding order. */
+  members: number[];
   start: string;
   /** Written goals in place of the leader's own: a shared trip out and back. */
   goals?: CompiledGoal[];
@@ -43,15 +44,14 @@ export function* perPersonMembers(simfile: Simfile, members: CohortMembers): Gen
   }
 }
 
-const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
+const push = <K, T>(map: Map<K, T[]>, key: K, value: T): void => {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
 };
 
 /** Every travelling group of every cohort that travels as groups, in cohort and member order. */
-export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupSpec[] => {
-  const out: FlowGroupSpec[] = [];
+export function* flowGroups(simfile: Simfile, members: CohortMembers): Generator<FlowGroupSpec> {
   const clockStart = Math.round(simfile.variables.local_minute?.initial ?? 0);
   const flexible = new Map(simfile.navigation?.flow_demand?.visits.flatMap(v => v.cohorts.map(id => [id, v] as const)));
   const shares = (simfile.navigation?.outings ?? []).map(outingTrip);
@@ -64,16 +64,16 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
     const timedField = byGoal >= 0 ? "by" : "not_before";
     const visit = flexible.get(cohort);
     const windowSeconds = visit ? 86400 : spec.flow_window_seconds ?? BUCKET_SECONDS;
-    const groups = new Map<string, { at: number; id: string; start: string }[]>();
-    const pairs = new Map<string, string[]>();
+    const groups = new Map<string, { at: number; id: number; start: string }[]>();
+    const pairs = new Map<string, number[]>();
     for (let index = 0; index < spec.count; index += 1) {
       // Only the draws grouping reads: the start, each goal's place and the one grouping time.
-      const id = memberId(cohort, index), start = members.start(id)!;
-      const places = visit ? [members.setup(id)!.anchors.get(visit.anchor)] : goals.map((goal) => members.goalPlace(cohort, index, goal, 0));
+      const start = members.startAt(cohort, index);
+      const places = visit ? [members.anchorAt(cohort, index, visit.anchor)] : goals.map((goal) => members.goalPlace(cohort, index, goal, 0));
       const at = timedGoal >= 0 ? members.goalTime(cohort, index, timedGoal, 0, timedField) ?? 0 : 0;
-      push(groups, `${start}|${places.join("|")}|${Math.floor(at / windowSeconds)}`, { at, id, start });
+      push(groups, `${start}|${places.join("|")}|${Math.floor(at / windowSeconds)}`, { at, id: index, start });
       const away = places.find((place) => place !== start);
-      if (away) push(pairs, `${start}\u0000${away}`, id);
+      if (away && !visit && shares.length) push(pairs, `${start}\u0000${away}`, index);
     }
     let n = 0;
     for (const list of groups.values()) {
@@ -82,23 +82,24 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
         // Small independent parties can leave throughout the hour without moving a whole block at once.
         const party = !visit.departures ? 8 : Math.max(...visit.departures) < 300 ? 1 : 2;
         for (let i = 0; i < list.length; i += party) {
-          out.push({ id: `${cohort}~${n++}`, leader: list[i]!.id, members: list.slice(i, i + party).map(row => row.id), start: list[i]!.start });
+          yield { id: `${cohort}~${n++}`, leader: memberId(cohort, list[i]!.id), members: list.slice(i, i + party).map(row => row.id), start: list[i]!.start };
         }
         continue;
       }
-      out.push({ id: `${cohort}~${n++}`, leader: list[Math.floor((list.length - 1) / 2)]!.id, members: list.map((entry) => entry.id), start: list[0]!.start });
+      yield { id: `${cohort}~${n++}`, leader: memberId(cohort, list[Math.floor((list.length - 1) / 2)]!.id), members: list.map((entry) => entry.id), start: list[0]!.start };
     }
+    groups.clear();
     if (visit) continue;
-    const busy = new Map<string, Window[]>();
+    const busy = new Map<number, Window[]>();
     for (const [pair, list] of pairs) {
       const [home, away] = pair.split("\u0000") as [string, string];
-      shares.forEach((trip, t) => {
+      for (const [t, trip] of shares.entries()) {
         const wanted = Math.round(list.length * trip.share);
-        if (wanted <= 0) return;
+        if (wanted <= 0) continue;
         const offset = (t * 7919) % list.length;
         // Nobody is out on two outings at once: members already out around this window are passed over.
         const window = { start: trip.mid - trip.spread - OUTING_MARGIN, minutes: 2 * (trip.spread + OUTING_MARGIN) + trip.stay };
-        const chosen: string[] = [];
+        const chosen: number[] = [];
         for (let i = 0; i < list.length && chosen.length < wanted; i += 1) {
           const member = list[(offset + i) % list.length]!;
           if ((busy.get(member) ?? []).some((other) => overlaps(other, window))) continue;
@@ -113,19 +114,18 @@ export const flowGroups = (simfile: Simfile, members: CohortMembers): FlowGroupS
           const group = chosen.slice(Math.floor(slice * count / slices), Math.floor((slice + 1) * count / slices));
           if (group.length === 0) continue;
           const arrive = mid + ((slice + 0.5) / slices - 0.5) * 2 * trip.spread;
-          out.push({
-            id: `${cohort}~${n++}.${trip.id}`, leader: group[0]!, members: group, start: from,
+          yield {
+            id: `${cohort}~${n++}.${trip.id}`, leader: memberId(cohort, group[0]!), members: group, start: from,
             goals: [
               { index: 0, at: to, by: Math.round(arrive * 60) % 86400, late: 600, giveUp: SHARE_GIVE_UP, stay: trip.stay * 60 },
               { index: 1, at: from, late: 0, giveUp: SHARE_GIVE_UP, stay: 0 }
             ]
-          });
+          };
         }
-      });
+      }
     }
   }
-  return out;
-};
+}
 
 interface Window { start: number; minutes: number }
 

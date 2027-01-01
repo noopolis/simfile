@@ -1,4 +1,4 @@
-import type { MemberSetup } from "./cohort-members.js";
+import type { MemberDraws } from "./cohort-members.js";
 import { activeOn, arrivalOutcome, dayOf, deadlineOn, givesUpAt, type CompiledGoal, type DayGoal } from "./goal-time.js";
 import { SECONDS_PER_DAY, type AgendaEntry, type AgendaObservation, type GoalState } from "./goal-types.js";
 
@@ -9,15 +9,11 @@ interface Instance {
   day: number;
   at: string;
   stay: number;
-  notBefore?: number;
-  opens?: number;
-  by?: number;
+  opens: number | undefined;
+  by: number | undefined;
   state: GoalState;
-  /** Required waypoints of this goal, in order. */
-  required: readonly string[];
-  /** How many required waypoints have been visited in order while this instance was open. */
-  visited: number;
-  /** When the day's next goal may open: arrival plus stay, or the moment it was missed. */
+  /** Only visits or a closed instance need further state. */
+  visited?: number;
   endsAt?: number;
 }
 
@@ -54,7 +50,7 @@ export interface GoalOutcome {
  * named actor, at its own `lead` into the day for a cohort member.
  */
 export class ActorAgenda {
-  private readonly instances: Instance[] = [];
+  private instances: Instance[] = [];
   private nextDay = 0;
   private observation?: AgendaObservation;
 
@@ -64,9 +60,9 @@ export class ActorAgenda {
    * agendas share one `resolve` and one `goals`, and each passes its own `member`.
    */
   constructor(private readonly goals: readonly CompiledGoal[],
-    private readonly resolve: (goal: CompiledGoal, day: number, member: MemberSetup | undefined) => DayGoal = asWritten,
+    private readonly resolve: (goal: CompiledGoal, day: number, member: MemberDraws | undefined) => DayGoal = asWritten,
     /** How far into a day the next day's instances are made: 0 (midnight) for a named actor, spread for cohort members. */
-    private readonly lead = 0, private readonly member?: MemberSetup) {}
+    private readonly lead = 0, private readonly member?: MemberDraws) {}
 
   /** An independent copy, for a group of travellers that splits. */
   clone(): ActorAgenda {
@@ -80,17 +76,25 @@ export class ActorAgenda {
   advance(simTime: number, here: string | undefined, arrivedThrough?: readonly string[]): GoalOutcome[] {
     this.observation = undefined;
     const today = dayOf(simTime);
-    for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1)
+    for (; (this.nextDay - 1) * SECONDS_PER_DAY + this.lead <= simTime; this.nextDay += 1) {
+      const day = this.nextDay;
+      const start = day * SECONDS_PER_DAY;
+      // The first day usually stays alone for many ticks. Size its array exactly.
+      let count = this.instances.length;
+      if (!count) this.instances = new Array<Instance>(this.goals.length);
+      let first = true;
       for (const goal of this.goals) {
-        if (!activeOn(goal, this.nextDay)) continue;
-        const held = this.resolve(goal, this.nextDay, this.member);
-        const by = deadlineOn(held, this.nextDay);
-        this.instances.push({ goal, day: this.nextDay, at: held.at, stay: held.stay, ...(held.notBefore !== undefined && { notBefore: held.notBefore }),
-          state: "upcoming", required: requiredWaypoints(goal), visited: 0, ...(by !== undefined && { by }) });
+        if (!activeOn(goal, day)) continue;
+        const held = this.resolve(goal, day, this.member);
+        const opens = held.notBefore !== undefined ? start + held.notBefore : first ? start : undefined;
+        this.instances[count++] = { goal, day, at: held.at, stay: held.stay, opens, by: deadlineOn(held, day), state: "upcoming" };
+        first = false;
       }
+      this.instances.length = count;
+    }
     const outcomes: GoalOutcome[] = [];
     this.instances.forEach((instance, i) => {
-      if (instance.state === "upcoming" && instance.opens === undefined) instance.opens = this.openingOf(instance, i);
+      if (instance.state === "upcoming" && instance.opens === undefined) instance.opens = this.instances[i - 1]!.endsAt;
       if (instance.state === "upcoming" && instance.opens !== undefined && simTime >= instance.opens) {
         instance.state = "open";
         if (here === instance.at && this.waypointsMet(instance, arrivedThrough)) outcomes.push(this.close(instance, "met", simTime, simTime));
@@ -108,9 +112,11 @@ export class ActorAgenda {
 
   /** Records a waypoint pass or place visit from recorded movement against open goals. */
   visit(place: string): void {
-    for (const instance of this.instances)
-      if (instance.state === "open" && instance.visited < instance.required.length && instance.required[instance.visited] === place)
-        instance.visited += 1;
+    for (const instance of this.instances) {
+      if (instance.state !== "open" || !instance.goal.through) continue;
+      const visited = instance.visited ?? 0;
+      if (requiredWaypoints(instance.goal)[visited] === place) instance.visited = visited + 1;
+    }
   }
 
   /**
@@ -129,7 +135,8 @@ export class ActorAgenda {
   }
 
   private waypointsMet(instance: Instance, passed?: readonly string[]): boolean {
-    return instance.visited >= instance.required.length || (passed !== undefined && coversInOrder(instance.required, passed));
+    const required = requiredWaypoints(instance.goal);
+    return (instance.visited ?? 0) >= required.length || (passed !== undefined && coversInOrder(required, passed));
   }
 
   /** Share the agenda reading between engine ticks until an exposed field changes. */
@@ -163,16 +170,6 @@ export class ActorAgenda {
       if (instance.state === "open") next = Math.min(next, givesUpAt(instance.goal, instance.opens!, instance.by));
     }
     return next;
-  }
-
-  private openingOf(instance: Instance, index: number): number | undefined {
-    const start = instance.day * SECONDS_PER_DAY;
-    if (instance.notBefore !== undefined) return start + instance.notBefore;
-    for (let i = index - 1; i >= 0; i -= 1) {
-      const previous = this.instances[i]!;
-      if (previous.day === instance.day) return previous.endsAt;
-    }
-    return start;
   }
 
   private close(instance: Instance, state: "met" | "late" | "missed", simTime: number, arrived?: number): GoalOutcome {

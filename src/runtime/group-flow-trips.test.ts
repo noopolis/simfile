@@ -86,7 +86,7 @@ describe("declared outings that overlap", () => {
   it("never send one person on two outings at once", () => {
     const both = town("town", "  outings:\n    - { id: errand, share: 0.6, at: \"10:30\", spread_minutes: 30, stay_minutes: 30 }\n    - { id: coffee, share: 0.6, at: \"10:45\", spread_minutes: 30, stay_minutes: 20 }\n    - { id: evening, share: 0.6, at: \"19:00\", spread_minutes: 30, stay_minutes: 60 }\n");
     const { simfile } = parseSimfileSource(both);
-    const out = new Map<string, string[]>();
+    const out = new Map<number, string[]>();
     for (const group of flowGroups(simfile, new CohortMembers(simfile, "seed"))) {
       const outing = /\.([a-z]+)$/u.exec(group.id)?.[1];
       if (outing) for (const member of group.members) out.set(member, [...(out.get(member) ?? []), outing]);
@@ -103,10 +103,10 @@ it("a shorter flow window preserves individual times, anchors and membership wit
   const group = (seconds?: number) => {
     const { simfile } = parseSimfileSource(seconds === undefined ? base : base.replace("count: 40", "count: 40\n    flow_window_seconds: " + seconds));
     const members = new CohortMembers(simfile, "seed");
-    const journeys = flowGroups(simfile, members);
+    const journeys = [...flowGroups(simfile, members)];
     for (const trip of journeys) {
       assert.equal(trip.start, "home");
-      const times = trip.members.map(id => members.goalTime("crowd", Number(id.split(".")[1]), 0, 0, "by")!);
+      const times = trip.members.map(index => members.goalTime("crowd", index, 0, 0, "by")!);
       assert.ok(Math.max(...times) - Math.min(...times) < (seconds ?? 600));
     }
     return journeys;
@@ -125,8 +125,8 @@ it("a flexible party shares its actual destination even if its agenda names a di
     .replace("  work: { at: work }", "  work: { at: work }\n  store: { at: work }");
   const { simfile } = parseSimfileSource(source);
   const members = new CohortMembers(simfile, "fixture");
-  const groups = flowGroups(simfile, members);
-  const shops = (ids: string[]) => new Set(ids.map(id => members.setup(id)!.anchors.get("shop")));
+  const groups = [...flowGroups(simfile, members)];
+  const shops = (ids: number[]) => new Set(ids.map(index => members.setup(`crowd.${index}`)!.anchors.get("shop")));
   assert.equal(shops(groups.flatMap(g => g.members)).size, 2);
   for (const group of groups) assert.equal(shops(group.members).size, 1);
 });
